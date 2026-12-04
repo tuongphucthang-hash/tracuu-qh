@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tra cứu quy hoạch</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/*LEAFLET_CSS*/
+/*APP_CSS*/
+</style>
+</head>
+<body>
+<div id="map" aria-label="Bản đồ"></div>
+
+<div class="topbar">
+  <div class="brand" title="Tra cứu quy hoạch — Phòng Quản lý Quy hoạch">
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" fill="none" stroke="#bfe3ee" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 4v14M15 6v14" stroke="#bfe3ee" stroke-width="1.4"/><rect x="10" y="9" width="4" height="4" fill="#d6127e"/></svg>
+    <b>Tra cứu quy hoạch</b><small>Hà Nội</small>
+  </div>
+  <div class="search" id="sbox">
+    <input id="q" type="text" inputmode="search" autocomplete="off" placeholder="Tìm tên khu, hồ, sông… hoặc tọa độ" aria-label="Tìm kiếm">
+    <button class="clr" id="qclr" aria-label="Xóa tìm kiếm">✕</button>
+    <div id="qres" role="listbox"></div>
+  </div>
+  <button class="mbtn" id="btnPanel" aria-label="Lớp bản đồ"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z M3 13l9 5 9-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button>
+</div>
+
+<aside id="panel" aria-label="Lớp bản đồ">
+  <header><h2>Lớp bản đồ</h2><button class="x" id="panelClose" aria-label="Đóng">×</button></header>
+  <div class="scroll">
+    <section>
+      <h3>Nền</h3>
+      <div class="bases" id="bases"></div>
+    </section>
+    <section>
+      <h3>Lớp quy hoạch</h3>
+      <div id="layers"></div>
+      <button class="add" id="btnAdd">+ Thêm lớp KMZ, KML, DXF, DWG</button>
+      <input type="file" id="file" multiple accept=".kmz,.kml,.dxf,.dwg" hidden>
+      <p class="hint">Có thể kéo thả file vào bản đồ. Lớp thêm được lưu lại trong trình duyệt này cho lần mở sau.</p>
+    </section>
+    <section class="note">
+      <p>Bấm vào bản đồ để tra cứu loại đất, lớp CAD và diện tích ô tại điểm đó. Tọa độ VN-2000 tính theo kinh tuyến trục 105°00', múi 3°.</p>
+      <p>Tên loại đất hiển thị được đọc từ tên lớp CAD; luôn kèm tên lớp gốc để đối chiếu.</p>
+    </section>
+  </div>
+</aside>
+
+<div class="tools" id="tools">
+  <button id="tLocate" title="Vị trí của tôi" aria-label="Vị trí của tôi"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="currentColor" stroke-width="2"/></svg></button>
+  <button id="tLine" title="Đo khoảng cách" aria-label="Đo khoảng cách"><svg viewBox="0 0 24 24"><path d="M3 17L17 3l4 4L7 21z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2" stroke="currentColor" stroke-width="1.6"/></svg></button>
+  <button id="tArea" title="Đo diện tích" aria-label="Đo diện tích"><svg viewBox="0 0 24 24"><path d="M4 7l7-4 9 5-3 11-11 2z" fill="currentColor" fill-opacity=".18" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button>
+  <button id="tCmp" title="So sánh hai lớp (thanh trượt)" aria-label="So sánh hai lớp"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v20" stroke="currentColor" stroke-width="2"/><path d="M3 4h9v16H3z" fill="currentColor" fill-opacity=".25"/></svg></button>
+</div>
+
+<div id="cmp"><div class="bar"></div><div class="hdl" id="cmpH" role="slider" aria-label="Kéo để so sánh" tabindex="0"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6" fill="none" stroke="#fff" stroke-width="2"/></svg></div></div>
+<div id="cmpsel"><span>Trái</span><select id="cmpL"></select><span>Phải</span><select id="cmpR"></select><button class="x" id="cmpX" aria-label="Tắt so sánh">×</button></div>
+<div id="opcol" role="group" aria-label="Độ đậm của lớp đang chọn">
+  <button id="opLay" class="oplay" type="button" aria-label="Lớp đang chỉnh độ đậm"><span id="opLayT">Mới</span></button>
+  <button id="opUp" class="opbtn" type="button" aria-label="Rõ hơn" title="Rõ hơn"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg></button>
+  <div id="opTrack" class="optrack" role="slider" tabindex="0" aria-orientation="vertical" aria-label="Độ đậm: kéo lên rõ hơn, kéo xuống mờ đi" aria-valuemin="0" aria-valuemax="100" aria-valuenow="85" title="Kéo lên để rõ hơn, kéo xuống để mờ đi"><i class="opline"></i><i class="opfill" id="opFill"></i><b class="opknob" id="opKnob">85</b></div>
+  <button id="opDn" class="opbtn" type="button" aria-label="Mờ hơn" title="Mờ hơn"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="6.6" fill="currentColor" fill-opacity=".18" stroke="currentColor" stroke-width="1.6"/></svg></button>
+</div>
+<div id="mbar"><span id="mtxt">Bấm lên bản đồ để đặt điểm</span><b id="mval"></b><button id="mdone">Xong</button><button id="mcancel">Hủy</button></div>
+
+<div id="cross" aria-hidden="true"><svg viewBox="0 0 22 22" width="22" height="22"><path d="M11 1v8M11 13v8M1 11h8M13 11h8" stroke="#13242e" stroke-width="3"/><path d="M11 1v8M11 13v8M1 11h8M13 11h8" stroke="#fff" stroke-width="1.2"/></svg></div>
+<div id="info" aria-live="polite"></div>
+<div id="status"><span>Vĩ độ, kinh độ <b id="sLL">—</b></span><span class="hide-m">VN-2000 <b id="sVN">—</b></span><span class="hide-m">Mức zoom <b id="sZ">—</b></span><span class="sp"></span><span class="hide-m" id="sNote"></span></div>
+
+<div class="modal" id="dlg" role="dialog" aria-modal="true"><div class="box" id="dlgBox"></div></div>
+<div id="busy"><i></i><span id="busyT">Đang tải…</span><span class="pg" id="busyP"><b></b></span></div>
+<div id="drop"><span>Thả file KMZ, KML, DXF hoặc DWG vào đây</span></div>
+<div id="toast"></div>
+
+<script>
+/*LEAFLET_JS*/
+</script>
+<script>
+/*GEO_JS*/
+</script>
+<script id="cadconv">
+/*CADCONV_JS*/
+</script>
+<script>/*ENV*/</script>
+<script>
+/*APP_JS*/
+</script>
+</body>
+</html>

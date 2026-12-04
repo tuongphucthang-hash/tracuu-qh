@@ -1,0 +1,2027 @@
+{
+'use strict';
+/* ====================== Tiện ích ====================== */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('tcqh:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('tcqh:' + k, JSON.stringify(v)); } catch (e) { /* trình duyệt chặn lưu */ } }
+};
+const nf = (v, d = 2) => Number(v).toLocaleString('vi-VN', { minimumFractionDigits: d, maximumFractionDigits: d });
+const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().replace(/\s+/g, ' ').trim();
+const DPR = Math.min(2, window.devicePixelRatio || 1);
+const WEB = window.QH_ENV === 'web'; // bản đăng trên Claude: không có nền vệ tinh, GPS, tìm địa chỉ trực tuyến
+const ENC = window.QH_ENV === 'host'; // bản đăng web riêng (Netlify, GitHub Pages…): dữ liệu khóa bằng mật khẩu
+const NET = WEB || ENC; // tải dữ liệu bằng fetch
+const HN = Geo.HN;
+const colCache = new Map();
+function rgba(c, a) { const k = c * 1000 + Math.round(a * 100); let s = colCache.get(k); if (!s) { s = `rgba(${(c >> 16) & 255},${(c >> 8) & 255},${c & 255},${a})`; colCache.set(k, s); } return s; }
+function hex(c) { return '#' + (c & 0xffffff).toString(16).padStart(6, '0'); }
+function lum(c) { return (0.299 * ((c >> 16) & 255) + 0.587 * ((c >> 8) & 255) + 0.114 * (c & 255)) / 255; }
+let toastT = 0;
+function toast(msg, ms = 3500) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); }
+function busy(text, p) {
+  const b = $('#busy');
+  if (text === false) { b.classList.remove('on'); return; }
+  $('#busyT').textContent = text; b.classList.add('on');
+  const pg = $('#busyP'); if (p == null) pg.style.display = 'none'; else { pg.style.display = ''; pg.firstChild.style.width = Math.round(p * 100) + '%'; }
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function loadScript(src) {
+  return new Promise((res, rej) => {
+    const s = document.createElement('script'); s.src = src; s.async = true;
+    s.onload = () => res(); s.onerror = () => rej(new Error('Không tìm thấy ' + src + '. Hãy giữ nguyên các thư mục data và lib cạnh file HTML.'));
+    document.head.appendChild(s);
+  });
+}
+async function fetchBytes(url, label) {
+  const r = await fetch(url); if (!r.ok) throw new Error('Không tải được ' + url);
+  const total = +r.headers.get('content-length') || 0; const rd = r.body.getReader(); const parts = []; let got = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; if (label) busy(label + ' ' + (got / 1e6).toFixed(1) + (total ? ' / ' + (total / 1e6).toFixed(1) : '') + ' MB', total ? got / total : null); }
+  const u = new Uint8Array(got); let o = 0; for (const pt of parts) { u.set(pt, o); o += pt.length; }
+  return u;
+}
+async function loadData(key, base, label) {
+  if (!NET) { await loadScript(base + '.js'); return window.QH_DATA[key]; }
+  return JSON.parse(new TextDecoder().decode(await fetchBytes(base + '.json', label)));
+}
+/* ---------- Khóa dữ liệu (bản đăng web riêng) ---------- */
+let KEY = null, KRAW = null, ECPRIV = null;
+// Dữ liệu cũ khóa bằng khóa chính (suy từ mật khẩu). Lớp mới có khóa riêng, bọc bằng khóa công khai trong data/key.json
+// (công cụ cập nhật chỉ cần khóa công khai, không cần mật khẩu); trình duyệt mở bọc bằng khóa bí mật suy từ khóa chính.
+const KDIR = [], KMAP = new Map();
+const u8b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+const b64u = u => u8b64(u).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function keyFor(url) {
+  if (!url) return KEY; if (KMAP.has(url)) return KMAP.get(url);
+  for (const [d, k] of KDIR) if (url === d + '.bin' || url.startsWith(d + '/')) return k;
+  return KEY;
+}
+async function decBytes(u, url) {
+  const k = keyFor(url); if (!k) throw new Error('Chưa có khóa để mở ' + (url || 'dữ liệu'));
+  return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.subarray(0, 12) }, k, u.subarray(12)));
+}
+const P256N = BigInt('0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551');
+async function ecPriv(kj) {
+  if (!kj.pub || !KRAW) return null;
+  const te = new TextEncoder(), hk = await crypto.subtle.importKey('raw', KRAW, 'HKDF', false, ['deriveBits']);
+  const b = new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: te.encode('tracuu-qh'), info: te.encode('ec-p256') }, hk, 256));
+  let n = BigInt(0); for (const x of b) n = (n << BigInt(8)) | BigInt(x); n = n % (P256N - BigInt(1)) + BigInt(1);
+  const d = new Uint8Array(32); for (let i = 31; i >= 0; i--) { d[i] = Number(n & BigInt(255)); n >>= BigInt(8); }
+  return crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', d: b64u(d), x: kj.pub.x, y: kj.pub.y, ext: true }, { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+}
+async function unwrapKey(w, path) {
+  const t = window.__QH_TESTKEYS; if (t && t[path]) return crypto.subtle.importKey('raw', b64ToU8(t[path]), 'AES-GCM', false, ['decrypt']);
+  if (!ECPRIV) return null;
+  const u = b64ToU8(w), eph = u.subarray(0, 65), iv = u.subarray(65, 77), ct = u.subarray(77);
+  const pub = await crypto.subtle.importKey('raw', eph, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const sh = await crypto.subtle.deriveBits({ name: 'ECDH', public: pub }, ECPRIV, 256);
+  const hk = await crypto.subtle.importKey('raw', sh, 'HKDF', false, ['deriveKey']);
+  const kek = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: eph, info: new TextEncoder().encode('tracuu-qh-layer') }, hk, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  return crypto.subtle.importKey('raw', await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, kek, ct), 'AES-GCM', false, ['decrypt']);
+}
+async function catalogKeys(cat) {
+  for (const c of cat.layers || []) {
+    try {
+      if (c.key) { const k = await unwrapKey(c.key, c.dir); if (k) KDIR.push([c.dir, k]); }
+      if (c.lkey && c.legend) { const p = c.legend.replace(/\.jpg$/, '.bin'), k = await unwrapKey(c.lkey, p); if (k) KMAP.set(p, k); }
+    } catch (e) { console.error(e); }
+  }
+  KDIR.sort((a, b) => b[0].length - a[0].length);
+}
+async function unlock() {
+  if (!window.crypto || !crypto.subtle) throw new Error('Trang cần mở qua https để giải khóa dữ liệu.');
+  const kj = await (await fetch('data/key.json')).json();
+  const salt = b64ToU8(kj.salt), check = b64ToU8(kj.check);
+  if (window.__QH_TESTKEYS && !store.get('key:' + kj.salt)) return; // kiểm tra tự động: chỉ mở các lớp có khóa thử
+  const test = async () => { try { return new TextDecoder().decode(await decBytes(check)) === 'tracuu-qh-ok'; } catch (e) { return false; } };
+  const saved = store.get('key:' + kj.salt);
+  if (saved) { try { KRAW = b64ToU8(saved); KEY = await crypto.subtle.importKey('raw', KRAW, 'AES-GCM', false, ['decrypt']); if (await test()) { ECPRIV = await ecPriv(kj); return; } } catch (e) { /* khóa cũ không dùng được */ } KEY = null; KRAW = null; }
+  let msg = '';
+  for (;;) {
+    busy(false);
+    const v = await dialog(`<h3>Nhập mật khẩu</h3><p>Dữ liệu quy hoạch trên trang này đã được khóa. Nhập mật khẩu để mở.</p>${msg ? `<p style="color:#b42318;font-weight:600">${esc(msg)}</p>` : ''}<label for="pw">Mật khẩu</label><input type="password" id="pw" autocomplete="current-password" style="width:100%;height:44px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font-size:16px"><label class="ck"><input type="checkbox" id="pwr" checked> Ghi nhớ trên máy này</label><div class="row2"><button class="pri" data-r="ok">Mở dữ liệu</button></div>`,
+      { value: () => ({ pw: $('#pw').value, rem: $('#pwr').checked }), mount: (box, close) => box.querySelector('#pw').addEventListener('keydown', e => { if (e.key === 'Enter') close({ pw: $('#pw').value, rem: $('#pwr').checked }); }) });
+    if (!v || !v.pw) { msg = 'Cần nhập mật khẩu để xem lớp quy hoạch.'; continue; }
+    busy('Đang giải khóa…'); await sleep(30);
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(v.pw.trim()), 'PBKDF2', false, ['deriveKey']);
+    KEY = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: kj.iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, true, ['decrypt']);
+    if (await test()) { KRAW = new Uint8Array(await crypto.subtle.exportKey('raw', KEY)); ECPRIV = await ecPriv(kj); if (v.rem) { try { store.set('key:' + kj.salt, u8b64(KRAW)); } catch (e) { /* bỏ qua */ } } return; }
+    KEY = null; msg = 'Mật khẩu chưa đúng, anh thử lại.';
+  }
+}
+const blobUrls = new Map();
+async function encUrl(url, type) {
+  if (!ENC) return url;
+  if (blobUrls.has(url)) return blobUrls.get(url);
+  const u = await decBytes(await fetchBytes(url), url); const b = URL.createObjectURL(new Blob([u], { type }));
+  blobUrls.set(url, b); return b;
+}
+function b64ToU8(b64) { const bin = atob(b64); const n = bin.length; const u = new Uint8Array(n); for (let i = 0; i < n; i++) u[i] = bin.charCodeAt(i); return u; }
+async function gunzip(u8) { const st = new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip')); return new Uint8Array(await new Response(st).arrayBuffer()); }
+async function inflateRaw(u8) { const st = new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate-raw')); return new Uint8Array(await new Response(st).arrayBuffer()); }
+function fmtZ() { return String(+map.getZoom().toFixed(2)).replace('.', ','); }
+function fmtLen(m) { return m >= 1000 ? nf(m / 1000, 3) + ' km' : nf(m, 1) + ' m'; }
+function fmtArea(a) { return a >= 10000 ? nf(a / 10000, 2) + ' ha' : nf(a, 1) + ' m²'; }
+
+/* ====================== Tên loại đất từ tên lớp CAD ====================== */
+const LAND = [
+  [/donvio_?noido/i, 'Đất đơn vị ở nội đô'], [/pho\s*co\b|phoco/i, 'Đất khu phố cổ'], [/pho\s*cu|phocu/i, 'Đất khu phố cũ'], [/donvio/i, 'Đất đơn vị ở'],
+  [/honhop/i, 'Đất hỗn hợp (công cộng, TMDV, văn phòng, khách sạn, đơn vị ở)'], [/dvcc/i, 'Đất dịch vụ công cộng đô thị'], [/coquandothi/i, 'Đất cơ quan trụ sở cấp đô thị'],
+  [/cayxanhcc/i, 'Đất cây xanh sử dụng công cộng'], [/\btod\b|daumoi/i, 'Đất hạ tầng đầu mối kết hợp phát triển chức năng đô thị (TOD)'], [/tt\s*cum\s*xa|ttcumxa/i, 'Đất trung tâm tiểu vùng, cụm xã, xã'],
+  [/htkhacdothi/i, 'Đất hạ tầng kỹ thuật cấp đô thị'], [/thpt/i, 'Đất trường THPT'], [/dancunt/i, 'Đất dân cư nông thôn'], [/dexuat\s*ptdt|dexuatptdt/i, 'Khu vực đề xuất phát triển đô thị'],
+  [/khu\s*cong\s*nghiep|khucongnghiep/i, 'Đất khu công nghiệp'], [/c[uụ]m\s*cong\s*nghiep|cumcongnghiep/i, 'Đất cụm công nghiệp, TTCN, làng nghề, SXKD'], [/logistic|khotang|kho\s*tang/i, 'Đất logistics, kho tàng'],
+  [/congnghecao|_cnc\b/i, 'Đất khu công nghệ cao'], [/coquan/i, 'Đất cơ quan trụ sở ngoài đô thị'], [/tohop|phuchop/i, 'Đất phức hợp văn hóa, y tế, giáo dục'], [/daotao/i, 'Đất cơ sở đào tạo, nghiên cứu'],
+  [/dulich/i, 'Đất du lịch'], [/yte/i, 'Đất trung tâm y tế'], [/vanhoa|thethao|tdtt/i, 'Đất trung tâm văn hóa, thể dục thể thao'], [/sdhc/i, 'Đất cây xanh sử dụng hạn chế'], [/cayxanhcd/i, 'Đất cây xanh chuyên dụng'],
+  [/sinh\s*thai|sinhthai/i, 'Đất cây xanh (sinh thái, nông nghiệp đô thị)'], [/ditich|tongiao/i, 'Đất di tích, tôn giáo'], [/anninh/i, 'Đất an ninh'], [/quocphong/i, 'Đất quốc phòng'],
+  [/htkhacdoingoai/i, 'Đất hạ tầng kỹ thuật ngoài đô thị'], [/nghia\s*trang|nghiatrang/i, 'Công viên nghĩa trang'], [/nongnghiep/i, 'Đất sản xuất nông nghiệp'],
+  [/rung\s*dac\s*dung|rungdacdung/i, 'Đất rừng đặc dụng'], [/rungphongho/i, 'Đất rừng phòng hộ'], [/rungsanxuat/i, 'Đất rừng sản xuất'], [/thuysan|nuoitrong/i, 'Đất nuôi trồng thủy sản'],
+  [/honuoc|mat\s*nuoc/i, 'Hồ, ao, đầm'], [/songsuoi/i, 'Sông, suối, kênh rạch'], [/dutru/i, 'Khu vực dự trữ phát triển']
+];
+function landName(n) {
+  if (!/dat|mat\s*nuoc/i.test(n)) return '';
+  const tail = n.replace(/^.*?DAT_?/i, '');
+  for (const [re, v] of LAND) if (re.test(tail) || re.test(n)) return v;
+  return '';
+}
+function groupOf(n) { const m = /^(\d+_[A-Za-z]+)/.exec(n); return m ? m[1] : (/^(HT|QHDH|QHDD)_/i.test(n) ? n.split('_')[0] : 'Khác'); }
+
+/* ====================== Chỉ mục không gian (R-tree Hilbert) ====================== */
+function hilbert(x, y) {
+  let a = x ^ y, b = 0xFFFF ^ a, c = 0xFFFF ^ (x | y), d = x & (y ^ 0xFFFF);
+  let A = a | (b >> 1), B = (a >> 1) ^ a, C = ((c >> 1) ^ (b & (d >> 1))) ^ c, D = ((a & (c >> 1)) ^ (d >> 1)) ^ d;
+  a = A; b = B; c = C; d = D;
+  A = (a & (a >> 2)) ^ (b & (b >> 2)); B = (a & (b >> 2)) ^ (b & ((a ^ b) >> 2)); C ^= (a & (c >> 2)) ^ (b & (d >> 2)); D ^= (b & (c >> 2)) ^ ((a ^ b) & (d >> 2));
+  a = A; b = B; c = C; d = D;
+  A = (a & (a >> 4)) ^ (b & (b >> 4)); B = (a & (b >> 4)) ^ (b & ((a ^ b) >> 4)); C ^= (a & (c >> 4)) ^ (b & (d >> 4)); D ^= (b & (c >> 4)) ^ ((a ^ b) & (d >> 4));
+  a = A; b = B; c = C; d = D;
+  C ^= (a & (c >> 8)) ^ (b & (d >> 8)); D ^= (b & (c >> 8)) ^ ((a ^ b) & (d >> 8));
+  a = C ^ (C >> 1); b = D ^ (D >> 1);
+  let i0 = x ^ y, i1 = b | (0xFFFF ^ (i0 | a));
+  i0 = (i0 | (i0 << 8)) & 0x00FF00FF; i0 = (i0 | (i0 << 4)) & 0x0F0F0F0F; i0 = (i0 | (i0 << 2)) & 0x33333333; i0 = (i0 | (i0 << 1)) & 0x55555555;
+  i1 = (i1 | (i1 << 8)) & 0x00FF00FF; i1 = (i1 | (i1 << 4)) & 0x0F0F0F0F; i1 = (i1 | (i1 << 2)) & 0x33333333; i1 = (i1 | (i1 << 1)) & 0x55555555;
+  return ((i1 << 1) | i0) >>> 0;
+}
+class RIndex {
+  constructor(box, n) {
+    this.n = n; const M = 16;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < n; i++) { if (box[4 * i] < x0) x0 = box[4 * i]; if (box[4 * i + 1] < y0) y0 = box[4 * i + 1]; if (box[4 * i + 2] > x1) x1 = box[4 * i + 2]; if (box[4 * i + 3] > y1) y1 = box[4 * i + 3]; }
+    const w = x1 - x0 || 1, h = y1 - y0 || 1;
+    const hv = new Uint32Array(n), order = new Uint32Array(n);
+    for (let i = 0; i < n; i++) { order[i] = i; hv[i] = hilbert(Math.floor(65535 * (((box[4 * i] + box[4 * i + 2]) / 2 - x0) / w)) & 0xFFFF, Math.floor(65535 * (((box[4 * i + 1] + box[4 * i + 3]) / 2 - y0) / h)) & 0xFFFF); }
+    order.sort((p, q) => hv[p] - hv[q]);
+    this.order = order; this.levels = [];
+    let cnt = n, childBox = (j) => j;
+    let prev = null;
+    do {
+      const k = Math.ceil(cnt / M); const nb = new Float64Array(k * 4);
+      for (let j = 0; j < k; j++) {
+        let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity;
+        for (let t = j * M; t < Math.min(cnt, (j + 1) * M); t++) {
+          let bx0, by0, bx1, by1;
+          if (!prev) { const id = order[t]; bx0 = box[4 * id]; by0 = box[4 * id + 1]; bx1 = box[4 * id + 2]; by1 = box[4 * id + 3]; }
+          else { bx0 = prev[4 * t]; by0 = prev[4 * t + 1]; bx1 = prev[4 * t + 2]; by1 = prev[4 * t + 3]; }
+          if (bx0 < a0) a0 = bx0; if (by0 < b0) b0 = by0; if (bx1 > a1) a1 = bx1; if (by1 > b1) b1 = by1;
+        }
+        nb[4 * j] = a0; nb[4 * j + 1] = b0; nb[4 * j + 2] = a1; nb[4 * j + 3] = b1;
+      }
+      this.levels.push({ box: nb, cnt: k, child: cnt }); prev = nb; cnt = k;
+    } while (cnt > 1);
+    this.box = box; this.M = M;
+  }
+  search(x0, y0, x1, y1) {
+    const out = []; if (!this.n) return out;
+    const L = this.levels, M = this.M, box = this.box, order = this.order;
+    const stack = [L.length - 1, 0];
+    while (stack.length) {
+      const j = stack.pop(), lv = stack.pop();
+      const nb = L[lv].box;
+      if (nb[4 * j] > x1 || nb[4 * j + 2] < x0 || nb[4 * j + 1] > y1 || nb[4 * j + 3] < y0) continue;
+      const end = Math.min(L[lv].child, (j + 1) * M);
+      if (lv === 0) {
+        for (let t = j * M; t < end; t++) { const id = order[t]; if (box[4 * id] <= x1 && box[4 * id + 2] >= x0 && box[4 * id + 1] <= y1 && box[4 * id + 3] >= y0) out.push(id); }
+      } else for (let t = j * M; t < end; t++) stack.push(lv - 1, t);
+    }
+    return out;
+  }
+}
+
+/* ====================== Dữ liệu vector ====================== */
+class VData {
+  constructor(h, buf, pb0, lb0) {
+    this.h = h; Object.assign(this, CadConv.unpack(h, buf)); this.buf = buf;
+    this.ox = h.origin[0]; this.oy = h.origin[1];
+    this.layers = h.layers.map(([n, c], i) => ({ n, c, i, nP: 0, nL: 0, nT: 0, sw: c, land: landName(n) }));
+    this.hidden = new Uint8Array(this.layers.length);
+    this.pats = h.pats || []; this.lts = h.lts || []; this.texts = h.texts || [];
+    this.pa = h.pa || null; this.la = h.la || null;
+    // che nền (wipeout): chỉ số gốc vùng → [số đường vẽ trước nó, hết vùng của ký hiệu, hết đường của ký hiệu]
+    this.woL = h.wo && h.wo.length ? new Map(h.wo.map(w => [w[0], [w[1], w[2] === undefined ? Infinity : w[2], w[3] === undefined ? Infinity : w[3]]])) : null;
+    const nP = h.nP, nL = h.nL, C = this.C;
+    const pb = pb0 || new Float64Array(nP * 4);
+    const swc = this.layers.map(() => new Map());
+    for (let i = 0; i < nP; i++) {
+      if (pb0) { const L = this.layers[this.pLayer[i]]; L.nP++; const m = swc[L.i]; m.set(this.pColor[i], (m.get(this.pColor[i]) || 0) + 1); continue; }
+      const k0 = this.ringOff[this.pRing[i]], k1 = this.ringOff[this.pRing[i + 1]];
+      let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity;
+      for (let k = k0; k < k1; k++) { const x = C[2 * k], y = C[2 * k + 1]; if (x < a0) a0 = x; if (x > a1) a1 = x; if (y < b0) b0 = y; if (y > b1) b1 = y; }
+      pb[4 * i] = a0; pb[4 * i + 1] = b0; pb[4 * i + 2] = a1; pb[4 * i + 3] = b1;
+      const L = this.layers[this.pLayer[i]]; L.nP++; const m = swc[L.i]; m.set(this.pColor[i], (m.get(this.pColor[i]) || 0) + 1);
+    }
+    const lb = lb0 || new Float64Array(nL * 4);
+    for (let i = 0; i < nL; i++) {
+      if (lb0) { const L = this.layers[this.lLayer[i]]; L.nL++; if (!L.nP) { const m = swc[L.i]; m.set(this.lColor[i], (m.get(this.lColor[i]) || 0) + 1); } continue; }
+      const k0 = this.lOff[i], k1 = this.lOff[i + 1], w = this.lW[i] / 2;
+      let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity;
+      for (let k = k0; k < k1; k++) { const x = C[2 * k], y = C[2 * k + 1]; if (x < a0) a0 = x; if (x > a1) a1 = x; if (y < b0) b0 = y; if (y > b1) b1 = y; }
+      lb[4 * i] = a0 - w; lb[4 * i + 1] = b0 - w; lb[4 * i + 2] = a1 + w; lb[4 * i + 3] = b1 + w;
+      const L = this.layers[this.lLayer[i]]; L.nL++; if (!L.nP) { const m = swc[L.i]; m.set(this.lColor[i], (m.get(this.lColor[i]) || 0) + 1); }
+    }
+    const T = this.texts, tb = new Float64Array(T.length * 4);
+    T.forEach((t, i) => {
+      const h = t[2] > 0 ? t[2] : 120; const lines = String(t[6]).split('\n'); const len = Math.max(...lines.map(s => s.length));
+      const r = h * (len * 0.75 + 1) + h * lines.length * 1.7;
+      tb[4 * i] = t[0] - r; tb[4 * i + 1] = t[1] - r; tb[4 * i + 2] = t[0] + r; tb[4 * i + 3] = t[1] + r;
+      this.layers[t[8]] && this.layers[t[8]].nT++;
+    });
+    this.layers.forEach((L, i) => { let best = -1, bc = L.c; for (const [c, k] of swc[i]) if (k > best) { best = k; bc = c; } L.sw = bc; });
+    this.pBox = pb; this.lBox = lb; this.tBox = tb;
+    this.idxP = new RIndex(pb, nP); this.idxL = new RIndex(lb, nL); this.idxT = new RIndex(tb, T.length);
+  }
+  pip(id, x, y) {
+    const C = this.C, RO = this.ringOff; let ins = false;
+    for (let r = this.pRing[id]; r < this.pRing[id + 1]; r++) {
+      const k0 = RO[r], k1 = RO[r + 1];
+      for (let i = k0, j = k1 - 1; i < k1; j = i++) {
+        const yi = C[2 * i + 1], yj = C[2 * j + 1];
+        if ((yi > y) !== (yj > y) && x < (C[2 * j] - C[2 * i]) * (y - yi) / (yj - yi) + C[2 * i]) ins = !ins;
+      }
+    }
+    return ins;
+  }
+  extent() { const v = this.h.view; return v ? [v[0], v[1], v[2], v[3]] : [-1000, -1000, 1000, 1000]; }
+}
+
+/* ====================== Bản đồ ====================== */
+// zoomSnap 0,25: cuộn chuột/bàn di/chụm 2 ngón phóng to liên tục, không nhảy cả bậc như trước
+const map = L.map('map', { zoomControl: false, maxZoom: 21, minZoom: 5, zoomSnap: 0.25, zoomDelta: 1, wheelPxPerZoomLevel: 90, attributionControl: true });
+map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
+const v0 = store.get('view', { c: [21.0285, 105.8542], z: 11 });
+map.setView(v0.c, v0.z);
+L.control.zoom({ position: 'bottomright', zoomInTitle: 'Phóng to', zoomOutTitle: 'Thu nhỏ' }).addTo(map);
+L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
+map.createPane('plan'); map.getPane('plan').style.zIndex = 350;
+map.createPane('hl'); map.getPane('hl').style.zIndex = 450;
+map.on('moveend', () => { const c = map.getCenter(); store.set('view', { c: [+c.lat.toFixed(6), +c.lng.toFixed(6)], z: map.getZoom() }); });
+
+/* ---------- Nền ---------- */
+const BASES = [
+  { id: 'ghy', name: 'Google vệ tinh + nhãn', url: 'https://mt{s}.google.com/vt/lyrs=y&hl=vi&x={x}&y={y}&z={z}', sub: '0123', max: 21, attr: '© Google', dark: true },
+  { id: 'gsat', name: 'Google vệ tinh', url: 'https://mt{s}.google.com/vt/lyrs=s&hl=vi&x={x}&y={y}&z={z}', sub: '0123', max: 21, attr: '© Google', dark: true },
+  { id: 'gmap', name: 'Google bản đồ', url: 'https://mt{s}.google.com/vt/lyrs=m&hl=vi&x={x}&y={y}&z={z}', sub: '0123', max: 21, attr: '© Google' },
+  { id: 'esri', name: 'Esri vệ tinh', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', max: 19, attr: '© Esri, Maxar, Earthstar Geographics', dark: true },
+  { id: 'carto', name: 'Bản đồ sáng', url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', sub: 'abcd', max: 20, attr: '© OpenStreetMap, © CARTO' },
+  { id: 'none', name: 'Nền trắng' }
+];
+let baseLayer = null;
+// Màu 7 của CAD (trắng/đen) theo nền như AutoCAD: nền tối (ảnh vệ tinh) → nét trắng; nền sáng → nét đen.
+// Ký hiệu có che nền (wipeout) luôn như bản in: nền trắng, nét đen (giống QHTT trình)
+let BG = 'dark';
+function setBase(id) {
+  const b = BASES.find(x => x.id === id) || BASES[0];
+  const bg = b.dark ? 'dark' : 'light';
+  if (bg !== BG) { BG = bg; try { for (const LY of layers) if (LY.kind === 'vector' && LY.gl) LY.gl.redraw(); } catch (e) { /* lúc khởi động chưa có lớp */ } }
+  if (baseLayer) map.removeLayer(baseLayer); baseLayer = null;
+  map.getContainer().style.background = b.id === 'none' ? '#ffffff' : '';
+  if (b.url) { baseLayer = L.tileLayer(b.url, { subdomains: b.sub || 'abc', maxNativeZoom: b.max, maxZoom: 21, attribution: b.attr }); baseLayer.addTo(map); }
+  store.set('base', b.id);
+  document.querySelectorAll('#bases button').forEach(x => x.classList.toggle('on', x.dataset.id === b.id));
+}
+$('#bases').innerHTML = BASES.map(b => `<button data-id="${b.id}">${esc(b.name)}</button>`).join('');
+$('#bases').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setBase(b.dataset.id); });
+if (WEB) { document.querySelector('#bases').closest('section').innerHTML = '<h3>Nền</h3><p class="hint" style="margin:0">Bản xem trên Claude không tải được ảnh vệ tinh (trang chặn ảnh từ máy chủ ngoài). Bấm vào bản đồ rồi chọn Google Maps hoặc Google Earth để xem ảnh thực tế tại điểm đó.</p>'; setBase('none'); }
+else setBase(store.get('base', 'ghy'));
+
+/* ====================== Vẽ ô lưới (canvas) ====================== */
+function tileXform(crs, ox, oy, co) {
+  const z = co.z, x = co.x * 256, y = co.y * 256;
+  const nw = map.unproject([x, y], z), ne = map.unproject([x + 256, y], z), sw = map.unproject([x, y + 256], z), se = map.unproject([x + 256, y + 256], z);
+  const P0 = Geo.fromWGS(crs, nw.lat, nw.lng), P1 = Geo.fromWGS(crs, ne.lat, ne.lng), P2 = Geo.fromWGS(crs, sw.lat, sw.lng), P3 = Geo.fromWGS(crs, se.lat, se.lng);
+  const p0x = P0[0] - ox, p0y = P0[1] - oy, ux = P1[0] - P0[0], uy = P1[1] - P0[1], vx = P2[0] - P0[0], vy = P2[1] - P0[1];
+  const det = ux * vy - vx * uy;
+  const a = 256 * vy / det, c = -256 * vx / det, b = -256 * uy / det, d = 256 * ux / det;
+  const e = -(a * p0x + c * p0y), f = -(b * p0x + d * p0y);
+  const xs = [P0[0], P1[0], P2[0], P3[0]], ys = [P0[1], P1[1], P2[1], P3[1]];
+  return { a, b, c, d, e, f, s: Math.sqrt(Math.abs(a * d - b * c)), bbox: [Math.min(...xs) - ox, Math.min(...ys) - oy, Math.max(...xs) - ox, Math.max(...ys) - oy], z };
+}
+function canvasDash(d, s) {
+  let L = 0; for (const v of d) L += Math.abs(v);
+  if (L * s < 4) return null;
+  const out = []; let last = 0; // 1 dash, -1 gap
+  for (const v of d) {
+    const typ = v < 0 ? -1 : 1; const len = v === 0 ? 0.9 : Math.abs(v) * s;
+    if (!out.length && typ === -1) { out.push(0); last = 1; }
+    if (typ === last) out[out.length - 1] += len; else { out.push(len); last = typ; }
+  }
+  if (out.length % 2) out.push(0);
+  return out;
+}
+
+const Grid = L.GridLayer.extend({
+  options: { tileSize: 256, updateWhenZooming: false, updateInterval: 120, keepBuffer: 1, maxZoom: 22, pane: 'plan' },
+  createTile(coords, done) {
+    const t = document.createElement('canvas'); t.className = 'qh-tile';
+    t.width = t.height = 256 * DPR; t.style.width = t.style.height = '256px';
+    const job = { g: this, t, coords, done, dead: false }; t._job = job;
+    enqueue(job);
+    return t;
+  }
+});
+const Q = []; let qBusy = false;
+function enqueue(j) { Q.push(j); kick(); }
+function kick() { if (!qBusy && Q.length) { qBusy = true; setTimeout(pump, 0); } }
+// Ô của lớp CAD được giao cho luồng phụ khi có; luồng chính chỉ ghép ảnh nên không bị khựng khi kéo/zoom
+function viaWorker(j) { const LY = j.g._qh; return LY.kind === 'vector' && vwReady(LY); }
+function pump() {
+  const t0 = performance.now();
+  const z = Math.round(map.getZoom()); const cp = map.project(map.getCenter(), z).divideBy(256);
+  let waiting = false;
+  while (Q.length) {
+    const free = vwFree();
+    let bi = -1, bd = Infinity;
+    for (let i = 0; i < Q.length; i++) {
+      const j = Q[i]; if (j.dead) { Q.splice(i, 1); i--; continue; }
+      if (!free && viaWorker(j) && !tcHas(j)) { waiting = true; continue; }
+      const dd = (j.coords.x + 0.5 - cp.x) ** 2 + (j.coords.y + 0.5 - cp.y) ** 2 + (j.coords.z === z ? 0 : 1e6);
+      if (dd < bd) { bd = dd; bi = i; }
+    }
+    if (bi < 0) break;
+    const j = Q.splice(bi, 1)[0];
+    runJob(j);
+    if (performance.now() - t0 > 10) break;
+  }
+  const more = Q.some(j => !j.dead && (vwFree() || !viaWorker(j) || tcHas(j)));
+  if (more) setTimeout(pump, 0); else qBusy = false;
+  void waiting;
+}
+const STATS = { n: 0, ms: 0, max: 0, wk: 0, hit: 0 };
+// Ô hiển thị bằng ImageBitmap (bitmaprenderer): trình duyệt không phải sao chép lại nội dung canvas mỗi khung hình
+const BR = typeof OffscreenCanvas !== 'undefined' && typeof ImageBitmapRenderingContext !== 'undefined' && typeof OffscreenCanvas.prototype.transferToImageBitmap === 'function';
+function showBmp(j, bmp) { if (j.dead) { bmp.close && bmp.close(); return; } try { j.t.getContext('bitmaprenderer').transferFromImageBitmap(bmp); } catch (e) { /* ô đã gỡ */ } }
+function runJob(j) {
+  const LY = j.g._qh; const t0 = performance.now();
+  const fin = () => { try { j.done(null, j.t); } catch (e) { /* ô đã bị gỡ */ } };
+  // canvas vẽ ở luồng chính chỉ tạo khi thật sự cần (ô do luồng phụ vẽ hoặc ảnh dựng sẵn thì không tạo, đỡ tốn bộ nhớ và thời gian)
+  let oc = null, cx = null;
+  const getCtx = () => { if (cx) return cx; const o = LY.pyr && LY.pyr.opaque ? { willReadFrequently: true } : undefined; if (BR) { oc = new OffscreenCanvas(256 * DPR, 256 * DPR); cx = oc.getContext('2d', o); } else cx = j.t.getContext('2d', o); return cx; };
+  const out = () => { if (oc && !j.dead) showBmp(j, oc.transferToImageBitmap()); fin(); };
+  if (LY.kind === 'vector' && LY.tile) {
+    if (LY._ovr && j.coords.z <= LY.tile.ovr.z1) { runOvr(LY, j, fin); return; }
+    if (!j._ck) { j._ck = 1; const B = tileXform(LY.crs, LY.vd.ox, LY.vd.oy, j.coords).bbox, pd = 8 * (B[2] - B[0]) / 256; const p = ckNeed(LY, B[0] - pd, B[1] - pd, B[2] + pd, B[3] + pd); if (p) { p.then(() => { if (j.dead) fin(); else { Q.push(j); kick(); } }); return; } }
+  }
+  if (LY.kind === 'vector') {
+    const key = tcKey(LY, j.coords), hit = tcGet(key);
+    if (hit) {
+      STATS.hit++;
+      if (BR) createImageBitmap(hit).then(c => { showBmp(j, c); fin(); }, () => { fin(); });
+      else { getCtx().drawImage(hit, 0, 0); fin(); }
+      return;
+    }
+    if (vwReady(LY)) {
+      if (!vwPick(LY.id)) { Q.push(j); kick(); return; }
+      STATS.wk++;
+      vwRun(LY, tileXform(LY.crs, LY.vd.ox, LY.vd.oy, j.coords), vecOpt(LY)).then(async bmp => {
+        if (bmp) {
+          if (BR) { let cp = null; try { cp = await createImageBitmap(bmp); } catch (e) { /* không sao chép được */ } if (cp) tcPut(key, cp); showBmp(j, bmp); }
+          else { if (!j.dead) getCtx().drawImage(bmp, 0, 0); tcPut(key, bmp); }
+          fin();
+        } else if (!j.dead) { try { LY.render(getCtx(), j.coords, j); } catch (e) { console.error(e); } out(); }
+        else fin();
+        kick();
+      });
+      return;
+    }
+  }
+  if (LY.xyz) { xyzJob(LY, j, fin); return; }
+  if (LY.pyr && LY._rw && !LY._rw.dead && LY._rw.ready.has(LY.id)) { rasterViaWorker(LY, j, fin); return; }
+  try { const r = LY.render(getCtx(), j.coords, j); const dt = performance.now() - t0; STATS.n++; STATS.ms += dt; if (dt > STATS.max) STATS.max = dt; if (r && r.then) r.then(out, out); else out(); }
+  catch (e) { console.error(e); fin(); }
+}
+
+/* ---------- Lớp CAD tải theo vùng: chỉ mục nhẹ + gói tọa độ + ảnh tổng quan ---------- */
+function tiledData(h, raw) {
+  const T = h.tile, nP = h.nP, nL = h.nL, pre = T.pre, al4 = n => (n + 3) & ~3;
+  const buf = new ArrayBuffer(pre + h.nC * 8); new Uint8Array(buf).set(raw.subarray(0, pre));
+  let o = pre; const take = (Ty, n, sz) => { const v = new Ty(raw.slice(o, o + n * Ty.BYTES_PER_ELEMENT).buffer); o += sz; return v; };
+  const pQ = take(Uint16Array, nP * 4, nP * 8), lQ = take(Uint16Array, nL * 4, nL * 8);
+  const pCk = take(Uint16Array, nP, al4(nP * 2)), lCk = take(Uint16Array, nL, al4(nL * 2));
+  const pRank = take(Uint32Array, nP, nP * 4), lRank = take(Uint32Array, nL, nL * 4);
+  const pb = new Float64Array(nP * 4), lb = new Float64Array(nL * 4);
+  const deq = (Qa, B, s, e, c) => { const sx = (c[10] - c[8]) / 65535, sy = (c[11] - c[9]) / 65535; for (let i = s; i < e; i++) { B[4 * i] = c[8] + Qa[4 * i] * sx; B[4 * i + 1] = c[9] + Qa[4 * i + 1] * sy; B[4 * i + 2] = c[8] + Qa[4 * i + 2] * sx; B[4 * i + 3] = c[9] + Qa[4 * i + 3] * sy; } };
+  for (const c of T.ck) { deq(pQ, pb, c[0], c[1], c); deq(lQ, lb, c[2], c[3], c); }
+  return { buf, pb, lb, pCk, lCk, pRank, lRank };
+}
+function tiledInit(LY, h, d) {
+  const vd = LY.vd, T = h.tile;
+  Object.assign(vd, { pCk: d.pCk, lCk: d.lCk, pRank: d.pRank, lRank: d.lRank, ckOk: new Uint8Array(T.K) });
+  const sets = {}; if (T.ovr) for (const z in T.ovr.tiles) sets[z] = new Set(T.ovr.tiles[z]);
+  LY.tile = { ck: T.ck, pext: T.pext, base: LY.tbase || 'data/qhtt_moi', pend: new Map(), ovr: T.ovr ? Object.assign({}, T.ovr, { sets }) : null };
+}
+function ckDecode(src, C) {
+  let o = 0, px = 0, py = 0; const n = C.length;
+  for (let i = 0; i < n; i += 2) {
+    let z = 0, m = 1, b; do { b = src[o++]; z += (b & 127) * m; m *= 128; } while (b & 128); px += (z % 2 ? -(z + 1) / 2 : z / 2);
+    z = 0; m = 1; do { b = src[o++]; z += (b & 127) * m; m *= 128; } while (b & 128); py += (z % 2 ? -(z + 1) / 2 : z / 2);
+    C[i] = px / 100; C[i + 1] = py / 100;
+  }
+}
+const ckUrl = (LY, k) => `${LY.tile.base}/c/p${k}_0.${NET ? LY.tile.pext : 'js'}`;
+function ckLoad(LY, k) {
+  const t = LY.tile, vd = LY.vd; if (vd.ckOk[k]) return null; let p = t.pend.get(k); if (p) return p;
+  p = (async () => {
+    const pr = getPack(ckUrl(LY, k)); await pr.p; if (!pr.ok) throw new Error('không tải được gói ' + k);
+    const u = await gunzip(new Uint8Array(await pr.tiles.get(k + '_0').arrayBuffer()));
+    const c = t.ck[k], n1 = (c[5] - c[4]) * 2, a = new Float32Array(n1 + (c[7] - c[6]) * 2); ckDecode(u, a);
+    vd.C.set(a.subarray(0, n1), c[4] * 2); vd.C.set(a.subarray(n1), c[6] * 2); vd.ckOk[k] = 1; vwChunk(LY, k, c, a);
+    STATS.ck = (STATS.ck || 0) + 1; STATS.ckB = (STATS.ckB || 0) + u.length;
+  })().catch(e => { console.warn(e); }).finally(() => t.pend.delete(k));
+  t.pend.set(k, p); return p;
+}
+// các gói còn thiếu để vẽ/tra cứu trong khung [x0,y0,x1,y1] (tọa độ tương đối của lớp)
+function ckNeed(LY, x0, y0, x1, y1) {
+  const vd = LY.vd, need = new Set(), hid = vd.hidden;
+  for (const id of vd.idxP.search(x0, y0, x1, y1)) { const k = vd.pCk[id]; if (!vd.ckOk[k] && !hid[vd.pLayer[id]]) need.add(k); }
+  for (const id of vd.idxL.search(x0, y0, x1, y1)) { const k = vd.lCk[id]; if (!vd.ckOk[k] && !hid[vd.lLayer[id]]) need.add(k); }
+  return need.size ? Promise.all([...need].map(k => ckLoad(LY, k))) : null;
+}
+// ảnh tổng quan dựng sẵn đúng kiểu hiển thị mặc định; đổi cách hiển thị thì vẽ trực tiếp
+function ovrCheck(LY) {
+  const o = LY.tile && LY.tile.ovr && LY.tile.ovr.opt; if (!o) return (LY._ovr = false);
+  const h = LY.vd.hidden; const same = o.hidden.length === h.length && o.hidden.every((v, i) => !!v === !!h[i]);
+  return (LY._ovr = same && (LY.hatchMode || 'cad') === o.mode && Math.abs((LY.fillA || 0) - (o.fillA || 0)) < 1e-6 && !!LY.showText === !!o.text);
+}
+function runOvr(LY, j, fin) {
+  const t = LY.tile.ovr, { x, y, z } = j.coords, key = x + '_' + y;
+  if (!t.sets[z] || !t.sets[z].has(key)) { fin(); return; }
+  const g = (t.gz && t.gz[z]) || t.g || 8, pr = getPack(`${LY.tile.base}/o/${z}/p${Math.floor(x / g)}_${Math.floor(y / g)}.${NET ? LY.tile.pext : 'js'}`);
+  const go = () => {
+    const bl = pr.ok && pr.tiles.get(key); if (!bl || j.dead) { fin(); return; }
+    createImageBitmap(bl).then(b => { if (BR) showBmp(j, b); else if (!j.dead) { j.t.getContext('2d').drawImage(b, 0, 0, j.t.width, j.t.height); b.close && b.close(); } fin(); }, () => fin());
+  };
+  if (pr.ok || pr.err) go(); else pr.p.then(go);
+}
+
+/* ---------- Bộ nhớ đệm ô CAD đã vẽ (zoom ra rồi vào lại hiện ngay, không vẽ lại) ---------- */
+const TC = { m: new Map(), px: 0, max: (navigator.deviceMemory && navigator.deviceMemory <= 4 ? 6e6 : 14e6) * Math.min(DPR, 2) / 2 };
+function tcKey(LY, co) { return LY.id + '|' + (LY.ver || 0) + '|' + co.z + '/' + co.x + '/' + co.y; }
+function tcHas(j) { const LY = j.g._qh; return LY.kind === 'vector' && TC.m.has(tcKey(LY, j.coords)); }
+function tcGet(k) { const v = TC.m.get(k); if (v) { TC.m.delete(k); TC.m.set(k, v); } return v; }
+function tcPut(k, bmp) {
+  const old = TC.m.get(k); if (old) { TC.m.delete(k); TC.px -= old.width * old.height; old.close && old.close(); }
+  TC.m.set(k, bmp); TC.px += bmp.width * bmp.height;
+  for (const [kk, v] of TC.m) { if (TC.px <= TC.max) break; TC.m.delete(kk); TC.px -= v.width * v.height; v.close && v.close(); }
+}
+function tcDrop(id) { for (const [k, v] of TC.m) if (k.startsWith(id + '|')) { TC.m.delete(k); TC.px -= v.width * v.height; v.close && v.close(); } }
+
+/* ---------- Luồng phụ vẽ lớp CAD (Web Worker + OffscreenCanvas) ---------- */
+const VW = { w: [], seq: 0, cb: new Map() };
+function vwMain() {
+  const D = {};
+  self.onmessage = e => {
+    const m = e.data;
+    if (m.t === 'init') { const v = m.vd; for (const k of ['idxP', 'idxL', 'idxT']) Object.setPrototypeOf(v[k], RIndex.prototype); D[m.id] = v; self.postMessage({ t: 'ready', id: m.id }); }
+    else if (m.t === 'hid') { if (D[m.id]) D[m.id].hidden = m.hidden; }
+    else if (m.t === 'ck') { const v = D[m.id]; if (v) { v.C.set(m.a.subarray(0, m.n1), m.o1); v.C.set(m.a.subarray(m.n1), m.o2); v.ckOk[m.k] = 1; } }
+    else if (m.t === 'drop') delete D[m.id];
+    else if (m.t === 'rinit') { D[m.id] = { R: m.R }; if (m.R.max) RB.max = m.R.max; self.postMessage({ t: 'ready', id: m.id }); }
+    else if (m.t === 'rjob') {
+      // lớp ảnh: giải mã ô ảnh, ghép theo lưới VN-2000 vào ô bản đồ — làm hết ở luồng phụ, luồng chính chỉ nhận ảnh xong
+      (async () => {
+        let bmp = null, err = null;
+        try {
+          const R = D[m.id] && D[m.id].R; if (!R) throw new Error('chưa có dữ liệu ảnh');
+          const bms = await Promise.all(m.list.map(it => rbGet(it[2], it[3])));
+          try { const cv = new OffscreenCanvas(m.W, m.W); drawPyr(cv.getContext('2d', R.opaque ? { willReadFrequently: true } : undefined), R, m.T, m.S, m.list, bms); bmp = cv.transferToImageBitmap(); }
+          finally { for (const it of m.list) rbUnpin(it[2]); rbTrim(); }
+        } catch (x) { err = String((x && x.message) || x); }
+        self.postMessage({ t: 'done', n: m.n, bmp, err }, bmp ? [bmp] : []);
+      })();
+    }
+    else if (m.t === 'job') {
+      let bmp = null, err = null;
+      try { const vd = D[m.id]; if (!vd) throw new Error('chưa có dữ liệu'); const cv = new OffscreenCanvas(m.W, m.W); drawVector(cv.getContext('2d'), vd, m.T, m.o); bmp = cv.transferToImageBitmap(); }
+      catch (x) { err = String((x && x.message) || x); }
+      self.postMessage({ t: 'done', n: m.n, bmp, err }, bmp ? [bmp] : []);
+    }
+  };
+}
+/* bộ nhớ đệm ảnh đã giải mã trong luồng phụ (lớp ảnh) */
+const RB = { m: new Map(), px: 0, max: 16e6 };
+function rbGet(k, blob) {
+  let r = RB.m.get(k);
+  if (r) { RB.m.delete(k); RB.m.set(k, r); r.pin++; return r.p; }
+  r = { pin: 1, img: null, px: 0 };
+  r.p = createImageBitmap(blob).then(b => { r.img = b; r.px = b.width * b.height; RB.px += r.px; return b; }, () => null);
+  RB.m.set(k, r); return r.p;
+}
+function rbUnpin(k) { const r = RB.m.get(k); if (r && r.pin > 0) r.pin--; }
+function rbTrim() {
+  for (const [k, r] of RB.m) {
+    if (RB.px <= RB.max) break;
+    if (r.pin || !r.img) continue;
+    RB.m.delete(k); RB.px -= r.px; try { r.img.close(); } catch (e) { /* đã giải phóng */ }
+  }
+}
+function drawPyr(ctx, R, T, S, list, bms) {
+  const { a, b, c, d, e, f } = T;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  list.forEach(([i, j], q) => {
+    const img = bms[q]; if (!img) return;
+    const W = img.width, H = img.height, px = S / W;
+    const X = R.x0 + i * S, Y = R.y0 + (j + 1) * S;  // góc trên trái của ô
+    const Au = DPR * a * px, Bu = DPR * b * px, Av = -DPR * c * px, Bv = -DPR * d * px;
+    ctx.setTransform(Au, Bu, Av, Bv, DPR * (a * X + c * Y + e), DPR * (b * X + d * Y + f));
+    const du = 0.6 / (Math.hypot(Au, Bu) || 1), dv = 0.6 / (Math.hypot(Av, Bv) || 1);
+    try { ctx.drawImage(img, 0, 0, W, H, -du, -dv, W + 2 * du, H + 2 * dv); } catch (x) { /* ảnh vừa bị giải phóng */ }
+  });
+  const M = R.mask;
+  if (M && M.img) {
+    const rx = (M.x1 - M.x0) / M.w, ry = (M.y1 - M.y0) / M.h;
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.setTransform(DPR * a * rx, DPR * b * rx, -DPR * c * ry, -DPR * d * ry, DPR * (a * M.x0 + c * M.y1 + e), DPR * (b * M.x0 + d * M.y1 + f));
+    ctx.drawImage(M.img, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (R.opaque) whiteToAlpha(ctx);
+}
+function vwSource() {
+  const fns = [hilbert, RIndex, rgba, hex, lum, canvasDash, drawVector, patTint, famCanvas, drawPattern, drawPatternLines, drawTexts, dotOnly, rbGet, rbUnpin, rbTrim, drawPyr, whiteToAlpha];
+  return `'use strict';const DPR=${DPR},PAT_MIN=${PAT_MIN},PAT_LW=${PAT_LW},PATC=new Map(),SANS=${JSON.stringify(SANS)},SERIF=${JSON.stringify(SERIF)};const colCache=new Map(),RB={m:new Map(),px:0,max:16e6};\n` + fns.map(f => f.toString()).join('\n') + `\n(${vwMain.toString()})();`;
+}
+function vwInit() {
+  try {
+    if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') return;
+    const t = new OffscreenCanvas(2, 2).getContext('2d'); if (!t || typeof t.fillText !== 'function' || typeof OffscreenCanvas.prototype.transferToImageBitmap !== 'function') return;
+    const cores = navigator.hardwareConcurrency || 2, mem = navigator.deviceMemory || 8;
+    const n = Math.max(1, Math.min(mem <= 4 ? 1 : 3, cores - 1));
+    const url = URL.createObjectURL(new Blob([vwSource()], { type: 'text/javascript' }));
+    for (let i = 0; i < n; i++) {
+      const W = { w: new Worker(url), busy: 0, ready: new Set(), dead: false };
+      W.w.onmessage = e => vwMsg(W, e.data);
+      W.w.onerror = ev => { ev.preventDefault && ev.preventDefault(); vwKill(W); };
+      VW.w.push(W);
+    }
+  } catch (e) { VW.w.forEach(vwKill); VW.w = []; }
+}
+function vwKill(W) {
+  if (W.dead) return; W.dead = true; W.ready.clear(); try { W.w.terminate(); } catch (e) { /* đã dừng */ }
+  for (const [n, c] of VW.cb) if (c.W === W) { VW.cb.delete(n); c.res(null); }
+  kick();
+}
+function vwMsg(W, m) {
+  if (m.t === 'ready') { W.ready.add(m.id); kick(); return; }
+  if (m.t === 'done') { const c = VW.cb.get(m.n); if (!c) return; VW.cb.delete(m.n); W.busy--; if (m.err) console.warn('Luồng phụ:', m.err); c.res(m.bmp || null); }
+}
+function vwPick(id) { let best = null; for (const W of VW.w) if (!W.dead && W.ready.has(id) && W.busy < 2 && (!best || W.busy < best.busy)) best = W; return best; }
+function vwReady(LY) { return VW.w.some(W => !W.dead && W.ready.has(LY.id)); }
+function vwFree() { let n = 0; for (const W of VW.w) if (!W.dead && W.ready.size && W.busy < 2) n++; return n; }
+function vwRun(LY, T, o) {
+  const W = vwPick(LY.id); if (!W) return Promise.resolve(null);
+  const n = ++VW.seq; W.busy++;
+  return new Promise(res => { VW.cb.set(n, { res, W }); W.w.postMessage({ t: 'job', n, id: LY.id, W: 256 * DPR, T, o }); });
+}
+function vwAdd(LY) {
+  if (!VW.w.length) return; const v = LY.vd;
+  const vd = { ox: v.ox, oy: v.oy, C: v.C, ringOff: v.ringOff, pRing: v.pRing, pLayer: v.pLayer, pColor: v.pColor, pPat: v.pPat, pBox: v.pBox, lOff: v.lOff, lBox: v.lBox, lColor: v.lColor, lW: v.lW, lLt: v.lLt, lLayer: v.lLayer, lZ: v.lZ, texts: v.texts, pats: v.pats, lts: v.lts, hidden: v.hidden, idxP: v.idxP, idxL: v.idxL, idxT: v.idxT, ckOk: v.ckOk, pCk: v.pCk, lCk: v.lCk, pRank: v.pRank, woL: v.woL, lRank: v.lRank };
+  for (const W of VW.w) if (!W.dead) { try { W.w.postMessage({ t: 'init', id: LY.id, vd }); } catch (e) { vwKill(W); } }
+}
+function vwAddRaster(LY) {
+  const P = LY.pyr; if (!VW.w.length || !P) return;
+  const M = P.mask && P.mask.img;
+  if (M && !(typeof ImageBitmap !== 'undefined' && M instanceof ImageBitmap)) return; // mặt nạ không gửi được sang luồng phụ: vẽ ở luồng chính
+  const alive = VW.w.filter(W => !W.dead); if (!alive.length) return;
+  let h = 0; for (const ch of LY.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const W = alive[h % alive.length];
+  const R = { x0: P.x0, y0: P.y0, tm: P.tm, opaque: !!P.opaque, max: BMmax * 0.75, mask: M ? { img: M, x0: P.mask.x0, y0: P.mask.y0, x1: P.mask.x1, y1: P.mask.y1, w: P.mask.w, h: P.mask.h } : null };
+  try { W.w.postMessage({ t: 'rinit', id: LY.id, R }); LY._rw = W; } catch (e) { LY._rw = null; }
+}
+function pyrNeed(LY, co) {
+  const P = LY.pyr; const T = tileXform(HN, 0, 0, co); const [x0, y0, x1, y1] = T.bbox;
+  const need = 1 / (T.s * DPR);
+  let z = need <= P.r0 ? 0 : Math.floor(Math.log2(need / P.r0) + 0.25); z = Math.max(0, Math.min(P.levels.length - 1, z));
+  const S = P.tm * 2 ** z, set = P.sets[z], items = [], pend = [];
+  const i0 = Math.floor((x0 - P.x0) / S), i1 = Math.floor((x1 - P.x0) / S), j0 = Math.floor((y0 - P.y0) / S), j1 = Math.floor((y1 - P.y0) / S);
+  for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+    const k = i + '_' + j; if (!set.has(k)) continue;
+    const pg = (P.gz && P.gz[z]) || P.g, pu = P.pk(z, Math.floor(i / pg), Math.floor(j / pg)), pr = getPack(pu, P.ptype);
+    if (!pr.ok && !pr.err) pend.push(pr.p);
+    items.push([i, j, k, pu]);
+  }
+  return { T, S, items, pend };
+}
+function rasterViaWorker(LY, j, fin) {
+  const W = LY._rw, r = pyrNeed(LY, j.coords);
+  const go = () => {
+    if (j.dead || W.dead) { fin(); kick(); return; }
+    const list = [];
+    for (const [i, jj, k, pu] of r.items) { const pr = getPack(pu, LY.pyr.ptype); const bl = pr.ok && pr.tiles.get(k); if (bl) list.push([i, jj, pu + '#' + k, bl]); }
+    if (!list.length) { fin(); return; }
+    const n = ++VW.seq; W.busy++; STATS.wk++;
+    VW.cb.set(n, { W, res: bmp => { if (bmp) showBmp(j, bmp); fin(); kick(); } });
+    try { W.w.postMessage({ t: 'rjob', n, id: LY.id, W: 256 * DPR, T: r.T, S: r.S, list }); } catch (e) { VW.cb.delete(n); W.busy--; fin(); }
+  };
+  if (r.pend.length) Promise.all(r.pend).then(go); else go();
+}
+function vwChunk(LY, k, c, a) { const n1 = (c[5] - c[4]) * 2; for (const W of VW.w) if (!W.dead) W.w.postMessage({ t: 'ck', id: LY.id, k, o1: c[4] * 2, o2: c[6] * 2, n1, a }); }
+function vwSync(LY) { for (const W of VW.w) if (!W.dead) W.w.postMessage({ t: 'hid', id: LY.id, hidden: LY.vd.hidden }); }
+function vwDrop(LY) { for (const W of VW.w) if (!W.dead) { W.ready.delete(LY.id); W.w.postMessage({ t: 'drop', id: LY.id }); } }
+
+/* ---------- Vẽ lớp vector ---------- */
+function vecOpt(LY) { return { fillA: LY.fillA, mode: LY.hatchMode || 'cad', text: !!LY.showText, bg: BG }; }
+function renderVector(LY, ctx, co) { drawVector(ctx, LY.vd, tileXform(LY.crs, LY.vd.ox, LY.vd.oy, co), vecOpt(LY)); }
+// Hàm vẽ thuần (không đụng tới DOM/Leaflet) để chạy được cả trong luồng phụ (Web Worker)
+function drawVector(ctx, vd, T, o) {
+  const { a, b, c, d, e, f, s } = T; const z = T.z;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  const [x0, y0, x1, y1] = T.bbox; const pad = 3 / s;
+  const C = vd.C, RO = vd.ringOff, PR = vd.pRing, PB = vd.pBox, hid = vd.hidden;
+  const fillA = o.fillA, mode = o.mode, tints = new Map();
+  // ink7: màu 7 vẽ trắng (nền tối). Riêng ký hiệu có che nền luôn vẽ như bản in (nền trắng, nét đen), giống QHTT trình.
+  const dark = o.bg === 'dark'; let ink7 = dark;
+  const c7 = col => ink7 && (col & 0xffffff) === 0x282828 ? (col & 0xff000000) | 0xf2f2f2 : col;
+  const CK = vd.ckOk, PCK = vd.pCk, LCK = vd.lCk, PRK = vd.pRank, LRK = vd.lRank;
+  const ids = vd.idxP.search(x0 - pad, y0 - pad, x1 + pad, y1 + pad); if (PRK) ids.sort((p, q) => PRK[p] - PRK[q]); else ids.sort((p, q) => p - q);
+  const wos = [];
+  const pathPoly = id => {
+    ctx.beginPath();
+    for (let r = PR[id]; r < PR[id + 1]; r++) {
+      const k0 = RO[r], k1 = RO[r + 1];
+      let px = a * C[2 * k0] + c * C[2 * k0 + 1] + e, py = b * C[2 * k0] + d * C[2 * k0 + 1] + f;
+      ctx.moveTo(px, py);
+      for (let k = k0 + 1; k < k1; k++) {
+        const X = C[2 * k], Y = C[2 * k + 1];
+        const qx = a * X + c * Y + e, qy = b * X + d * Y + f;
+        if (Math.abs(qx - px) + Math.abs(qy - py) < 0.5) continue;
+        ctx.lineTo(qx, qy); px = qx; py = qy;
+      }
+      ctx.closePath();
+    }
+  };
+  const drawPoly = (id, keep) => {
+    if (hid[vd.pLayer[id]]) return;
+    if (CK && !CK[PCK[id]]) return;
+    const w = (PB[4 * id + 2] - PB[4 * id]) * s, h = (PB[4 * id + 3] - PB[4 * id + 1]) * s;
+    if (w < 0.6 && h < 0.6) return;
+    pathPoly(id);
+    const col = c7(vd.pColor[id]), pa = col >>> 24, rgb = col & 0xffffff, pi = vd.pPat[id];
+    // hatch vẽ sau che phần hatch vẽ trước nằm dưới nó (không trộn màu, không lộ hatch hiện trạng bên dưới)
+    if (!keep) { ctx.globalCompositeOperation = 'destination-out'; ctx.fillStyle = '#000'; ctx.fill('evenodd'); ctx.globalCompositeOperation = 'source-over'; }
+    if (pi === -2) { ctx.fillStyle = '#fff'; ctx.fill('evenodd'); return true; } // che nền: tô trắng như bản in
+    if (pi < 0 || pa) { ctx.fillStyle = rgba(rgb, pa ? Math.min(0.9, pa / 255 + 0.1) : (mode === 'fill' ? fillA : 0.85)); ctx.fill('evenodd'); }
+    else if (mode === 'fill') { ctx.fillStyle = rgba(rgb, fillA); ctx.fill('evenodd'); }
+    else {
+      const defs = vd.pats[pi];
+      let tint = tints.get(pi); if (tint === undefined) { tint = patTint(defs, s); tints.set(pi, tint); }
+      const al = 1 - (mode === 'mix' ? 0.65 : 1) * (1 - tint);
+      if (al > 0.02) { ctx.fillStyle = rgba(rgb, Math.min(0.95, al)); ctx.fill('evenodd'); }
+      if (w > 3 || h > 3) drawPattern(ctx, T, vd, defs, id, rgb, mode);
+    }
+  };
+  for (const id of ids) if (drawPoly(id) === true && vd.woL) wos.push(id);
+  /* đường */
+  const lids = vd.idxL.search(x0 - pad, y0 - pad, x1 + pad, y1 + pad); if (LRK) lids.sort((p, q) => LRK[p] - LRK[q]); else lids.sort((p, q) => p - q);
+  const LB = vd.lBox; const baseW = z >= 16 ? 1.2 : z >= 14 ? 1 : z >= 12 ? 0.8 : 0.6;
+  let key = '', open = false;
+  const lineOk = id => {
+    if (hid[vd.lLayer[id]]) return false;
+    if (CK && !CK[LCK[id]]) return false;
+    const w = (LB[4 * id + 2] - LB[4 * id]) * s, h = (LB[4 * id + 3] - LB[4 * id + 1]) * s;
+    return !(w < 0.8 && h < 0.8);
+  };
+  const lineStyle = id => {
+    const col = c7(vd.lColor[id]), lw = vd.lW[id] > 0 ? Math.max(baseW, vd.lW[id] * s) : baseW, lt = vd.lLt[id];
+    const dash = lt >= 0 ? canvasDash(vd.lts[lt], s) : null;
+    return [col + '|' + lw.toFixed(2) + '|' + (dash ? lt : -1), col, lw, dash];
+  };
+  const pathLine = id => {
+    const k0 = vd.lOff[id], k1 = vd.lOff[id + 1];
+    let px = a * C[2 * k0] + c * C[2 * k0 + 1] + e, py = b * C[2 * k0] + d * C[2 * k0 + 1] + f;
+    ctx.moveTo(px, py);
+    for (let q = k0 + 1; q < k1; q++) {
+      const X = C[2 * q], Y = C[2 * q + 1];
+      const qx = a * X + c * Y + e, qy = b * X + d * Y + f;
+      if (Math.abs(qx - px) + Math.abs(qy - py) < 0.5 && q < k1 - 1) continue;
+      ctx.lineTo(qx, qy); px = qx; py = qy;
+    }
+    if (vd.lZ[id]) ctx.closePath();
+  };
+  for (const id of lids) {
+    if (!lineOk(id)) continue;
+    const [k, col, lw, dash] = lineStyle(id);
+    if (k !== key) {
+      if (open) ctx.stroke();
+      ctx.beginPath(); open = true; key = k;
+      ctx.strokeStyle = rgba(col, z >= 13 ? 1 : 0.85); ctx.lineWidth = lw; ctx.setLineDash(dash || []);
+    }
+    pathLine(id);
+  }
+  if (open) ctx.stroke();
+  ctx.setLineDash([]);
+  /* che nền (wipeout): che mọi thứ bên dưới, rồi vẽ lại phần của chính ký hiệu (nét, hatch sau wipeout trong cùng khối) lên trên.
+     Ký hiệu luôn nằm trên như bản in (thứ tự vẽ DRAWORDER của bản vẽ chưa đọc được). */
+  const woBox = [];
+  if (wos.length) {
+    const WL = vd.woL, PAD = 2 / s;
+    ink7 = false; // ký hiệu: màu như bản in
+    for (const wid of wos) {
+      const wr = PRK ? PRK[wid] : wid, W3 = WL.get(wr); if (W3 === undefined) continue;
+      const [lm, pe, le] = W3;
+      const bx0 = PB[4 * wid] - PAD, by0 = PB[4 * wid + 1] - PAD, bx1 = PB[4 * wid + 2] + PAD, by1 = PB[4 * wid + 3] + PAD;
+      woBox.push(PB[4 * wid], PB[4 * wid + 1], PB[4 * wid + 2], PB[4 * wid + 3]);
+      ctx.save(); pathPoly(wid); ctx.clip('evenodd');
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'destination-out'; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      const ps = vd.idxP.search(bx0, by0, bx1, by1).filter(id => { const r = PRK ? PRK[id] : id; return r > wr && r < pe; }); ps.sort((p, q) => (PRK ? PRK[p] - PRK[q] : p - q));
+      for (const id of ps) drawPoly(id, true); // vẽ chồng như CAD (không xóa phần bên dưới), để giữ nền che và phần tô của ký hiệu
+      ctx.restore();
+      // nét của ký hiệu vẽ lại cả phần chờm ra ngoài vùng che (viền tròn), để cả viền cùng màu bản in
+      const ls = vd.idxL.search(bx0, by0, bx1, by1).filter(id => { const r = LRK ? LRK[id] : id; return r >= lm && r < le && lineOk(id); }); ls.sort((p, q) => (LRK ? LRK[p] - LRK[q] : p - q));
+      for (const id of ls) { const [, col, lw, dash] = lineStyle(id); ctx.beginPath(); ctx.strokeStyle = rgba(col, z >= 13 ? 1 : 0.85); ctx.lineWidth = lw; ctx.setLineDash(dash || []); pathLine(id); ctx.stroke(); }
+      ctx.setLineDash([]);
+    }
+    ink7 = dark;
+  }
+  /* chữ */
+  if (o.text) drawTexts(ctx, T, vd, z, dark, woBox);
+}
+/* Mật độ phủ của mẫu hatch khi nét quá dày để vẽ từng nét (giống CAD lúc thu nhỏ: nhìn như tô màu) */
+const PAT_MIN = 3, PAT_LW = 0.9;
+function patTint(defs, s) {
+  let keep = 1;
+  for (const df of defs) {
+    const sp = Math.abs(df[3] * -Math.sin(df[0]) + df[4] * Math.cos(df[0])) * s;
+    if (sp >= PAT_MIN || sp <= 0) continue;
+    let fr = 1; const dsh = df[5];
+    if (dsh && dsh.length) { let L = 0, on = 0; for (const v of dsh) { L += Math.abs(v); on += v > 0 ? v : v === 0 ? 0.9 / s : 0; } if (L > 0) fr = Math.min(1, on / L); }
+    keep *= 1 - Math.min(1, PAT_LW / sp) * fr;
+  }
+  return 1 - keep;
+}
+/* Mẫu hatch dựng sẵn thành ảnh lặp (CanvasPattern): mỗi họ nét là một ô ảnh nhỏ một hàng nét; phép biến đổi của mẫu
+   (có trượt) đặt lưới lặp đúng như CAD: bước dọc nét = chu kỳ nét đứt, bước ngang = vectơ offset của họ nét.
+   Tô một lần bằng GPU thay cho vẽ từng nét đứt (nhanh hơn nhiều lần). */
+const PATC = new Map();
+function famCanvas(df, s, col, al) {
+  const [ang, , , ofx, ofy, dashes] = df;
+  const perp = ofx * -Math.sin(ang) + ofy * Math.cos(ang), sp = Math.abs(perp) * s;
+  if (sp < PAT_MIN) return null;
+  let Lp = 0; if (dashes && dashes.length) for (const v of dashes) Lp += Math.abs(v);
+  const R = DPR, Hp = Math.max(2, Math.round(sp * R)), Wp = Lp > 0 ? Math.round(Lp * s * R) : 8;
+  if (Lp > 0 && Wp < 2) return null;
+  if (Wp > 2048 || Hp > 2048) return null;
+  const key = df + '|' + Hp + '|' + Wp + '|' + col + '|' + al;
+  let r = PATC.get(key); if (r) return r;
+  if (PATC.size > 600) PATC.clear();
+  const cv = new OffscreenCanvas(Wp, Hp), g = cv.getContext('2d'); g.fillStyle = rgba(col, al);
+  const lw = PAT_LW * R, k = Lp > 0 ? Wp / Lp : 0;
+  const row = y => {
+    if (!Lp) { g.fillRect(0, y - lw / 2, Wp, lw); return; }
+    let x = 0;
+    for (const v of dashes) {
+      const L = Math.abs(v) * k;
+      if (v > 0) { g.fillRect(x, y - lw / 2, L, lw); if (x + L > Wp) g.fillRect(x - Wp, y - lw / 2, L, lw); }
+      else if (v === 0) { g.fillRect(x - lw / 2, y - lw / 2, lw, lw); if (x < lw) g.fillRect(x + Wp - lw / 2, y - lw / 2, lw, lw); }
+      x += L;
+    }
+  };
+  row(0); row(Hp);
+  r = { cv, Wp, Hp, Lp }; PATC.set(key, r); return r;
+}
+function drawPattern(ctx, T, vd, defs, id, col, mode) {
+  const { a, b, c, d, e, f, s } = T;
+  if (typeof OffscreenCanvas === 'undefined' || !ctx.createPattern || self.__QH_PATLINES) return drawPatternLines(ctx, T, vd, defs, id, col, mode);
+  const al = mode === 'cad' ? 1 : 0.9, rest = [];
+  for (const df of defs) {
+    const P = famCanvas(df, s, col, al);
+    if (!P) { if (Math.abs(df[3] * -Math.sin(df[0]) + df[4] * Math.cos(df[0])) * s >= PAT_MIN) rest.push(df); continue; }
+    const [ang, bxA, byA, ofx, ofy] = df, ux = Math.cos(ang), uy = Math.sin(ang);
+    const Lw = P.Lp > 0 ? P.Lp : P.Wp / (s * DPR);           // mét dọc nét ứng với bề rộng ô mẫu
+    const px = ux * Lw / P.Wp, py = uy * Lw / P.Wp, qx = ofx / P.Hp, qy = ofy / P.Hp; // vectơ (mét) của 1 điểm ảnh mẫu theo 2 trục
+    const bx = bxA - vd.ox, by = byA - vd.oy;
+    const pat = ctx.createPattern(P.cv, 'repeat'); if (!pat) { rest.push(df); continue; }
+    const m = { a: a * px + c * py, b: b * px + d * py, c: a * qx + c * qy, d: b * qx + d * qy, e: a * bx + c * by + e, f: b * bx + d * by + f };
+    try { pat.setTransform(typeof DOMMatrix !== 'undefined' ? new DOMMatrix([m.a, m.b, m.c, m.d, m.e, m.f]) : m); } catch (x) { rest.push(df); continue; }
+    ctx.fillStyle = pat; ctx.fill('evenodd');
+  }
+  if (rest.length) drawPatternLines(ctx, T, vd, rest, id, col, mode);
+}
+function drawPatternLines(ctx, T, vd, defs, id, col, mode) {
+  const { a, b, c, d, e, f, s } = T; const PB = vd.pBox;
+  const bx0 = Math.max(PB[4 * id], T.bbox[0]), by0 = Math.max(PB[4 * id + 1], T.bbox[1]), bx1 = Math.min(PB[4 * id + 2], T.bbox[2]), by1 = Math.min(PB[4 * id + 3], T.bbox[3]);
+  if (bx0 > bx1 || by0 > by1) return;
+  const cx = [bx0, bx1, bx1, bx0], cy = [by0, by0, by1, by1];
+  let any = false;
+  for (const df of defs) { const perp = Math.abs(df[3] * -Math.sin(df[0]) + df[4] * Math.cos(df[0])); if (perp * s >= PAT_MIN) { any = true; break; } }
+  if (!any) return;
+  ctx.save(); ctx.clip('evenodd');
+  ctx.strokeStyle = rgba(col, mode === 'cad' ? 1 : 0.9); ctx.lineWidth = PAT_LW;
+  for (const [ang, bxA, byA, ofx, ofy, dashes] of defs) {
+    const bx = bxA - vd.ox, by = byA - vd.oy;
+    const ux = Math.cos(ang), uy = Math.sin(ang), nx = -uy, ny = ux;
+    const perp = ofx * nx + ofy * ny;
+    if (Math.abs(perp) * s < PAT_MIN) continue;
+    let smin = Infinity, smax = -Infinity;
+    for (let i = 0; i < 4; i++) { const sv = (cx[i] - bx) * nx + (cy[i] - by) * ny; if (sv < smin) smin = sv; if (sv > smax) smax = sv; }
+    const kA = smin / perp, kB = smax / perp; const kmin = Math.ceil(Math.min(kA, kB)), kmax = Math.floor(Math.max(kA, kB));
+    if (kmax - kmin > 1500) continue;
+    const dash = dashes && dashes.length ? canvasDash(dashes, s) : null;
+    let Lp = 0; if (dash) for (const v of dashes) Lp += Math.abs(v);
+    ctx.setLineDash(dash || []); ctx.beginPath();
+    for (let k = kmin; k <= kmax; k++) {
+      const Ox = bx + k * ofx, Oy = by + k * ofy;
+      let tmin = Infinity, tmax = -Infinity;
+      for (let i = 0; i < 4; i++) { const tv = (cx[i] - Ox) * ux + (cy[i] - Oy) * uy; if (tv < tmin) tmin = tv; if (tv > tmax) tmax = tv; }
+      const t0 = dash && Lp > 0 ? Math.floor(tmin / Lp) * Lp : tmin;
+      const X0 = Ox + t0 * ux, Y0 = Oy + t0 * uy, X1 = Ox + tmax * ux, Y1 = Oy + tmax * uy;
+      ctx.moveTo(a * X0 + c * Y0 + e, b * X0 + d * Y0 + f); ctx.lineTo(a * X1 + c * Y1 + e, b * X1 + d * Y1 + f);
+    }
+    ctx.stroke();
+  }
+  ctx.setLineDash([]); ctx.restore();
+}
+const SANS = 'Arial,"Be Vietnam Pro","Segoe UI",sans-serif', SERIF = '"Times New Roman",Times,serif';
+function drawTexts(ctx, T, vd, z, dark, wb) {
+  const { a, b, c, d, e, f, s } = T; const [x0, y0, x1, y1] = T.bbox;
+  const ids = vd.idxT.search(x0, y0, x1, y1); ids.sort((p, q) => p - q);
+  const inWo = (x, y) => { if (wb) for (let i = 0; i < wb.length; i += 4) if (x >= wb[i] && x <= wb[i + 2] && y >= wb[i + 1] && y <= wb[i + 3]) return true; return false; };
+  for (const id of ids) {
+    const t = vd.texts[id]; if (vd.hidden[t[8]]) continue;
+    const tc = dark && t[5] === 0x282828 && !inWo(t[0], t[1]) ? 0xf2f2f2 : t[5]; // chữ trong ký hiệu có che nền: màu bản in
+    const fixed = t[2] < 0; if (fixed && z < 14) { if (t[7] & 4) dotOnly(ctx, a * t[0] + c * t[1] + e, b * t[0] + d * t[1] + f, tc); continue; }
+    const fpx = fixed ? -t[2] : t[2] * s * 1.4;
+    if (fpx < 6 || fpx > 600) continue;
+    const sx = a * t[0] + c * t[1] + e, sy = b * t[0] + d * t[1] + f;
+    const rot = t[3]; const dx = a * Math.cos(rot) + c * Math.sin(rot), dy = b * Math.cos(rot) + d * Math.sin(rot);
+    const ang = fixed ? 0 : Math.atan2(dy, dx);
+    ctx.save(); ctx.translate(sx, sy); ctx.rotate(ang);
+    ctx.font = (t[7] & 2 ? '700 ' : '') + fpx.toFixed(1) + 'px ' + (t[7] & 1 ? SERIF : SANS);
+    const al = t[4]; const ha = al % 3, va = Math.floor(al / 3);
+    ctx.textAlign = ha === 0 ? 'left' : ha === 1 ? 'center' : 'right';
+    ctx.textBaseline = va === 0 ? 'top' : va === 1 ? 'middle' : va === 2 ? 'alphabetic' : 'bottom';
+    const lines = String(t[6]).split('\n'); const n = lines.length; const lh = fpx * 1.19 * (t[9] || 1);
+    let off = va === 0 ? 0 : va === 1 ? -(n - 1) * lh / 2 : -(n - 1) * lh;
+    let ox = 0;
+    if (t[7] & 4) { dotOnly(ctx, 0, 0, tc); ox = 7; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; }
+    const light = lum(tc) > 0.72;
+    ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(2.2, fpx * 0.16); ctx.strokeStyle = light ? 'rgba(0,0,0,.6)' : 'rgba(255,255,255,.92)';
+    ctx.fillStyle = hex(tc);
+    for (let i = 0; i < n; i++) { ctx.strokeText(lines[i], ox, off + i * lh); ctx.fillText(lines[i], ox, off + i * lh); }
+    ctx.restore();
+  }
+}
+function dotOnly(ctx, x, y, col) { ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fillStyle = hex(col); ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#fff'; ctx.stroke(); }
+
+/* ---------- Vẽ lớp ảnh (GroundOverlay) ---------- */
+const IMG = new Map();
+function getImg(url) {
+  let r = IMG.get(url);
+  if (r) { IMG.delete(url); IMG.set(url, r); }
+  if (!r && IMG.size > 220) { /* giới hạn bộ nhớ ảnh: bỏ ảnh dùng lâu nhất */
+    for (const [k, v] of IMG) { if (IMG.size <= 170) break; if (!v.ok && !v.err) continue; IMG.delete(k); const b = blobUrls.get(k); if (b) { URL.revokeObjectURL(b); blobUrls.delete(k); } }
+  }
+  if (!r) {
+    r = { img: new Image(), ok: false };
+    r.img.decoding = 'async';
+    r.p = new Promise(res => {
+      r.img.onload = () => { r.ok = true; res(); }; r.img.onerror = () => { r.err = true; res(); };
+      if (ENC && !url.startsWith('blob:')) encUrl(url, 'image/webp').then(u => { r.img.src = u; }, () => { r.err = true; res(); });
+      else r.img.src = url;
+    });
+    IMG.set(url, r);
+  }
+  return r;
+}
+/* ---------- Lớp ảnh dạng lưới nhiều cấp (tờ quét) ---------- */
+// Gói ô ảnh: mỗi tệp chứa một khối g×g ô (bản web/host), giảm số tệp và số lần tải
+const PK = new Map(); let PKTYPE = 'image/avif';
+function getPack(url, type) {
+  let r = PK.get(url);
+  if (r) { PK.delete(url); PK.set(url, r); return r; }
+  if (PK.size > 44) {
+    for (const [k, v] of PK) {
+      if (PK.size <= 36) break; if (!v.ok && !v.err) continue;
+      PK.delete(k); if (v.tiles) for (const kk of v.tiles.keys()) bmDrop(k + '#' + kk);
+    }
+  }
+  r = { ok: false, tiles: null };
+  r.p = (async () => {
+    let u;
+    if (!NET) { // bản chạy trên máy: gói nằm trong tệp .js (base64)
+      const s = document.querySelector(`script[src="${url}"]`); if (s) s.remove();
+      await loadScript(url); const st = window.QH_PKS || {}; u = b64ToU8(st[url]); delete st[url];
+    } else { u = await fetchBytes(url); if (ENC) u = await decBytes(u, url); }
+    // 8 byte đầu là dấu nhận dạng tệp; sau đó: số ô, bảng [i, j, độ dài], dữ liệu WebP nối tiếp
+    const dv = new DataView(u.buffer, u.byteOffset, u.byteLength); const n = dv.getUint32(8, true); let o = 12 + n * 12; const t = new Map();
+    for (let q = 0; q < n; q++) {
+      const i = dv.getInt32(12 + q * 12, true), j = dv.getInt32(16 + q * 12, true), len = dv.getUint32(20 + q * 12, true);
+      t.set(i + '_' + j, new Blob([u.subarray(o, o + len)], { type: type || PKTYPE })); o += len;
+    }
+    r.tiles = t; r.ok = true;
+  })().catch(() => { r.err = true; });
+  PK.set(url, r); return r;
+}
+/* Giải mã ô ảnh bằng createImageBitmap: chạy ngoài luồng chính, vẽ ra canvas không phải giải mã lại */
+const BM = new Map(); let BMpx = 0; const BMmax = (navigator.deviceMemory && navigator.deviceMemory <= 4) ? 10e6 : 22e6;
+const HAS_IB = typeof createImageBitmap === 'function';
+function getBmp(key, blob) {
+  let r = BM.get(key);
+  if (r) { BM.delete(key); BM.set(key, r); return r; }
+  r = { ok: false, img: null };
+  if (HAS_IB) r.p = createImageBitmap(blob).then(b => { r.img = b; r.w = b.width; r.h = b.height; r.ok = true; BMpx += b.width * b.height; bmTrim(); }, () => fallback());
+  else r.p = fallback();
+  function fallback() { // trình duyệt cũ: dùng thẻ ảnh như trước
+    return new Promise(res => { const im = new Image(); const u = URL.createObjectURL(blob); im.onload = () => { r.img = im; r.w = im.naturalWidth; r.h = im.naturalHeight; r.ok = true; r.u = u; res(); }; im.onerror = () => { r.err = true; URL.revokeObjectURL(u); res(); }; im.src = u; });
+  }
+  BM.set(key, r); return r;
+}
+function bmDrop(key) { const r = BM.get(key); if (!r) return; BM.delete(key); if (r.ok) { if (r.img.close) { BMpx -= r.w * r.h; r.img.close(); } if (r.u) URL.revokeObjectURL(r.u); } r.ok = false; }
+function bmTrim() { for (const [k, v] of BM) { if (BMpx <= BMmax) break; if (v.ok && !v.pin) bmDrop(k); } }
+let AVIF_P = null;
+function avifOk() {
+  if (!AVIF_P) AVIF_P = new Promise(res => { const i = new Image(); i.onload = () => res(i.width === 2); i.onerror = () => res(false); i.src = 'data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAKAAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAgAAAAIAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAMG1kYXQSAAoIGAA2iAhoNCAyGhlHh4Yhh5555oAAAJBAyRxhQ/3bY9aJUq1g'; });
+  return AVIF_P;
+}
+function whiteToAlpha(ctx) {
+  const W = ctx.canvas.width, H = ctx.canvas.height; let id;
+  try { id = ctx.getImageData(0, 0, W, H); } catch (e) { return; }
+  const d = id.data;
+  for (let p = 0; p < d.length; p += 4) {
+    const A = d[p + 3]; if (!A) continue;
+    const r = d[p], g = d[p + 1], b = d[p + 2];
+    const mn = r < g ? (r < b ? r : b) : (g < b ? g : b); if (mn <= 220) continue;
+    const sat = (r > g ? (r > b ? r : b) : (g > b ? g : b)) - mn; if (sat >= 30) continue;
+    const w = (mn >= 242 ? 1 : (mn - 220) / 22) * (sat <= 14 ? 1 : (30 - sat) / 16);
+    d[p + 3] = A * (1 - w);
+  }
+  ctx.putImageData(id, 0, 0);
+}
+function renderPyramid(LY, ctx, co, job) {
+  const P = LY.pyr; const T = tileXform(HN, 0, 0, co); const { a, b, c, d, e, f } = T; const [x0, y0, x1, y1] = T.bbox;
+  const need = 1 / (T.s * DPR); // mét trên một điểm ảnh thiết bị
+  let z = need <= P.r0 ? 0 : Math.floor(Math.log2(need / P.r0) + 0.25); z = Math.max(0, Math.min(P.levels.length - 1, z));
+  const S = P.tm * 2 ** z, set = P.sets[z];
+  const i0 = Math.floor((x0 - P.x0) / S), i1 = Math.floor((x1 - P.x0) / S), j0 = Math.floor((y0 - P.y0) / S), j1 = Math.floor((y1 - P.y0) / S);
+  const list = [];
+  const pend = [];
+  for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+    const k = i + '_' + j; if (!set.has(k)) continue;
+    if (P.g) {
+      const pg = (P.gz && P.gz[z]) || P.g, pu = P.pk(z, Math.floor(i / pg), Math.floor(j / pg)), pr = getPack(pu, P.ptype);
+      if (!pr.ok) { if (!pr.err) pend.push(pr.p); continue; }
+      const bl = pr.tiles.get(k); if (bl) list.push([i, j, getBmp(pu + '#' + k, bl)]);
+    } else list.push([i, j, getImg(P.url(z, k))]);
+  }
+  if (pend.length) return Promise.all(pend).then(() => { if (!(job && job.dead)) return renderPyramid(LY, ctx, co, job); });
+  if (!list.length) return;
+  const draw = () => {
+    if (job && job.dead) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    for (const [i, j, r] of list) {
+      if (!r.ok) continue;
+      const W = r.w || r.img.naturalWidth, H = r.h || r.img.naturalHeight; const px = S / W;
+      const X = P.x0 + i * S, Y = P.y0 + (j + 1) * S;  // góc trên trái của ô
+      const Au = DPR * a * px, Bu = DPR * b * px, Av = -DPR * c * px, Bv = -DPR * d * px;
+      ctx.setTransform(Au, Bu, Av, Bv, DPR * (a * X + c * Y + e), DPR * (b * X + d * Y + f));
+      const du = 0.6 / (Math.hypot(Au, Bu) || 1), dv = 0.6 / (Math.hypot(Av, Bv) || 1);
+      try { ctx.drawImage(r.img, 0, 0, W, H, -du, -dv, W + 2 * du, H + 2 * dv); } catch (e) { /* ảnh vừa bị giải phóng khỏi bộ nhớ đệm */ }
+    }
+    // cắt bỏ phần nền trắng ngoài ranh giới vùng quy hoạch (khung tờ, chú giải, ngoài địa giới)
+    const M = P.mask;
+    if (M && M.img && (M.w || M.img.naturalWidth)) {
+      const rx = (M.x1 - M.x0) / (M.w || M.img.naturalWidth), ry = (M.y1 - M.y0) / (M.h || M.img.naturalHeight);
+      ctx.globalCompositeOperation = 'destination-in';
+      ctx.setTransform(DPR * a * rx, DPR * b * rx, -DPR * c * ry, -DPR * d * ry, DPR * (a * M.x0 + c * M.y1 + e), DPR * (b * M.x0 + d * M.y1 + f));
+      ctx.drawImage(M.img, 0, 0);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (P.opaque) whiteToAlpha(ctx);
+  };
+  if (list.every(([, , r]) => r.ok || r.err)) { draw(); return; }
+  // giữ chỗ các ảnh đang chờ để không bị bộ nhớ đệm giải phóng trước khi vẽ
+  for (const [, , r] of list) r.pin = (r.pin || 0) + 1;
+  return Promise.all(list.map(([, , r]) => r.p)).then(draw).finally(() => { for (const [, , r] of list) r.pin--; bmTrim(); });
+}
+function renderRaster(LY, ctx, co, job) {
+  const T = tileXform(HN, 0, 0, co); const { a, b, c, d, e, f } = T; const [x0, y0, x1, y1] = T.bbox;
+  const need = [];
+  for (const ov of LY.ovs) {
+    if (ov.bbox[0] > x1 || ov.bbox[2] < x0 || ov.bbox[1] > y1 || ov.bbox[3] < y0) continue;
+    const ux = ov.tr[0] - ov.tl[0], uy = ov.tr[1] - ov.tl[1];
+    const sw = Math.hypot(a * ux + c * uy, b * ux + d * uy) * DPR;
+    let lv = 0; for (let i = ov.src.length - 1; i >= 0; i--) { if (ov.ws[i] >= sw * 0.8) { lv = i; break; } }
+    need.push([ov, ov.src[lv]]);
+  }
+  if (!need.length) return;
+  const recs = need.map(([ov, u]) => getImg(u));
+  const draw = () => {
+    if (job && job.dead) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    need.forEach(([ov], i) => {
+      const r = recs[i]; if (!r.ok) return;
+      const W = r.img.naturalWidth, H = r.img.naturalHeight;
+      const ux = (ov.tr[0] - ov.tl[0]) / W, uy = (ov.tr[1] - ov.tl[1]) / W, vx = (ov.bl[0] - ov.tl[0]) / H, vy = (ov.bl[1] - ov.tl[1]) / H;
+      const Au = DPR * (a * ux + c * uy), Bu = DPR * (b * ux + d * uy), Av = DPR * (a * vx + c * vy), Bv = DPR * (b * vx + d * vy);
+      ctx.setTransform(Au, Bu, Av, Bv, DPR * (a * ov.tl[0] + c * ov.tl[1] + e), DPR * (b * ov.tl[0] + d * ov.tl[1] + f));
+      const du = 0.8 / (Math.hypot(Au, Bu) || 1), dv = 0.8 / (Math.hypot(Av, Bv) || 1); // chồng mép 0,8 px để không lộ đường nối
+      ctx.drawImage(r.img, 0, 0, W, H, -du, -dv, W + 2 * du, H + 2 * dv);
+    });
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  };
+  if (recs.every(r => r.ok || r.err)) { draw(); return; }
+  return Promise.all(recs.map(r => r.p)).then(draw);
+}
+
+/* ====================== Quản lý lớp ====================== */
+const layers = [];
+let zTop = 10;
+function attachLayer(LY) {
+  LY.gl = new Grid(Object.assign({ zIndex: LY.z || (zTop += 1) }, LY.xyz ? { maxNativeZoom: LY.xyz.z1, minNativeZoom: LY.xyz.z0 } : {})); LY.gl._qh = LY;
+  LY.gl.on('tileunload', ev => { if (ev.tile._job) ev.tile._job.dead = true; });
+  LY.gl.setOpacity(LY.opacity);
+  LY.render = LY.kind === 'vector' ? (ctx, co, j) => renderVector(LY, ctx, co, j) : LY.pyr ? (ctx, co, j) => renderPyramid(LY, ctx, co, j) : (ctx, co, j) => renderRaster(LY, ctx, co, j);
+  if (LY.pyr) vwAddRaster(LY);
+  if (LY.kind === 'vector') {
+    vwAdd(LY);
+    // mỗi lần đổi cách hiển thị (lớp CAD bật/tắt, kiểu hatch, chữ): đổi phiên bản để bỏ ô cũ trong bộ nhớ đệm, báo luồng phụ
+    const rd = LY.gl.redraw.bind(LY.gl);
+    LY.gl.redraw = () => { tcDrop(LY.id); LY.ver = (LY.ver || 0) + 1; ovrCheck(LY); vwSync(LY); return rd(); };
+    ovrCheck(LY);
+  }
+  if (LY.visible) LY.gl.addTo(map);
+  layers.push(LY);
+  renderLayerList();
+}
+function saveLayerState(LY) {
+  const st = { visible: LY.visible, opacity: LY.opacity, name: LY.name, hatchMode: LY.hatchMode, showText: LY.showText };
+  if (LY.vd) st.hidden = LY.vd.layers.filter(l => LY.vd.hidden[l.i]).map(l => l.n);
+  if (LY.builtIn) store.set('lay:' + LY.id, st); else IDB.patch(LY.id, { state: st }).catch(() => {});
+}
+function applyLayerState(LY, st) {
+  if (!st) return;
+  if (st.visible != null) LY.visible = st.visible; if (st.opacity != null) LY.opacity = st.opacity; if (st.name) LY.name = st.name;
+  if (st.hatchMode) LY.hatchMode = st.hatchMode; if (st.showText != null) LY.showText = st.showText;
+  if (st.hidden && LY.vd) { const s = new Set(st.hidden); LY.vd.layers.forEach(l => { if (s.has(l.n)) LY.vd.hidden[l.i] = 1; }); }
+}
+function setVisible(LY, v) { if (v && LY.warn) toast(LY.warn, 8000); LY.visible = v; if (v) LY.gl.addTo(map); else map.removeLayer(LY.gl); saveLayerState(LY); if (CMP) cmpUpdate(); if (v) setAct(LY); else opbarSync(); }
+
+/* ---------- Cột độ đậm dọc bên phải bản đồ: chỉnh nhanh lớp đang chọn ---------- */
+let ACT = store.get('act', null);
+const visLayers = () => layers.filter(l => l.visible).sort((p, q) => (q.gl.options.zIndex || 0) - (p.gl.options.zIndex || 0));
+function actLayer() { const v = visLayers(); let L = v.find(l => l.id === ACT); if (!L && v.length) { L = v[0]; ACT = L.id; } return L || null; }
+function setAct(LY) { ACT = LY ? LY.id : null; store.set('act', ACT); opbarSync(); }
+// tên ngắn hiện trên ô lớp: "QHTT trình" → "Trình", "QHTT mới nhất" → "Mới"
+function shortName(n) { const w = String(n || '').replace(/^\s*QHTT\s*/i, '').trim().split(/\s+/)[0] || String(n || ''); const t = w.length > 7 ? w.slice(0, 6) + '…' : w; return t.charAt(0).toUpperCase() + t.slice(1); }
+function opShow(v) {
+  const pct = Math.round(v * 100), tr = $('#opTrack'), H = tr.clientHeight || 150, pad = 13, y = pad + (1 - v) * (H - 2 * pad);
+  $('#opKnob').style.top = y + 'px'; $('#opKnob').textContent = pct; $('#opFill').style.height = Math.max(0, H - pad - y) + 'px';
+  tr.setAttribute('aria-valuenow', pct); tr.setAttribute('aria-valuetext', pct + '%');
+}
+function opbarSync() {
+  const col = $('#opcol'), L = actLayer(); col.classList.toggle('on', !!L);
+  document.querySelectorAll('#layers .lay').forEach(c => c.classList.toggle('act', !!L && c.dataset.id === L.id));
+  if (!L) return;
+  const v = visLayers(), b = $('#opLay');
+  $('#opLayT').textContent = shortName(L.name); b.classList.toggle('one', v.length < 2);
+  b.title = v.length < 2 ? 'Đang chỉnh: ' + L.name : 'Đang chỉnh: ' + L.name + ' — bấm để chuyển sang lớp khác';
+  b.setAttribute('aria-label', b.title);
+  opShow(L.opacity);
+}
+function setOpacity(LY, v, from) {
+  v = Math.max(0, Math.min(1, Math.round(v * 100) / 100));
+  LY.opacity = v; LY.gl.setOpacity(v);
+  if (from !== 'panel') { const r = document.querySelector(`#layers .lay[data-id="${CSS.escape(LY.id)}"] input[data-a=op]`); if (r) { r.value = v; r.nextElementSibling.textContent = Math.round(v * 100) + '%'; } }
+  if (LY.id === ACT) opShow(v);
+  clearTimeout(LY._st); LY._st = setTimeout(() => saveLayerState(LY), 400);
+}
+(() => {
+  const tr = $('#opTrack'), col = $('#opcol');
+  const at = e => { const r = tr.getBoundingClientRect(), pad = 13; return 1 - (e.clientY - r.top - pad) / (r.height - 2 * pad); };
+  const step = d => { const L = actLayer(); if (L) setOpacity(L, L.opacity + d, 'bar'); };
+  tr.addEventListener('pointerdown', e => { const L = actLayer(); if (!L) return; e.preventDefault(); tr.setPointerCapture(e.pointerId); col.classList.add('drag'); setOpacity(L, at(e), 'bar'); });
+  tr.addEventListener('pointermove', e => { if (!tr.hasPointerCapture(e.pointerId)) return; const L = actLayer(); if (L) setOpacity(L, at(e), 'bar'); });
+  const up = e => { if (tr.hasPointerCapture(e.pointerId)) tr.releasePointerCapture(e.pointerId); col.classList.remove('drag'); };
+  tr.addEventListener('pointerup', up); tr.addEventListener('pointercancel', up);
+  tr.addEventListener('keydown', e => {
+    const k = { ArrowUp: 0.05, ArrowRight: 0.05, ArrowDown: -0.05, ArrowLeft: -0.05, PageUp: 0.2, PageDown: -0.2 }[e.key];
+    if (k) { e.preventDefault(); step(k); } else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); const L = actLayer(); if (L) setOpacity(L, e.key === 'End' ? 1 : 0, 'bar'); }
+  });
+  tr.addEventListener('wheel', e => { e.preventDefault(); e.stopPropagation(); step(e.deltaY < 0 ? 0.05 : -0.05); }, { passive: false });
+  // nút +/−: bấm giữ để chạy liên tục
+  for (const [id, d] of [['#opUp', 0.1], ['#opDn', -0.1]]) {
+    const b = $(id); let t1 = 0, t2 = 0;
+    const stop = () => { clearTimeout(t1); clearInterval(t2); };
+    b.addEventListener('pointerdown', e => { e.preventDefault(); step(d); stop(); t1 = setTimeout(() => { t2 = setInterval(() => step(d / 2), 90); }, 380); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, stop));
+    b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); step(d); } });
+  }
+  // ô lớp: bấm để chuyển lớp cần chỉnh (khi đang bật nhiều lớp)
+  $('#opLay').addEventListener('click', () => { const v = visLayers(); if (v.length < 2) { const L = actLayer(); if (L) toast('Đang chỉnh độ đậm: ' + L.name, 2000); return; } const i = v.findIndex(l => l.id === ACT); const L = v[(i + 1) % v.length]; setAct(L); toast('Đang chỉnh độ đậm: ' + L.name, 2000); });
+  // không để thao tác trên cột lọt xuống bản đồ (kéo, bấm tra cứu, cuộn zoom)
+  L.DomEvent.disableClickPropagation(col); L.DomEvent.disableScrollPropagation(col);
+  window.addEventListener('resize', () => { const A = actLayer(); if (A) opShow(A.opacity); });
+})();
+function zoomTo(LY) {
+  let pts;
+  if (LY.kind === 'vector') { const v = LY.vd.extent(); pts = [[v[0], v[1]], [v[2], v[3]]].map(([x, y]) => Geo.toWGS(LY.crs, x + LY.vd.ox, y + LY.vd.oy)); }
+  else if (LY.xyz) { const X = LY.xyz, z = X.z0, n = 2 ** z; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const k of X.sets[z] || []) { const [x, y] = k.split('_').map(Number); if (x < x0) x0 = x; if (x + 1 > x1) x1 = x + 1; if (y < y0) y0 = y; if (y + 1 > y1) y1 = y + 1; }
+    const lat = t => Math.atan(Math.sinh(Math.PI * (1 - 2 * t / n))) * 180 / Math.PI; pts = [[lat(y1), x0 / n * 360 - 180], [lat(y0), x1 / n * 360 - 180]]; }
+  else if (LY.pyr) { const P = LY.pyr; let i0 = Infinity, j0 = Infinity, i1 = -Infinity, j1 = -Infinity; for (const k of P.levels[0]) { const [i, j] = k.split('_').map(Number); if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j; } pts = [[P.x0 + i0 * P.tm, P.y0 + j0 * P.tm], [P.x0 + (i1 + 1) * P.tm, P.y0 + (j1 + 1) * P.tm]].map(([x, y]) => Geo.toWGS(HN, x, y)); }
+  else { const xs = LY.ovs.flatMap(o => [o.bbox[0], o.bbox[2]]), ys = LY.ovs.flatMap(o => [o.bbox[1], o.bbox[3]]); pts = [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]].map(([x, y]) => Geo.toWGS(HN, x, y)); }
+  if (pts.some(p => !isFinite(p[0]) || !isFinite(p[1]))) return;
+  map.fitBounds(pts, { padding: [30, 30] });
+}
+function renderLayerList() {
+  const el = $('#layers');
+  el.innerHTML = layers.slice().reverse().map(LY => `
+    <div class="lay" data-id="${esc(LY.id)}">
+      <div class="hd"><label class="tg" title="Bật/tắt lớp"><input type="checkbox" data-a="vis" ${LY.visible ? 'checked' : ''} aria-label="Bật tắt ${esc(LY.name)}"><span></span></label>
+        <div class="nm">${esc(LY.name)}<small>${esc(LY.sub || '')}</small></div></div>
+      <div class="op">Độ đậm <input type="range" min="0" max="1" step="0.01" value="${LY.opacity}" data-a="op" aria-label="Độ đậm của lớp"><span>${Math.round(LY.opacity * 100)}%</span></div>
+      <div class="acts">
+        <button class="chip" data-a="zoom">Phóng tới</button>
+        ${LY.kind === 'vector' ? `<button class="chip" data-a="cad">Lớp CAD (${LY.vd.layers.length})</button><button class="chip ${LY.showText ? 'on' : ''}" data-a="txt">Chữ</button>` : ''}
+        ${LY.legend ? `<button class="chip" data-a="leg">Chú giải</button>` : ''}
+        <button class="chip" data-a="ren">Đổi tên</button>
+        ${LY.builtIn ? '' : `<button class="chip" data-a="del">Xóa</button>`}
+      </div>
+      ${LY.kind === 'vector' && LY.vd.h.pats && LY.vd.h.pats.length ? `<div class="seg" role="group" aria-label="Kiểu hiển thị hatch"><span>Hatch</span>${[['cad', 'Như CAD'], ['mix', 'Tô nhạt + nét'], ['fill', 'Tô kín']].map(([m, t]) => `<button class="chip ${(LY.hatchMode || 'cad') === m ? 'on' : ''}" data-a="hm" data-m="${m}" aria-pressed="${(LY.hatchMode || 'cad') === m}">${t}</button>`).join('')}</div>` : ''}
+      ${LY.kind === 'vector' ? `<div class="cadl" data-cad></div>` : ''}
+    </div>`).join('');
+  opbarSync();
+}
+$('#layers').addEventListener('input', e => {
+  const card = e.target.closest('.lay'); if (!card) return; const LY = layers.find(l => l.id === card.dataset.id);
+  if (e.target.dataset.a === 'op') { if (ACT !== LY.id && LY.visible) setAct(LY); setOpacity(LY, +e.target.value, 'panel'); e.target.nextElementSibling.textContent = Math.round(LY.opacity * 100) + '%'; }
+  if (e.target.dataset.cadsearch != null) fillCad(LY, card.querySelector('[data-cad]'), e.target.value);
+});
+$('#layers').addEventListener('change', e => {
+  const card = e.target.closest('.lay'); if (!card) return; const LY = layers.find(l => l.id === card.dataset.id);
+  const a = e.target.dataset.a;
+  if (a === 'vis') setVisible(LY, e.target.checked);
+  if (a === 'cl') { LY.vd.hidden[+e.target.dataset.i] = e.target.checked ? 0 : 1; afterCadChange(LY, card); }
+  if (a === 'cg') { const g = e.target.dataset.g; LY.vd.layers.forEach(l => { if (groupOf(l.n) === g) LY.vd.hidden[l.i] = e.target.checked ? 0 : 1; }); afterCadChange(LY, card, true); }
+});
+function afterCadChange(LY, card, refill) { clearTimeout(LY._rd); LY._rd = setTimeout(() => LY.gl.redraw(), 150); saveLayerState(LY); if (refill) { const box = card.querySelector('[data-cad]'); fillCad(LY, box, (box.querySelector('input[type=search]') || {}).value || ''); } }
+$('#layers').addEventListener('click', e => {
+  const nm = e.target.closest('.lay .nm'); if (nm) { const L = layers.find(l => l.id === nm.closest('.lay').dataset.id); if (L && L.visible) setAct(L); }
+  const btn = e.target.closest('button'); if (!btn) return;
+  const card = btn.closest('.lay'); const LY = layers.find(l => l.id === card.dataset.id); const a = btn.dataset.a;
+  if (a === 'zoom') zoomTo(LY);
+  if (a === 'cad') { const box = card.querySelector('[data-cad]'); box.classList.toggle('on'); if (box.classList.contains('on')) { box.innerHTML = `<input type="search" data-cadsearch placeholder="Lọc theo tên lớp hoặc loại đất" aria-label="Lọc lớp CAD"><div data-list></div>`; fillCad(LY, box, ''); } }
+  if (a === 'hm') { LY.hatchMode = btn.dataset.m; card.querySelectorAll('[data-a=hm]').forEach(x => { x.classList.toggle('on', x === btn); x.setAttribute('aria-pressed', x === btn); }); LY.gl.redraw(); saveLayerState(LY); }
+  if (a === 'txt') { LY.showText = !LY.showText; btn.classList.toggle('on', LY.showText); LY.gl.redraw(); saveLayerState(LY); }
+  if (a === 'leg') showLegend(LY);
+  if (a === 'ren') renameLayer(LY);
+  if (a === 'del') deleteLayer(LY);
+  if (a === 'all' || a === 'none') { LY.vd.hidden.fill(a === 'all' ? 0 : 1); afterCadChange(LY, card, true); }
+});
+function fillCad(LY, box, q) {
+  const list = box.querySelector('[data-list]'); const vd = LY.vd; const nq = norm(q);
+  const groups = new Map();
+  for (const l of vd.layers) {
+    if (nq && !norm(l.n + ' ' + l.land).includes(nq)) continue;
+    const g = groupOf(l.n); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(l);
+  }
+  const order = [...groups.keys()].sort((p, q2) => (p === 'Khác') - (q2 === 'Khác') || p.localeCompare(q2));
+  let html = `<div class="acts" style="padding:0 0 4px"><button class="chip" data-a="all">Bật tất cả</button><button class="chip" data-a="none">Tắt tất cả</button></div>`;
+  for (const g of order) {
+    const arr = groups.get(g).sort((p, q2) => (q2.nP - p.nP) || p.n.localeCompare(q2.n));
+    const allOn = arr.every(l => !vd.hidden[l.i]);
+    const gl = /QHDD$/i.test(g) ? g + ' · đợt đầu' : /QHDH$/i.test(g) ? g + ' · dài hạn' : g;
+    html += `<div class="grp"><label class="gh"><input type="checkbox" data-a="cg" data-g="${esc(g)}" ${allOn ? 'checked' : ''}>${esc(gl)} <span class="cnt">${arr.length} lớp</span></label>`;
+    html += arr.map(l => `<label class="row"><input type="checkbox" data-a="cl" data-i="${l.i}" ${vd.hidden[l.i] ? '' : 'checked'}><span class="sw" style="background:${hex(l.sw)}"></span><span class="t">${esc(l.land || l.n)}${l.land ? `<i>${esc(l.n)}</i>` : ''}<i>${[l.nP && l.nP + ' vùng', l.nL && l.nL + ' đường', l.nT && l.nT + ' chữ'].filter(Boolean).join(' · ')}</i></span></label>`).join('');
+    html += `</div>`;
+  }
+  if (!groups.size) html += `<div class="more">Không có lớp khớp “${esc(q)}”.</div>`;
+  list.innerHTML = html;
+}
+
+/* ---------- Hộp thoại ---------- */
+function dialog(html, onMount) {
+  return new Promise(res => {
+    const d = $('#dlg'), box = $('#dlgBox'); box.innerHTML = html; d.classList.add('on');
+    const close = v => { d.classList.remove('on'); box.innerHTML = ''; d.onclick = null; document.removeEventListener('keydown', key); res(v); };
+    const key = e => { if (e.key === 'Escape') close(null); };
+    document.addEventListener('keydown', key);
+    d.onclick = e => { if (e.target === d) close(null); const b = e.target.closest('[data-r]'); if (b) close(b.dataset.r === 'ok' ? (onMount && onMount.value ? onMount.value() : true) : null); };
+    if (onMount && onMount.mount) onMount.mount(box, close);
+    const f = box.querySelector('input,select,button.pri'); if (f) f.focus();
+  });
+}
+async function renameLayer(LY) {
+  const v = await dialog(`<h3>Đổi tên lớp</h3><label for="rn">Tên hiển thị</label><input type="text" id="rn" value="${esc(LY.name)}"><div class="row2"><button data-r="x">Hủy</button><button class="pri" data-r="ok">Lưu</button></div>`,
+    { value: () => $('#rn').value.trim(), mount: (box, close) => box.querySelector('#rn').addEventListener('keydown', e => { if (e.key === 'Enter') close($('#rn').value.trim()); }) });
+  if (v) { LY.name = v; saveLayerState(LY); renderLayerList(); cmpFill(); }
+}
+async function deleteLayer(LY) {
+  const ok = await dialog(`<h3>Xóa lớp “${esc(LY.name)}”?</h3><p>Lớp sẽ bị gỡ khỏi trang và khỏi bộ nhớ của trình duyệt này. File gốc trên máy không bị ảnh hưởng.</p><div class="row2"><button data-r="x">Hủy</button><button class="pri" data-r="ok">Xóa lớp</button></div>`);
+  if (!ok) return;
+  map.removeLayer(LY.gl); layers.splice(layers.indexOf(LY), 1); if (LY.kind === 'vector') { vwDrop(LY); tcDrop(LY.id); }
+  if (LY.ovs) LY.ovs.forEach(o => o.src.forEach(u => { if (u.startsWith('blob:')) URL.revokeObjectURL(u); }));
+  IDB.del(LY.id).catch(() => {}); renderLayerList(); clearHL(); cmpFill(); if (CMP && (CMP.l === LY || CMP.r === LY)) cmpOff();
+}
+/* ---------- Chú giải: bảng nổi cạnh bản đồ (không che bản đồ), phóng to được, lọc nhanh ---------- */
+let LEG = null; // chú giải dạng danh sách (ô mẫu cắt từ tờ chú giải gốc)
+const LZ = [0.8, 1, 1.2, 1.45, 1.75, 2.1];
+const LP = { el: null, LY: null, tab: 'a', z: store.get('legz', 1), col: store.get('legcol', -1), q: '', img: new Map() };
+async function legImgSrc(LY) {
+  if (!LY || !LY.legend) return '';
+  if (LP.img.has(LY.legend)) return LP.img.get(LY.legend);
+  let src = LY.legend;
+  if (ENC && LY.builtIn) { busy('Đang mở chú giải…'); try { src = await encUrl(LY.legend.replace(/\.jpg$/, '.bin'), 'image/jpeg'); } finally { busy(false); } }
+  LP.img.set(LY.legend, src); return src;
+}
+function legEl() {
+  if (LP.el) return LP.el;
+  const el = document.createElement('section'); el.id = 'legp'; el.setAttribute('aria-label', 'Chú giải');
+  el.innerHTML = `<div class="lp-h"><button class="lp-grip" data-lp="size" aria-label="Kéo cao hoặc thu thấp bảng chú giải"></button>
+    <div class="lp-top"><b class="lp-ttl">Chú giải</b><div class="lp-tools"><button data-lp="zo" aria-label="Thu nhỏ chữ và ô mẫu">A−</button><button data-lp="zi" aria-label="Phóng to chữ và ô mẫu">A+</button><button data-lp="x" aria-label="Đóng chú giải">✕</button></div></div>
+    <div class="lp-tabs" role="tablist"></div>
+    <div class="lp-colsel" role="group" aria-label="Chọn cột ký hiệu"></div>
+    <input class="lp-q" type="search" placeholder="Lọc nhanh: cây xanh, y tế, công nghiệp…" aria-label="Lọc chú giải"></div>
+    <div class="lp-b"></div>`;
+  document.body.appendChild(el); LP.el = el;
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-lp]');
+    if (b) {
+      const a = b.dataset.lp;
+      if (a === 'x') closeLegend();
+      if (a === 'zi' || a === 'zo') { LP.z = Math.max(0, Math.min(LZ.length - 1, LP.z + (a === 'zi' ? 1 : -1))); store.set('legz', LP.z); legRender(); }
+      if (a === 'size') el.classList.toggle('tall');
+    }
+    const t = e.target.closest('[data-tab]'); if (t) { LP.tab = t.dataset.tab; legRender(); }
+    const cc = e.target.closest('[data-col]'); if (cc) { LP.col = +cc.dataset.col; store.set('legcol', LP.col); legRender(); }
+  });
+  el.querySelector('.lp-q').addEventListener('input', e => { LP.q = e.target.value; legRender(); });
+  let lastW = 0; new ResizeObserver(() => { const w = el.querySelector('.lp-b').clientWidth; if (el.classList.contains('on') && Math.abs(w - lastW) > 8) { lastW = w; legRender(); } }).observe(el);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && el.classList.contains('on') && !$('#dlg').classList.contains('on')) closeLegend(); });
+  return el;
+}
+async function legRender() {
+  const el = legEl(), body = el.querySelector('.lp-b'), k = LZ[LP.z];
+  const tabs = LEG ? [['a', 'Sử dụng đất'], ['b', 'Ký hiệu chức năng'], ['img', 'Ảnh gốc']] : [['img', 'Ảnh gốc']];
+  if (!tabs.some(t => t[0] === LP.tab)) LP.tab = tabs[0][0];
+  el.querySelector('.lp-ttl').textContent = 'Chú giải' + (LP.LY ? ' — ' + LP.LY.name : '');
+  el.querySelector('.lp-tabs').innerHTML = tabs.map(([t, n]) => `<button class="chip ${LP.tab === t ? 'on' : ''}" data-tab="${t}" role="tab" aria-selected="${LP.tab === t}">${n}</button>`).join('');
+  el.querySelector('.lp-q').hidden = LP.tab === 'img';
+  if (LP.tab !== 'a') el.querySelector('.lp-colsel').innerHTML = '';
+  el.style.setProperty('--k', k);
+  if (LP.tab === 'img') {
+    const src = await legImgSrc(LP.LY);
+    body.innerHTML = src ? `<div class="lp-img"><img src="${esc(src)}" alt="Tờ chú giải gốc" style="width:${Math.round(body.clientWidth * 1.4 * k)}px"></div>` : '<div class="lp-none">Lớp này không có chú giải.</div>';
+    return;
+  }
+  const P = LEG[LP.tab], q = norm(LP.q), ncol = Math.round(P.sw / P.cw), mob = window.innerWidth <= 760;
+  const one = LP.tab === 'a' && LP.col >= 0;
+  // kích thước ô mẫu làm tròn điểm ảnh để không bị xén mép
+  const base = LP.tab === 'a' ? (one ? 1.0 : mob ? 0.52 : 0.6) : (mob ? 0.4 : 0.44);
+  let cw = Math.round(P.cw * base * k), ch = Math.round(P.ch * base * k);
+  // vừa khung: chữ to thì cột tên hẹp lại, chưa đủ thì thu ô mẫu — không để ô ký hiệu nào bị khuất
+  const nc = LP.tab === 'a' ? (one ? 1 : 4) : 1, W = body.clientWidth || 360, GAP = 6, PAD = 26;
+  let lw = Math.round((mob ? 132 : 170) * Math.sqrt(k));
+  const fits = () => lw + nc * (cw + GAP) + PAD <= W;
+  if (!fits()) lw = Math.max(Math.round(W * (nc > 1 ? 0.42 : 0.5)), W - PAD - nc * (cw + GAP));
+  if (!fits()) { const c2 = Math.floor((W - PAD - lw) / nc) - GAP; if (c2 >= 30) { ch = Math.round(ch * c2 / cw); cw = c2; } }
+  const sp = `background-size:${ncol * cw}px ${Math.round(P.sh / P.ch) * ch}px`;
+  body.style.setProperty('--sp', `url("${P.sprite}")`);
+  const cell = (i, cap) => i < 0 ? '<i class="e"></i>' : `<i title="${esc(cap || '')}" style="${sp};background-position:${-(i % ncol) * cw}px ${-Math.floor(i / ncol) * ch}px"></i>`;
+  const cols = LP.tab === 'a' ? (one ? [LP.col] : [0, 1, 2, 3]) : [0];
+  const tpl = LP.tab === 'a' ? `minmax(${lw}px,1fr) repeat(${cols.length},${cw}px)` : `${cw}px minmax(${lw}px,1fr)`;
+  let html = '';
+  el.querySelector('.lp-colsel').innerHTML = LP.tab !== 'a' ? '' : `${[[-1, 'Cả 4 cột'], [0, 'Quy hoạch'], [1, 'Đợt đầu'], [2, 'Dài hạn'], [3, 'Tuyến xanh']].map(([c, n]) => `<button class="chip ${LP.col === c ? 'on' : ''}" data-col="${c}" aria-pressed="${LP.col === c}">${n}</button>`).join('')}`;
+  const minW = lw + cols.length * (cw + 6) + 26;
+  html += `<div class="lp-tb${LP.tab === 'a' ? ' lp-a' : ''}" style="--cw:${cw}px;--ch:${ch}px;--tpl:${tpl};min-width:${minW}px">`;
+  if (LP.tab === 'a') html += `<div class="lp-row lp-hd"><span class="lp-t">Loại đất</span>${cols.map(c => `<span class="lp-c">${esc(P.cols[c])}</span>`).join('')}</div>`;
+  let head = '', n = 0;
+  for (const r of P.rows) {
+    if (r.h) { head = `<div class="lp-g"><span>${esc(r.h)}</span></div>`; continue; }
+    if (q && !norm(r.t).includes(q)) continue;
+    if (one && r.s[LP.col] < 0) continue;
+    html += head; head = ''; n++;
+    html += LP.tab === 'a'
+      ? `<div class="lp-row"><span class="lp-t">${esc(r.t)}</span>${cols.map(c => `<span class="lp-c">${cell(r.s[c], P.cols[c])}</span>`).join('')}</div>`
+      : `<div class="lp-row"><span class="lp-c">${cell(r.i, '')}</span><span class="lp-t">${esc(r.t)}</span></div>`;
+  }
+  html += '</div>';
+  if (!n) html += '<div class="lp-none">Không có ký hiệu nào khớp.</div>';
+  html += `<div class="lp-src">${esc(LEG.src || '')}</div>`;
+  body.innerHTML = html;
+}
+function showLegend(LY) {
+  LP.LY = LY; const el = legEl(); el.classList.add('on'); document.body.classList.add('legon');
+  if (window.innerWidth <= 760) { $('#panel').classList.remove('open'); const inf = $('#info'); if (inf) inf.classList.remove('on'); }
+  legRender();
+}
+function closeLegend() { if (LP.el) LP.el.classList.remove('on'); document.body.classList.remove('legon'); }
+
+/* ====================== Tra cứu tại điểm ====================== */
+let hlGroup = L.layerGroup([], { pane: 'hl' }).addTo(map);
+function clearHL() { hlGroup.clearLayers(); }
+function polyLatLngs(LY, id) {
+  const vd = LY.vd, C = vd.C, RO = vd.ringOff; const out = [];
+  for (let r = vd.pRing[id]; r < vd.pRing[id + 1]; r++) {
+    const ring = []; const k0 = RO[r], k1 = RO[r + 1]; const step = Math.max(1, Math.floor((k1 - k0) / 4000));
+    for (let k = k0; k < k1; k += step) ring.push(Geo.toWGS(LY.crs, C[2 * k] + vd.ox, C[2 * k + 1] + vd.oy));
+    out.push(ring);
+  }
+  return out;
+}
+let lastPick = null;
+function identify(ll) {
+  const ps = [];
+  for (const LY of layers) if (LY.visible && LY.tile) { const [X, Y] = Geo.fromWGS(LY.crs, ll.lat, ll.lng); const x = X - LY.vd.ox, y = Y - LY.vd.oy; const p = ckNeed(LY, x, y, x, y); if (p) ps.push(p); }
+  if (!ps.length) return identifyNow(ll);
+  busy('Đang tải dữ liệu tại điểm bấm…'); Promise.all(ps).finally(() => { busy(false); identifyNow(ll); });
+}
+function identifyNow(ll) {
+  const [E, N] = Geo.fromWGS(HN, ll.lat, ll.lng);
+  const blocks = [];
+  lastPick = { ll, hits: [] };
+  for (const LY of layers.slice().reverse()) {
+    if (!LY.visible) continue;
+    if (LY.kind === 'vector') {
+      const vd = LY.vd; const [X, Y] = Geo.fromWGS(LY.crs, ll.lat, ll.lng); const x = X - vd.ox, y = Y - vd.oy;
+      const RK = vd.pRank; const ids = vd.idxP.search(x, y, x, y).sort((p, q) => RK ? RK[q] - RK[p] : q - p).filter(id => vd.pPat[id] !== -2 && !vd.hidden[vd.pLayer[id]] && (!vd.ckOk || vd.ckOk[vd.pCk[id]]) && vd.pip(id, x, y));
+      const rows = ids.slice(0, 12).map(id => {
+        const l = vd.layers[vd.pLayer[id]]; const k = lastPick.hits.push({ LY, id }) - 1;
+        const attr = vd.pa && vd.pa[id];
+        const title = attr && attr[0] ? attr[0] : (l.land || l.n);
+        const sub = attr ? (attr[2] ? 'Thư mục: ' + attr[2] : '') : (l.land ? 'Lớp CAD: ' + l.n : 'Lớp CAD');
+        return `<div class="hit" data-k="${k}"><span class="sw" style="background:${hex(vd.pColor[id])}"></span><div class="t"><b>${esc(title)}</b><span>${esc(sub)}</span>${attr && attr[1] ? `<div class="desc">${esc(attr[1])}</div>` : ''}</div><div class="ar">${fmtArea(vd.pArea[id])}<small>${vd.pArea[id] >= 10000 ? nf(vd.pArea[id], 0) + ' m²' : 'diện tích ô'}</small></div></div>`;
+      });
+      blocks.push(`<div class="blk"><h4>${esc(LY.name)}</h4>${rows.length ? rows.join('') : '<div class="none">Không có vùng quy hoạch (hatch) tại điểm này.</div>'}${ids.length > 12 ? `<div class="none">… và ${ids.length - 12} vùng chồng khác</div>` : ''}</div>`);
+    } else {
+      const inside = LY.xyz ? (() => { const X = LY.xyz, n = 2 ** X.z1, la = ll.lat * Math.PI / 180; const tx = Math.floor((ll.lng + 180) / 360 * n), ty = Math.floor((1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2 * n); return X.sets[X.z1] && X.sets[X.z1].has(tx + '_' + ty); })() : LY.pyr ? LY.pyr.sets[0].has(Math.floor((E - LY.pyr.x0) / LY.pyr.tm) + '_' + Math.floor((N - LY.pyr.y0) / LY.pyr.tm)) : LY.ovs.some(o => E >= o.bbox[0] && E <= o.bbox[2] && N >= o.bbox[1] && N <= o.bbox[3]);
+      blocks.push(`<div class="blk"><h4>${esc(LY.name)}</h4><div class="none">${inside ? 'Lớp ảnh bản đồ — đọc màu tại điểm theo chú giải.' : 'Điểm nằm ngoài phạm vi lớp ảnh.'}</div>${inside && LY.legend ? `<div class="links" style="padding:6px 0 0"><button class="chip" data-leg="${esc(LY.id)}">Xem chú giải</button></div>` : ''}</div>`);
+    }
+  }
+  const vn = `X ${nf(N, 2)} · Y ${nf(E, 2)}`;
+  const g = `https://www.google.com/maps/search/?api=1&query=${ll.lat.toFixed(6)},${ll.lng.toFixed(6)}`;
+  const ge = `https://earth.google.com/web/@${ll.lat.toFixed(6)},${ll.lng.toFixed(6)},30a,800d,35y,0h,0t,0r`;
+  $('#info').innerHTML = `<div class="ih"><div class="c"><b>${ll.lat.toFixed(6)}, ${ll.lng.toFixed(6)}</b>VN-2000 (KTT 105°, múi 3°): ${vn}</div><button class="x" id="infoX" aria-label="Đóng">×</button></div>
+    ${blocks.join('') || '<div class="blk"><div class="none">Chưa bật lớp quy hoạch nào.</div></div>'}
+    <div class="links"><button class="chip" id="cpy">Chép tọa độ</button><a class="chip" href="${g}" target="_blank" rel="noopener">Google Maps</a><a class="chip" href="${ge}" target="_blank" rel="noopener">Google Earth</a></div>`;
+  $('#info').classList.add('on');
+  clearHL();
+  hlGroup.addLayer(L.circleMarker(ll, { radius: 6, color: '#fff', weight: 2, fillColor: '#d6127e', fillOpacity: 1, pane: 'hl' }));
+  if (lastPick.hits.length) selectHit(0);
+  $('#cpy').onclick = () => { const txt = `${ll.lat.toFixed(6)}, ${ll.lng.toFixed(6)} | VN-2000 KTT 105° múi 3°: X=${N.toFixed(2)}, Y=${E.toFixed(2)}`; (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => toast('Đã chép tọa độ'), () => toast(txt, 8000)); };
+}
+function selectHit(k) {
+  const h = lastPick && lastPick.hits[k]; if (!h) return;
+  hlGroup.eachLayer(l => { if (l instanceof L.Polygon) hlGroup.removeLayer(l); });
+  hlGroup.addLayer(L.polygon(polyLatLngs(h.LY, h.id), { color: '#d6127e', weight: 3, fill: true, fillOpacity: 0.08, interactive: false, pane: 'hl' }));
+  document.querySelectorAll('#info .hit').forEach(el => el.classList.toggle('sel', +el.dataset.k === k));
+}
+$('#info').addEventListener('click', e => {
+  if (e.target.id === 'infoX') { $('#info').classList.remove('on'); clearHL(); return; }
+  const hit = e.target.closest('.hit'); if (hit) selectHit(+hit.dataset.k);
+  const lg = e.target.closest('[data-leg]'); if (lg) { const LY = layers.find(l => l.id === lg.dataset.leg); if (LY) showLegend(LY); }
+});
+map.on('click', e => { if (MEAS) return; identify(e.latlng); if (window.innerWidth <= 760) $('#panel').classList.remove('open'); });
+
+/* ---------- Thanh trạng thái ---------- */
+function showCoord(ll) {
+  const [E, N] = Geo.fromWGS(HN, ll.lat, ll.lng);
+  $('#sLL').textContent = ll.lat.toFixed(6) + ', ' + ll.lng.toFixed(6);
+  $('#sVN').textContent = 'X ' + nf(N, 2) + ' · Y ' + nf(E, 2);
+}
+map.on('mousemove', e => showCoord(e.latlng));
+map.on('move zoomend', () => { $('#sZ').textContent = fmtZ(); if (!matchMedia('(hover:hover)').matches) showCoord(map.getCenter()); });
+$('#sZ').textContent = fmtZ(); showCoord(map.getCenter());
+
+/* ====================== Tìm kiếm ====================== */
+function parseCoord(q) {
+  const m = q.match(/-?\d+(?:[.,]\d+)?/g); if (!m || m.length !== 2) return null;
+  const [p, r] = m.map(v => parseFloat(v.replace(',', '.')));
+  if (Math.abs(p) <= 180 && Math.abs(r) <= 180) {
+    if (Math.abs(p) <= 90 && Math.abs(r) > 90) return { lat: p, lng: r, k: 'WGS84' };
+    if (Math.abs(r) <= 90 && Math.abs(p) > 90) return { lat: r, lng: p, k: 'WGS84' };
+    if (Math.abs(p) <= 90) return { lat: p, lng: r, k: 'WGS84' };
+    return null;
+  }
+  if (p > 1e5 && r > 1e5) {
+    const N = p > 1e6 ? p : r, E = p > 1e6 ? r : p;
+    if (N < 1e6 || E > 1e6) return null;
+    const [lat, lng] = Geo.toWGS(HN, E, N); return { lat, lng, k: 'VN-2000' };
+  }
+  return null;
+}
+let marker = null;
+function goTo(lat, lng, z, label) {
+  map.setView([lat, lng], Math.max(map.getZoom(), z || 16));
+  if (marker) map.removeLayer(marker);
+  marker = L.circleMarker([lat, lng], { radius: 8, color: '#fff', weight: 3, fillColor: '#0e5f78', fillOpacity: 1, pane: 'hl' }).addTo(map);
+  if (label) marker.bindTooltip(esc(label), { permanent: true, direction: 'right', offset: [10, 0], className: 'mlabel' });
+  $('#qres').classList.remove('on');
+}
+let qResults = [];
+function doSearch(q, online) {
+  const box = $('#qres'); q = q.trim(); $('#sbox').classList.toggle('has', !!q);
+  if (!q) { box.classList.remove('on'); return; }
+  qResults = []; let html = '';
+  const c = parseCoord(q);
+  if (c) { qResults.push({ lat: c.lat, lng: c.lng, name: 'Tọa độ ' + c.k }); html += `<h4>Tọa độ</h4><button data-k="0">${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}<span>Hiểu là ${c.k}${c.k === 'VN-2000' ? ' (KTT 105°, múi 3°)' : ''}</span></button>`; }
+  const nq = norm(q);
+  if (nq.length >= 2) {
+    const seen = new Map(); const hits = [];
+    for (const LY of layers) {
+      if (LY.kind !== 'vector') continue; const vd = LY.vd;
+      vd.texts.forEach((t, i) => {
+        if (!t._n) t._n = norm(t[6]);
+        if (!t._n.includes(nq)) return;
+        const name = String(t[6]).replace(/\n/g, ' '); const k = norm(name) + '|' + LY.id;
+        const cnt = seen.get(k) || 0; if (cnt >= 3) return; seen.set(k, cnt + 1);
+        const [lat, lng] = Geo.toWGS(LY.crs, t[0] + vd.ox, t[1] + vd.oy);
+        hits.push({ lat, lng, name, sub: LY.name, sc: t._n.startsWith(nq) ? 0 : 1 });
+      });
+      if (vd.pa) vd.pa.forEach((p, i) => { if (!p || !p[0]) return; const n2 = norm(p[0]); if (!n2.includes(nq)) return; const bx = vd.pBox; const cx = (bx[4 * i] + bx[4 * i + 2]) / 2 + vd.ox, cy = (bx[4 * i + 1] + bx[4 * i + 3]) / 2 + vd.oy; const [lat, lng] = Geo.toWGS(LY.crs, cx, cy); hits.push({ lat, lng, name: p[0], sub: LY.name, sc: n2.startsWith(nq) ? 0 : 1 }); });
+    }
+    hits.sort((p, r) => p.sc - r.sc || p.name.length - r.name.length);
+    if (hits.length) { html += `<h4>Trên bản đồ quy hoạch</h4>`; hits.slice(0, 25).forEach(h => { const k = qResults.push(h) - 1; html += `<button data-k="${k}">${esc(h.name)}<span>${esc(h.sub)}</span></button>`; }); }
+  }
+  if (online) html += `<h4>Địa điểm (OpenStreetMap)</h4><div class="empty" id="osm">Đang tìm…</div>`;
+  else if (!c && !WEB) html += `<div class="empty">Nhấn Enter để tìm thêm địa chỉ trực tuyến.</div>`;
+  if (!html) html = `<div class="empty">Không thấy kết quả.</div>`;
+  box.innerHTML = html; box.classList.add('on');
+  if (online) {
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&countrycodes=vn&accept-language=vi&viewbox=105.25,21.40,106.05,20.55&q=${encodeURIComponent(q)}`;
+    fetch(url).then(r => r.json()).then(arr => {
+      const el = $('#osm'); if (!el) return;
+      if (!arr.length) { el.textContent = 'Không thấy địa điểm phù hợp.'; return; }
+      el.outerHTML = arr.map(o => { const k = qResults.push({ lat: +o.lat, lng: +o.lon, name: o.name || o.display_name }) - 1; return `<button data-k="${k}">${esc(o.name || o.display_name.split(',')[0])}<span>${esc(o.display_name)}</span></button>`; }).join('');
+    }).catch(() => { const el = $('#osm'); if (el) el.textContent = 'Không kết nối được dịch vụ tìm địa chỉ.'; });
+  }
+}
+let qT = 0;
+$('#q').addEventListener('input', e => { clearTimeout(qT); qT = setTimeout(() => doSearch(e.target.value, false), 180); });
+$('#q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doSearch(e.target.value, !WEB); } if (e.key === 'Escape') { $('#qres').classList.remove('on'); e.target.blur(); } });
+$('#q').addEventListener('focus', e => { if (e.target.value.trim()) $('#qres').classList.add('on'); });
+$('#qclr').onclick = () => { $('#q').value = ''; doSearch('', false); if (marker) { map.removeLayer(marker); marker = null; } $('#q').focus(); };
+$('#qres').addEventListener('click', e => { const b = e.target.closest('button[data-k]'); if (!b) return; const r = qResults[+b.dataset.k]; goTo(r.lat, r.lng, 16, r.name); });
+document.addEventListener('click', e => { if (!e.target.closest('#sbox')) $('#qres').classList.remove('on'); });
+document.addEventListener('keydown', e => { if (e.key === '/' && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); $('#q').focus(); } });
+
+/* ====================== Đo khoảng cách, diện tích ====================== */
+let MEAS = null;
+function measStart(type) {
+  if (MEAS) measEnd(); if (CMP) cmpOff();
+  MEAS = { type, pts: [], g: L.layerGroup([], { pane: 'hl' }).addTo(map), shape: null, rub: null };
+  map.doubleClickZoom.disable(); map.getContainer().style.cursor = 'crosshair';
+  $('#tLine').classList.toggle('on', type === 'line'); $('#tArea').classList.toggle('on', type === 'area');
+  $('#mbar').classList.add('on'); $('#mtxt').textContent = type === 'line' ? 'Bấm các điểm để đo; bấm đúp để kết thúc' : 'Bấm các đỉnh vùng; bấm đúp để kết thúc'; $('#mval').textContent = '';
+}
+function measVal(pts) {
+  const P = pts.map(ll => Geo.fromWGS(HN, ll.lat, ll.lng));
+  if (MEAS.type === 'line') { let s = 0; for (let i = 1; i < P.length; i++) s += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); return fmtLen(s); }
+  if (P.length < 3) return '';
+  let a = 0, per = 0; for (let i = 0; i < P.length; i++) { const j = (i + 1) % P.length; a += P[i][0] * P[j][1] - P[j][0] * P[i][1]; per += Math.hypot(P[j][0] - P[i][0], P[j][1] - P[i][1]); }
+  return fmtArea(Math.abs(a / 2)) + ' · chu vi ' + fmtLen(per);
+}
+function measDraw(extra) {
+  const pts = extra ? MEAS.pts.concat([extra]) : MEAS.pts;
+  if (MEAS.shape) MEAS.g.removeLayer(MEAS.shape);
+  const o = { color: '#d6127e', weight: 3, dashArray: extra ? '6 6' : null, interactive: false, pane: 'hl' };
+  MEAS.shape = MEAS.type === 'line' ? L.polyline(pts, o) : L.polygon(pts, Object.assign(o, { fillOpacity: 0.15 }));
+  MEAS.g.addLayer(MEAS.shape);
+  $('#mval').textContent = measVal(pts);
+}
+map.on('click', e => { if (!MEAS || MEAS.done) return; MEAS.pts.push(e.latlng); MEAS.g.addLayer(L.circleMarker(e.latlng, { radius: 4, color: '#fff', weight: 2, fillColor: '#d6127e', fillOpacity: 1, pane: 'hl' })); measDraw(); });
+map.on('mousemove', e => { if (MEAS && !MEAS.done && MEAS.pts.length) measDraw(e.latlng); });
+map.on('dblclick', e => { if (MEAS && !MEAS.done) measFinish(); });
+function measFinish() { if (!MEAS) return; MEAS.done = true; MEAS.pts = MEAS.pts.filter((p, i, a) => !i || p.distanceTo(a[i - 1]) > 0.01); measDraw(); map.getContainer().style.cursor = ''; $('#mtxt').textContent = MEAS.type === 'line' ? 'Chiều dài' : 'Diện tích'; }
+function measEnd() { if (!MEAS) return; map.removeLayer(MEAS.g); MEAS = null; map.doubleClickZoom.enable(); map.getContainer().style.cursor = ''; $('#mbar').classList.remove('on'); $('#tLine').classList.remove('on'); $('#tArea').classList.remove('on'); }
+$('#tLine').onclick = () => MEAS && MEAS.type === 'line' ? measEnd() : measStart('line');
+$('#tArea').onclick = () => MEAS && MEAS.type === 'area' ? measEnd() : measStart('area');
+$('#mdone').onclick = () => { if (MEAS && !MEAS.done) measFinish(); else measEnd(); };
+$('#mcancel').onclick = measEnd;
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (MEAS) measEnd(); } });
+
+/* ====================== So sánh 2 lớp (thanh trượt) ====================== */
+let CMP = null;
+function cmpFill() {
+  const opts = layers.map(l => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('');
+  $('#cmpL').innerHTML = opts; $('#cmpR').innerHTML = opts;
+  if (CMP) { $('#cmpL').value = CMP.l.id; $('#cmpR').value = CMP.r.id; }
+}
+function cmpOn() {
+  if (layers.length < 2) { toast('Cần ít nhất 2 lớp quy hoạch để so sánh'); return; }
+  if (MEAS) measEnd();
+  const bi = layers.find(l => l.id === 'trinh') || layers[0], mo = layers.find(l => l.id === 'moi') || layers.find(l => l !== bi);
+  CMP = { l: bi, r: mo === bi ? layers.find(l => l !== bi) : mo, x: map.getSize().x / 2 };
+  cmpFill(); $('#cmp').classList.add('on'); $('#cmpsel').classList.add('on'); $('#tCmp').classList.add('on');
+  [CMP.l, CMP.r].forEach(LY => { if (!LY.visible) setVisible(LY, true); });
+  renderLayerList(); cmpUpdate();
+}
+function cmpOff() {
+  if (!CMP) return; layers.forEach(LY => { const c = LY.gl.getContainer && LY.gl.getContainer(); if (c) c.style.clip = ''; });
+  CMP = null; $('#cmp').classList.remove('on'); $('#cmpsel').classList.remove('on'); $('#tCmp').classList.remove('on');
+}
+function cmpUpdate() {
+  if (!CMP) return;
+  const size = map.getSize(); CMP.x = Math.max(0, Math.min(size.x, CMP.x));
+  $('#cmp').style.left = CMP.x + 'px';
+  const nw = map.containerPointToLayerPoint([0, 0]), se = map.containerPointToLayerPoint(size), cx = map.containerPointToLayerPoint([CMP.x, 0]).x;
+  layers.forEach(LY => { const c = LY.gl.getContainer && LY.gl.getContainer(); if (c) c.style.clip = ''; });
+  const lc = CMP.l.gl.getContainer(), rc = CMP.r.gl.getContainer();
+  if (lc) lc.style.clip = `rect(${nw.y}px, ${cx}px, ${se.y}px, ${nw.x}px)`;
+  if (rc && CMP.r !== CMP.l) rc.style.clip = `rect(${nw.y}px, ${se.x}px, ${se.y}px, ${cx}px)`;
+}
+map.on('move zoom resize viewreset zoomend', () => CMP && cmpUpdate());
+$('#tCmp').onclick = () => CMP ? cmpOff() : cmpOn();
+$('#cmpX').onclick = cmpOff;
+['#cmpL', '#cmpR'].forEach(s => $(s).addEventListener('change', () => { CMP.l = layers.find(l => l.id === $('#cmpL').value); CMP.r = layers.find(l => l.id === $('#cmpR').value); [CMP.l, CMP.r].forEach(LY => { if (!LY.visible) setVisible(LY, true); }); renderLayerList(); cmpUpdate(); }));
+{
+  const h = $('#cmpH'); let drag = false;
+  h.addEventListener('pointerdown', e => { drag = true; h.setPointerCapture(e.pointerId); e.preventDefault(); });
+  h.addEventListener('pointermove', e => { if (!drag) return; const r = map.getContainer().getBoundingClientRect(); CMP.x = e.clientX - r.left; cmpUpdate(); });
+  h.addEventListener('pointerup', () => { drag = false; });
+  h.addEventListener('keydown', e => { if (!CMP) return; if (e.key === 'ArrowLeft') { CMP.x -= 30; cmpUpdate(); } if (e.key === 'ArrowRight') { CMP.x += 30; cmpUpdate(); } });
+  L.DomEvent.disableClickPropagation($('#cmp'));
+}
+
+/* ====================== Vị trí của tôi ====================== */
+let meLayer = null;
+if (WEB) $('#tLocate').style.display = 'none';
+$('#tLocate').onclick = () => {
+  if (!navigator.geolocation) { toast('Trình duyệt không hỗ trợ định vị'); return; }
+  toast('Đang lấy vị trí…');
+  navigator.geolocation.getCurrentPosition(p => {
+    const ll = [p.coords.latitude, p.coords.longitude];
+    if (meLayer) map.removeLayer(meLayer);
+    meLayer = L.layerGroup([L.circle(ll, { radius: p.coords.accuracy, color: '#0e5f78', weight: 1, fillOpacity: 0.1, pane: 'hl' }), L.circleMarker(ll, { radius: 7, color: '#fff', weight: 3, fillColor: '#0e5f78', fillOpacity: 1, pane: 'hl' })]).addTo(map);
+    map.setView(ll, Math.max(map.getZoom(), 17)); identify(L.latLng(ll));
+  }, err => toast('Không lấy được vị trí: ' + (err.code === 1 ? 'chưa cho phép định vị' : err.message)), { enableHighAccuracy: true, timeout: 15000 });
+};
+
+/* ====================== Lưu lớp thêm (IndexedDB) ====================== */
+const IDB = {
+  db: null,
+  open() {
+    if (this.db) return Promise.resolve(this.db);
+    return new Promise((res, rej) => {
+      let r; try { r = indexedDB.open('tracuu-quyhoach', 1); } catch (e) { rej(e); return; }
+      r.onupgradeneeded = () => r.result.createObjectStore('layers', { keyPath: 'id' });
+      r.onsuccess = () => { this.db = r.result; res(this.db); }; r.onerror = () => rej(r.error);
+    });
+  },
+  async tx(mode, fn) { const db = await this.open(); return new Promise((res, rej) => { const t = db.transaction('layers', mode); const st = t.objectStore('layers'); let out; const rq = fn(st); if (rq) rq.onsuccess = () => { out = rq.result; }; t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); }); },
+  put(rec) { return this.tx('readwrite', st => st.put(rec)); },
+  all() { return this.tx('readonly', st => st.getAll()); },
+  del(id) { return this.tx('readwrite', st => st.delete(id)); },
+  async patch(id, fields) { const db = await this.open(); return new Promise((res, rej) => { const t = db.transaction('layers', 'readwrite'); const st = t.objectStore('layers'); const g = st.get(id); g.onsuccess = () => { if (g.result) st.put(Object.assign(g.result, fields)); }; t.oncomplete = res; t.onerror = () => rej(t.error); }); }
+};
+
+/* ====================== Thêm file ====================== */
+$('#btnAdd').onclick = () => $('#file').click();
+$('#file').addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; importFiles(fs); });
+{
+  let dc = 0; const dz = $('#drop');
+  window.addEventListener('dragenter', e => { if ([...(e.dataTransfer.types || [])].includes('Files')) { dc++; dz.classList.add('on'); e.preventDefault(); } });
+  window.addEventListener('dragover', e => { if (dz.classList.contains('on')) e.preventDefault(); });
+  window.addEventListener('dragleave', () => { dc = Math.max(0, dc - 1); if (!dc) dz.classList.remove('on'); });
+  window.addEventListener('drop', e => { e.preventDefault(); dc = 0; dz.classList.remove('on'); const fs = [...(e.dataTransfer.files || [])]; if (fs.length) importFiles(fs); });
+}
+async function importFiles(files) {
+  for (const f of files) {
+    const ext = (f.name.split('.').pop() || '').toLowerCase();
+    try {
+      if (ext === 'kmz' || ext === 'kml') await importKml(f);
+      else if (ext === 'dwg' || ext === 'dxf') await importCad(f);
+      else toast('Chưa hỗ trợ loại file .' + ext);
+    } catch (err) { console.error(err); busy(false); await dialog(`<h3>Không thêm được “${esc(f.name)}”</h3><p>${esc(err.message || err)}</p><div class="row2"><button class="pri" data-r="x">Đóng</button></div>`); }
+  }
+  busy(false);
+}
+const uid = () => 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+/* ---------- Đọc file zip (KMZ) ---------- */
+function unzip(buf) {
+  const dv = new DataView(buf); let eocd = -1;
+  for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 65600); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('File KMZ không phải file nén hợp lệ.');
+  const n = dv.getUint16(eocd + 10, true); let p = dv.getUint32(eocd + 16, true);
+  const files = new Map(); const td = new TextDecoder('utf-8');
+  for (let i = 0; i < n; i++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true);
+    const name = td.decode(new Uint8Array(buf, p + 46, nl)).replace(/\\/g, '/');
+    p += 46 + nl + xl + cl;
+    const ds = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true);
+    files.set(name, { method, csize, ds });
+  }
+  return {
+    names: [...files.keys()],
+    find(name) { const low = name.toLowerCase(); for (const k of files.keys()) if (k.toLowerCase() === low) return k; return null; },
+    async get(name) { const f = files.get(name); if (!f) return null; const raw = new Uint8Array(buf, f.ds, f.csize); return f.method === 0 ? raw.slice() : await inflateRaw(raw); }
+  };
+}
+
+/* ---------- KML ---------- */
+function kmlColor(s, defc) { if (!s) return defc; s = s.trim(); if (s.length !== 8) return defc; const aa = parseInt(s.slice(0, 2), 16), bb = parseInt(s.slice(2, 4), 16), gg = parseInt(s.slice(4, 6), 16), rr = parseInt(s.slice(6, 8), 16); return { c: (rr << 16) | (gg << 8) | bb, a: aa / 255 }; }
+function kids(el, name) { return [...el.children].filter(c => c.localName === name); }
+function kid(el, name) { return [...el.children].find(c => c.localName === name) || null; }
+function txt(el, name) { const k = el && kid(el, name); return k ? k.textContent.trim() : ''; }
+function parseCoords(s) { const out = []; for (const t of s.trim().split(/\s+/)) { const v = t.split(','); if (v.length >= 2) { const lo = +v[0], la = +v[1]; if (isFinite(lo) && isFinite(la)) out.push([lo, la]); } } return out; }
+function htmlToText(s) { if (!s) return ''; try { const d = new DOMParser().parseFromString(s, 'text/html'); d.querySelectorAll('br').forEach(b => b.replaceWith('\n')); d.querySelectorAll('tr,p,div,li').forEach(b => b.append('\n')); d.querySelectorAll('td,th').forEach(b => b.append('  ')); return d.body.textContent.replace(/\n{3,}/g, '\n\n').trim().slice(0, 3000); } catch (e) { return String(s).slice(0, 3000); } }
+function parseKml(text) {
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  if (doc.querySelector('parsererror')) throw new Error('Nội dung KML bị lỗi, không đọc được.');
+  const styles = new Map(), maps = new Map();
+  const all = doc.getElementsByTagName('*');
+  for (const el of all) {
+    if (el.localName === 'Style' && el.getAttribute('id')) styles.set(el.getAttribute('id'), el);
+    if (el.localName === 'StyleMap' && el.getAttribute('id')) { const pr = kids(el, 'Pair').find(p => txt(p, 'key') === 'normal'); if (pr) maps.set(el.getAttribute('id'), pr); }
+  }
+  function styleOf(pm) {
+    let st = kid(pm, 'Style');
+    const u = txt(pm, 'styleUrl');
+    if (!st && u) { const id = u.split('#').pop(); st = styles.get(id) || null; if (!st && maps.has(id)) { const pr = maps.get(id); st = kid(pr, 'Style') || styles.get(txt(pr, 'styleUrl').split('#').pop()) || null; } }
+    const ps = st && kid(st, 'PolyStyle'), ls = st && kid(st, 'LineStyle'), ic = st && kid(st, 'IconStyle');
+    return { poly: kmlColor(ps && txt(ps, 'color'), { c: 0x3388ff, a: 0.5 }), fill: !(ps && txt(ps, 'fill') === '0'), outline: !(ps && txt(ps, 'outline') === '0'), line: kmlColor(ls && txt(ls, 'color'), { c: 0x1d4ed8, a: 1 }), lw: ls && txt(ls, 'width') ? +txt(ls, 'width') : 1, icon: kmlColor(ic && txt(ic, 'color'), { c: 0xd6127e, a: 1 }) };
+  }
+  const out = { name: '', overlays: [], pms: [] };
+  const dn = doc.getElementsByTagName('Document')[0]; out.name = dn ? txt(dn, 'name') : '';
+  function walk(el, path) {
+    for (const c of el.children) {
+      const ln = c.localName;
+      if (ln === 'Folder' || ln === 'Document') walk(c, ln === 'Folder' ? path.concat([txt(c, 'name') || 'Thư mục']) : path);
+      else if (ln === 'Placemark') {
+        const geoms = []; const st = styleOf(c);
+        const g = el2geoms(c, geoms);
+        if (geoms.length) out.pms.push({ name: txt(c, 'name'), desc: htmlToText(txt(c, 'description')) + extData(c), path: path.join(' / '), st, geoms });
+      } else if (ln === 'GroundOverlay') {
+        const icon = kid(c, 'Icon'); const href = icon ? txt(icon, 'href') : '';
+        const box = kid(c, 'LatLonBox'); let quad = null;
+        for (const q of c.getElementsByTagName('*')) if (q.localName === 'LatLonQuad') quad = parseCoords(txt(q, 'coordinates'));
+        if (href && (box || (quad && quad.length >= 4))) out.overlays.push({ name: txt(c, 'name'), href, box: box ? { n: +txt(box, 'north'), s: +txt(box, 'south'), e: +txt(box, 'east'), w: +txt(box, 'west'), r: +txt(box, 'rotation') || 0 } : null, quad, path: path.join(' / ') });
+      }
+    }
+  }
+  function extData(pm) {
+    const ed = kid(pm, 'ExtendedData'); if (!ed) return '';
+    const rows = []; for (const d of ed.getElementsByTagName('*')) { if (d.localName === 'Data') rows.push((d.getAttribute('name') || '') + ': ' + txt(d, 'value')); if (d.localName === 'SimpleData') rows.push((d.getAttribute('name') || '') + ': ' + d.textContent.trim()); }
+    return rows.length ? '\n' + rows.join('\n') : '';
+  }
+  function el2geoms(el, geoms) {
+    for (const c of el.children) {
+      const ln = c.localName;
+      if (ln === 'MultiGeometry') el2geoms(c, geoms);
+      else if (ln === 'Polygon') {
+        const ob = kid(c, 'outerBoundaryIs'); const outer = ob ? parseCoords(txt(kid(ob, 'LinearRing') || ob, 'coordinates')) : [];
+        const inner = kids(c, 'innerBoundaryIs').map(ib => parseCoords(txt(kid(ib, 'LinearRing') || ib, 'coordinates')));
+        if (outer.length >= 3) geoms.push({ t: 'poly', rings: [outer, ...inner.filter(r => r.length >= 3)] });
+      } else if (ln === 'LineString' || ln === 'LinearRing') { const p = parseCoords(txt(c, 'coordinates')); if (p.length >= 2) geoms.push({ t: 'line', pts: p }); }
+      else if (ln === 'Point') { const p = parseCoords(txt(c, 'coordinates')); if (p.length) geoms.push({ t: 'pt', pt: p[0] }); }
+    }
+  }
+  walk(doc.documentElement, []);
+  return out;
+}
+async function importKml(file) {
+  busy('Đang đọc ' + file.name + '…');
+  const buf = await file.arrayBuffer();
+  let kmlText, zip = null, base = '';
+  if (/\.kmz$/i.test(file.name) || new Uint8Array(buf, 0, 2)[0] === 0x50) {
+    zip = unzip(buf);
+    const kn = zip.names.find(n => /(^|\/)doc\.kml$/i.test(n)) || zip.names.find(n => /\.kml$/i.test(n));
+    if (!kn) throw new Error('Trong KMZ không có file .kml.');
+    base = kn.includes('/') ? kn.slice(0, kn.lastIndexOf('/') + 1) : '';
+    kmlText = new TextDecoder('utf-8').decode(await zip.get(kn));
+  } else kmlText = new TextDecoder('utf-8').decode(buf);
+  const k = parseKml(kmlText);
+  const nm = (k.name || file.name.replace(/\.(kmz|kml)$/i, '')).slice(0, 120);
+  let added = 0;
+  if (k.overlays.length) {
+    let rw = true;
+    if (k.overlays.length) {
+      rw = await dialog(`<h3>${esc(file.name)}</h3><p>File có ${k.overlays.length} ảnh phủ (GroundOverlay).</p><label class="ck"><input type="checkbox" id="rw" checked> Làm trong suốt nền trắng của ảnh (nhìn thấy ảnh vệ tinh bên dưới)</label><div class="row2"><button data-r="x">Bỏ qua ảnh</button><button class="pri" data-r="ok">Thêm lớp ảnh</button></div>`, { value: () => ({ rw: $('#rw').checked }) });
+    }
+    if (rw) {
+      const ovs = [];
+      for (let i = 0; i < k.overlays.length; i++) {
+        const o = k.overlays[i]; busy(`Đang xử lý ảnh ${i + 1}/${k.overlays.length}…`, i / k.overlays.length);
+        let blob = null;
+        if (zip) { let href = decodeURIComponent(o.href.replace(/^\.\//, '')); const nm2 = zip.find(base + href) || zip.find(href); if (nm2) blob = new Blob([await zip.get(nm2)]); }
+        if (!blob) continue;
+        const corners = ovCorners(o); if (!corners) continue;
+        const pr = await processImage(blob, rw.rw);
+        if (!pr) continue;
+        ovs.push(Object.assign({ n: o.name || ('Ảnh ' + (i + 1)) }, corners, pr));
+      }
+      if (ovs.length) {
+        const rec = { id: uid(), kind: 'raster', name: nm + (k.pms.length ? ' (ảnh)' : ''), src: file.name, created: Date.now(), ovs: ovs.map(o => ({ n: o.n, tl: o.tl, tr: o.tr, bl: o.bl, W: o.W, H: o.H, blobs: o.blobs })) };
+        const LY = rasterFromRec(rec); attachLayer(LY); added++;
+        IDB.put(rec).catch(() => toast('Trình duyệt không cho lưu lớp; lớp chỉ dùng trong lần mở này.'));
+        zoomTo(LY);
+      }
+    }
+  }
+  if (k.pms.length) {
+    busy('Đang dựng lớp vector…');
+    const res = kmlToRes(k);
+    const { header, buf: b2 } = CadConv.pack(res, { name: nm, src: file.name, pa: res.pa });
+    const rec = { id: uid(), kind: 'vector', name: nm, src: file.name, created: Date.now(), crs: HN };
+    const LY = vectorLayer(rec, header, b2); attachLayer(LY); added++;
+    const cp = CadConv.compact(header, b2);
+    IDB.put(Object.assign(rec, { header: cp.header, buf: cp.buf })).catch(() => toast('Trình duyệt không cho lưu lớp; lớp chỉ dùng trong lần mở này.'));
+    zoomTo(LY);
+  }
+  busy(false);
+  if (!added) toast('Không tìm thấy đối tượng nào để hiển thị trong ' + file.name);
+  else toast('Đã thêm ' + file.name);
+}
+function ovCorners(o) {
+  let TL, TR, BL;
+  if (o.quad && o.quad.length >= 4) { const q = o.quad; BL = q[0]; TR = q[2]; TL = q[3]; }
+  else if (o.box) {
+    const { n, s, e, w, r } = o.box; const cx = (e + w) / 2, cy = (n + s) / 2; const rad = r * Math.PI / 180;
+    const rot = (x, y) => [cx + (x - cx) * Math.cos(rad) - (y - cy) * Math.sin(rad), cy + (x - cx) * Math.sin(rad) + (y - cy) * Math.cos(rad)];
+    TL = rot(w, n); TR = rot(e, n); BL = rot(w, s);
+  } else return null;
+  const f = p => Geo.fromWGS(HN, p[1], p[0]);
+  return { tl: f(TL), tr: f(TR), bl: f(BL) };
+}
+async function processImage(blob, removeWhite) {
+  let bmp; try { bmp = await createImageBitmap(blob); } catch (e) { return null; }
+  const W = bmp.width, H = bmp.height;
+  const mk = (w, h) => { if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h); const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+  const toBlob = (cv, type, q) => cv.convertToBlob ? cv.convertToBlob({ type, quality: q }) : new Promise(r => cv.toBlob(r, type, q));
+  const cv = mk(W, H); const ctx = cv.getContext('2d'); ctx.drawImage(bmp, 0, 0);
+  let L0 = blob;
+  if (removeWhite && W * H <= 40e6) {
+    const id = ctx.getImageData(0, 0, W, H); const p = id.data;
+    for (let i = 0; i < p.length; i += 4) {
+      const r = p[i], g = p[i + 1], b = p[i + 2]; const mn = Math.min(r, g, b), mx = Math.max(r, g, b);
+      const t = Math.min(1, Math.max(0, (mn - 232) / 18)) * Math.min(1, Math.max(0, (24 - (mx - mn)) / 12));
+      if (t > 0) p[i + 3] = Math.round(p[i + 3] * (1 - t));
+    }
+    ctx.putImageData(id, 0, 0);
+    L0 = await toBlob(cv, 'image/webp', 0.85);
+  }
+  const blobs = [L0];
+  for (const dv of [4, 16]) { const w = Math.max(1, Math.round(W / dv)), h = Math.max(1, Math.round(H / dv)); if (w < 64 && dv === 16) break; const c2 = mk(w, h); const x2 = c2.getContext('2d'); x2.imageSmoothingQuality = 'high'; x2.drawImage(cv, 0, 0, w, h); blobs.push(await toBlob(c2, 'image/webp', 0.85)); }
+  return { W, H, blobs };
+}
+function kmlToRes(k) {
+  const layersL = [], li = new Map(); const polys = [], lines = [], texts = [], pa = [];
+  const lay = (p, c) => { const key = p || 'Gốc'; if (!li.has(key)) { li.set(key, layersL.length); layersL.push({ n: key, c }); } return li.get(key); };
+  const P = (lo, la) => Geo.fromWGS(HN, la, lo);
+  for (const pm of k.pms) {
+    for (const g of pm.geoms) {
+      if (g.t === 'poly') {
+        const rings = g.rings.map(r => { const a = []; for (const [lo, la] of r) { const q = P(lo, la); a.push(q[0], q[1]); } if (a.length > 4 && a[0] === a[a.length - 2] && a[1] === a[a.length - 1]) a.length -= 2; return a; });
+        const l = lay(pm.path, pm.st.fill ? pm.st.poly.c : pm.st.line.c);
+        if (pm.st.fill && pm.st.poly.a > 0.02) {
+          let area = 0; rings.forEach((r, i) => { area += (i ? -1 : 1) * Math.abs(CadConv.ringArea(r)); });
+          polys.push({ l, c: (pm.st.poly.c | (Math.max(1, Math.round(pm.st.poly.a * 255)) << 24)) >>> 0, p: -1, rings, area: Math.abs(area) }); pa.push([pm.name, pm.desc, pm.path]);
+        }
+        if (pm.st.outline || !pm.st.fill) for (const r of rings) lines.push({ l, c: pm.st.line.c, t: -1, w: 0, z: 1, pts: r.slice() });
+      } else if (g.t === 'line') {
+        const a = []; for (const [lo, la] of g.pts) { const q = P(lo, la); a.push(q[0], q[1]); }
+        lines.push({ l: lay(pm.path, pm.st.line.c), c: pm.st.line.c, t: -1, w: 0, z: 0, pts: a });
+      } else if (g.t === 'pt') {
+        const q = P(g.pt[0], g.pt[1]); texts.push([q[0], q[1], -13, 0, 3, pm.st.icon.c, pm.name || '•', 4, lay(pm.path, pm.st.icon.c), 1]);
+      }
+    }
+  }
+  return { layers: layersL, pats: [], lts: [], polys, lines, texts, pa };
+}
+
+/* ---------- CAD (DWG/DXF) ---------- */
+const CRS_LIST = [['105', "105°00' — Hà Nội"], ['104.5', "104°30'"], ['104.75', "104°45'"], ['105.5', "105°30'"], ['105.75', "105°45'"], ['106', "106°00'"], ['106.25', "106°15'"], ['106.5', "106°30'"], ['107', "107°00'"], ['107.25', "107°15'"], ['107.5', "107°30'"], ['107.75', "107°45'"], ['108', "108°00'"], ['108.25', "108°15'"], ['108.5', "108°30'"], ['103', "103°00'"], ['104', "104°00'"]];
+async function askCrs(name) {
+  return dialog(`<h3>Thêm bản vẽ ${esc(name)}</h3><p>Chọn hệ tọa độ của bản vẽ. Mặc định là VN-2000 Hà Nội.</p>
+    <label for="crsS">Kinh tuyến trục</label><select id="crsS">${CRS_LIST.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}<option value="wgs">Tọa độ độ WGS84 (kinh độ, vĩ độ)</option></select>
+    <label for="crsZ">Múi chiếu</label><select id="crsZ"><option value="0.9999">Múi 3° (k = 0,9999)</option><option value="0.9996">Múi 6° (k = 0,9996)</option></select>
+    <p>Bản vẽ lớn (vài chục MB) có thể mất 20–60 giây để đọc.</p>
+    <div class="row2"><button data-r="x">Hủy</button><button class="pri" data-r="ok">Đọc bản vẽ</button></div>`,
+    { value: () => { const v = $('#crsS').value; return v === 'wgs' ? { type: 'wgs84' } : { type: 'vn2000', lon0: +v, k0: +$('#crsZ').value }; } });
+}
+function workerMain() {
+  self.onmessage = async ev => {
+    const m = ev.data; const post = (o) => self.postMessage(o);
+    try {
+      post({ stage: 'Đang khởi động bộ đọc CAD…' });
+      const bin = Uint8Array.from(atob(m.wasm), c => c.charCodeAt(0));
+      const mod = await self.LDWG.createModule({ wasmBinary: bin, locateFile: f => f, print: () => {}, printErr: () => {} });
+      const lib = self.LDWG.LibreDwg.createByWasmInstance(mod); self.CadConv.fixWipeout(lib);
+      post({ stage: 'Đang đọc bản vẽ…' });
+      const dwg = lib.dwg_read_data(new Uint8Array(m.file), m.dxf ? self.LDWG.Dwg_File_Type.DXF : self.LDWG.Dwg_File_Type.DWG);
+      if (!dwg) throw new Error('Không đọc được bản vẽ (file hỏng hoặc phiên bản chưa hỗ trợ).');
+      post({ stage: 'Đang chuyển dữ liệu…' });
+      const db = lib.convert(dwg); const sortKeys = self.CadConv.readSortKeys(lib, dwg, db), offLayers = self.CadConv.readLayerFlags(lib, dwg); try { lib.dwg_free(dwg); } catch (e) { /* bỏ qua */ }
+      const res = self.CadConv.convert(db, { sortKeys, offLayers, dxf: !!m.dxf, progress: p => post({ stage: 'Đang dựng hình…', p }) });
+      const { header, buf } = self.CadConv.pack(res, { name: m.name, src: m.name });
+      self.postMessage({ done: true, header, buf }, [buf]);
+    } catch (e) { post({ error: String(e && e.message || e) }); }
+  };
+}
+async function importCad(file) {
+  const crs = await askCrs(file.name); if (!crs) return;
+  busy('Đang tải bộ đọc CAD…');
+  if (!self.__LIBREDWG_FACTORY) await loadScript('lib/libredwg.js');
+  if (!self.__LIBREDWG_WASM) await loadScript('lib/libredwg-wasm.js');
+  const buf = await file.arrayBuffer();
+  const isDxf = /\.dxf$/i.test(file.name);
+  let result;
+  const src = '(' + self.__LIBREDWG_FACTORY.toString() + ')();\n' + document.getElementById('cadconv').textContent + '\n(' + workerMain.toString() + ')();';
+  let worker = null;
+  try { worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))); } catch (e) { worker = null; }
+  if (worker) {
+    result = await new Promise((res, rej) => {
+      worker.onmessage = ev => { const m = ev.data; if (m.error) rej(new Error(m.error)); else if (m.done) res(m); else if (m.stage) busy(m.stage, m.p); };
+      worker.onerror = e => rej(new Error(e.message || 'Lỗi khi đọc bản vẽ'));
+      worker.postMessage({ wasm: self.__LIBREDWG_WASM, file: buf, name: file.name, dxf: isDxf }, [buf]);
+    }).finally(() => worker.terminate());
+  } else {
+    busy('Đang đọc bản vẽ (có thể treo trang ít phút)…'); await sleep(50);
+    if (!self.LDWG) self.__LIBREDWG_FACTORY();
+    const mod = await self.LDWG.createModule({ wasmBinary: b64ToU8(self.__LIBREDWG_WASM), locateFile: f => f });
+    const lib = self.LDWG.LibreDwg.createByWasmInstance(mod); CadConv.fixWipeout(lib);
+    const dwg = lib.dwg_read_data(new Uint8Array(buf), isDxf ? self.LDWG.Dwg_File_Type.DXF : self.LDWG.Dwg_File_Type.DWG);
+    if (!dwg) throw new Error('Không đọc được bản vẽ.');
+    const db = lib.convert(dwg); const sortKeys = CadConv.readSortKeys(lib, dwg, db), offLayers = CadConv.readLayerFlags(lib, dwg); lib.dwg_free(dwg);
+    const res = CadConv.convert(db, { sortKeys, offLayers, dxf: isDxf }); result = CadConv.pack(res, { name: file.name, src: file.name });
+  }
+  const h = result.header;
+  if (!h.nP && !h.nL && !(h.texts || []).length) throw new Error('Bản vẽ không có đối tượng nào ở Model.');
+  const ox = h.origin[0], oy = h.origin[1];
+  if (crs.type === 'vn2000' && Math.abs(ox) <= 180 && Math.abs(oy) <= 90) { crs.type = 'wgs84'; toast('Tọa độ bản vẽ là độ — đã hiểu theo WGS84'); }
+  else if (crs.type === 'vn2000' && (ox < 100000 || ox > 900000 || oy < 900000 || oy > 2700000)) toast('Lưu ý: tọa độ bản vẽ không giống VN-2000 tại Việt Nam, lớp có thể nằm sai chỗ.', 7000);
+  const rec = { id: uid(), kind: 'vector', name: file.name.replace(/\.(dwg|dxf)$/i, ''), src: file.name, created: Date.now(), crs };
+  const LY = vectorLayer(rec, h, result.buf); attachLayer(LY); zoomTo(LY);
+  busy('Đang lưu lớp vào trình duyệt…');
+  const cp = CadConv.compact(h, result.buf);
+  try { await IDB.put(Object.assign(rec, { header: cp.header, buf: cp.buf })); } catch (e) { toast('Trình duyệt không cho lưu lớp; lớp chỉ dùng trong lần mở này.'); }
+  busy(false); toast('Đã thêm ' + file.name + ': ' + h.nP + ' vùng, ' + h.nL + ' đường');
+}
+
+/* ====================== Tạo lớp ====================== */
+function vectorLayer(rec, header, buf, pre) {
+  const LY = { id: rec.id, name: rec.name, sub: rec.sub || ((rec.src || '') + ' · vector'), kind: 'vector', crs: rec.crs || HN, builtIn: !!rec.builtIn, visible: true, opacity: 0.85, fillA: 0.72, hatchMode: 'cad', showText: true, vd: pre ? new VData(header, buf, pre.pb, pre.lb) : new VData(header, buf) };
+  applyLayerState(LY, rec.state);
+  return LY;
+}
+function rasterFromRec(rec) {
+  const ovs = rec.ovs.map(o => {
+    const src = o.blobs.map(b => URL.createObjectURL(b)); const ws = o.blobs.map((b, i) => i === 0 ? o.W : Math.round(o.W / (i === 1 ? 4 : 16)));
+    return mkOv(o.tl, o.tr, o.bl, src, ws);
+  });
+  const LY = { id: rec.id, name: rec.name, sub: (rec.src || '') + ' · ảnh', kind: 'raster', crs: HN, builtIn: false, visible: true, opacity: 0.85, ovs };
+  applyLayerState(LY, rec.state);
+  return LY;
+}
+function mkOv(tl, tr, bl, src, ws) {
+  const br = [tr[0] + bl[0] - tl[0], tr[1] + bl[1] - tl[1]];
+  const xs = [tl[0], tr[0], bl[0], br[0]], ys = [tl[1], tr[1], bl[1], br[1]];
+  return { tl, tr, bl, src, ws, bbox: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+}
+
+/* ====================== Danh sách lớp dựng sẵn ====================== */
+// kind: 'raster' (lưới ảnh nhiều cấp, VN-2000) | 'cad' (CAD tải theo vùng). dir: thư mục dữ liệu; CAD có chỉ mục ở dir + '.bin'
+const CAT0 = { v: 1, layers: [
+  { id: 'trinh', kind: 'raster', dir: 'data/qhtt_trinh', name: 'QHTT trình', sub: 'QH-06B SDĐ GĐ 2065 · 55 tờ quét gốc 150 dpi (~1,7 m/điểm ảnh)', legend: 'data/qhtt_trinh/chu_giai.jpg', z: 5, visible: false, opacity: 0.9 },
+  { id: 'moi', kind: 'cad', dir: 'data/qhtt_moi', name: 'QHTT mới nhất', sub: 'QH06 SDĐ — xác nhận 25/09/2026 · CAD', legend: 'data/qhtt_trinh/chu_giai.jpg', z: 6 }
+] };
+async function loadCatalog() {
+  try {
+    if (NET) { const r = await fetch('data/layers.json', { cache: 'no-cache' }); return r.ok ? await r.json() : null; }
+    await loadScript('data/layers.js'); return (window.QH_DATA && window.QH_DATA.layers) || null;
+  } catch (e) { return null; }
+}
+function addBases(list) {
+  for (const b of list) { if (!b || !b.id || BASES.some(x => x.id === b.id)) continue; BASES.splice(BASES.length - 1, 0, b); }
+  if (WEB) return;
+  $('#bases').innerHTML = BASES.map(b => `<button data-id="${b.id}">${esc(b.name)}</button>`).join('');
+  setBase(store.get('base', 'ghy'));
+}
+async function bootRaster(c) {
+  const dir = c.dir, man = c.man || 'pyr';
+  const m = ENC ? JSON.parse(new TextDecoder().decode(await decBytes(await fetchBytes(`${dir}/${man}.bin`), `${dir}/${man}.bin`))) : await loadData(c.id, `${dir}/${man}`);
+  const ext = ENC ? 'bin' : 'webp';
+  const pyr = Object.assign({}, m, { sets: m.levels.map(a => new Set(a)), opaque: !!c.white, ptype: m.fmt === 'webp' ? 'image/webp' : 'image/avif', url: (z, k) => `${dir}/${z}/${k}.${ext}`, pk: (z, i, j) => `${dir}/${z}/p${i}_${j}.${NET ? (m.pext || 'bin') : 'js'}` });
+  if (m.leg && !LEG) LEG = m.leg;
+  if (m.mask && m.mask.png) {
+    const im = new Image(); pyr.mask = Object.assign({}, m.mask, { img: im }); await new Promise(r => { im.onload = im.onerror = r; im.src = m.mask.png; });
+    if (HAS_IB && im.naturalWidth) { try { const b = await createImageBitmap(im); Object.assign(pyr.mask, { img: b, w: b.width, h: b.height }); } catch (e) { /* dùng ảnh thường */ } }
+  }
+  const LY = { id: c.id, name: c.name || m.name || c.id, sub: c.sub || '', kind: 'raster', crs: HN, builtIn: true, visible: !!c.visible, opacity: c.opacity != null ? c.opacity : 0.9, pyr, ovs: [], legend: c.legend || '', z: c.z };
+  if (m.fmt !== 'webp') avifOk().then(ok => { if (!ok) LY.warn = 'Trình duyệt này chưa đọc được ảnh AVIF của lớp ' + LY.name + '. Hãy cập nhật iOS (16.4 trở lên) hoặc Chrome/Edge/Firefox bản mới.'; });
+  applyLayerState(LY, store.get('lay:' + c.id));
+  return LY;
+}
+// Lớp ảnh đã cắt sẵn thành ô chuẩn web (XYZ): chỉ việc giải mã và hiện, không phải ghép ảnh
+async function bootXyz(c) {
+  const dir = c.dir;
+  let raw = await decBytes(await fetchBytes(`${dir}/pyr.bin`), `${dir}/pyr.bin`);
+  if (raw[0] === 0x1f && raw[1] === 0x8b) raw = await gunzip(raw);
+  const m = JSON.parse(new TextDecoder().decode(raw));
+  const sets = {}; for (const z in m.tiles) sets[z] = new Set(m.tiles[z]);
+  if (m.leg && !LEG) LEG = m.leg;
+  const LY = { id: c.id, name: c.name || m.name || c.id, sub: c.sub || '', kind: 'raster', crs: HN, builtIn: true, visible: !!c.visible, opacity: c.opacity != null ? c.opacity : 0.9, ovs: [], legend: c.legend || '', z: c.z,
+    xyz: { dir, z0: m.z0, z1: m.z1, g: m.g || 4, sets, type: m.fmt === 'webp' ? 'image/webp' : 'image/avif' } };
+  if (m.fmt !== 'webp') avifOk().then(ok => { if (!ok) LY.warn = 'Trình duyệt này chưa đọc được ảnh AVIF của lớp ' + LY.name + '. Hãy cập nhật iOS (16.4 trở lên) hoặc Chrome/Edge/Firefox bản mới.'; });
+  applyLayerState(LY, store.get('lay:' + c.id));
+  return LY;
+}
+function xyzJob(LY, j, fin) {
+  const X = LY.xyz, { x, y, z } = j.coords, key = x + '_' + y;
+  if (!X.sets[z] || !X.sets[z].has(key)) { fin(); return; }
+  const pr = getPack(`${X.dir}/${z}/p${Math.floor(x / X.g)}_${Math.floor(y / X.g)}.${NET ? 'bin' : 'js'}`, X.type);
+  const go = () => {
+    const bl = pr.ok && pr.tiles.get(key); if (!bl || j.dead) { fin(); return; }
+    createImageBitmap(bl).then(b => { if (BR) showBmp(j, b); else if (!j.dead) { j.t.getContext('2d').drawImage(b, 0, 0, j.t.width, j.t.height); b.close && b.close(); } fin(); }, () => fin());
+  };
+  if (pr.ok || pr.err) go(); else pr.p.then(go);
+}
+async function bootCad(c) {
+  const dir = c.dir, label = 'Đang tải lớp ' + (c.name || c.id);
+  let ex;
+  if (ENC) {
+    const enc = await fetchBytes(dir + '.bin', label);
+    const raw = await gunzip(await decBytes(enc, dir + '.bin'));
+    const hl = new DataView(raw.buffer, raw.byteOffset, 4).getUint32(0, true);
+    const hdr = JSON.parse(new TextDecoder().decode(raw.subarray(4, 4 + hl)));
+    ex = CadConv.expand(hdr, raw.slice(4 + hl).buffer);
+  } else {
+    const d = await loadData(c.id, dir, label);
+    const u8 = b64ToU8(d.b64); d.b64 = null; const raw = await gunzip(u8);
+    ex = CadConv.expand(d.header, raw.buffer);
+  }
+  const meta = { id: c.id, name: c.name || c.id, sub: c.sub || '', builtIn: true, crs: c.crs || HN };
+  let LY;
+  if (ex.header.tile) { const d = tiledData(ex.header, new Uint8Array(ex.buf)); LY = vectorLayer(meta, ex.header, d.buf, d); LY.tbase = dir; tiledInit(LY, ex.header, d); }
+  else LY = vectorLayer(meta, ex.header, ex.buf);
+  LY.sub = c.sub || '';
+  if (c.visible === false) LY.visible = false;
+  if (c.opacity != null) LY.opacity = c.opacity;
+  LY.legend = c.legend || ''; LY.z = c.z;
+  applyLayerState(LY, store.get('lay:' + c.id));
+  return LY;
+}
+
+/* ====================== Khởi động ====================== */
+async function boot() {
+  vwInit();
+  if (typeof DecompressionStream === 'undefined') { await dialog(`<h3>Trình duyệt quá cũ</h3><p>Hãy mở file bằng Chrome, Edge hoặc Firefox bản mới để dùng đầy đủ.</p><div class="row2"><button class="pri" data-r="x">Đóng</button></div>`); }
+  if (ENC) { try { await unlock(); } catch (e) { busy(false); await dialog(`<h3>Không mở được dữ liệu</h3><p>${esc(e.message)}</p><div class="row2"><button class="pri" data-r="x">Đóng</button></div>`); return; } }
+  /* Các lớp dựng sẵn: đọc từ danh sách lớp (data/layers.bin); không có danh sách thì dùng 2 lớp gốc */
+  busy('Đang tải các lớp quy hoạch…');
+  const cat = (await loadCatalog()) || CAT0;
+  if (ENC) await catalogKeys(cat);
+  if (cat.bases && cat.bases.length) addBases(cat.bases);
+  const jobs = (cat.layers || []).filter(c => !c.off).map(c => (c.kind === 'cad' ? bootCad : c.kind === 'xyz' ? bootXyz : bootRaster)(c).catch(e => { console.error(e); toast('Không mở được lớp ' + (c.name || c.id) + ': ' + e.message, 8000); return null; }));
+  for (const p of jobs) { const LY = await p; if (LY) attachLayer(LY); }
+  /* Lớp đã thêm trước đây */
+  try {
+    const recs = (await IDB.all()) || [];
+    recs.sort((p, q) => p.created - q.created);
+    for (const rec of recs) {
+      try {
+        busy('Đang mở lớp đã lưu: ' + rec.name + '…');
+        if (rec.kind === 'vector') { const ex = CadConv.expand(rec.header, rec.buf); attachLayer(vectorLayer(rec, ex.header, ex.buf)); }
+        else if (rec.kind === 'raster') attachLayer(rasterFromRec(rec));
+      } catch (e) { console.error(e); }
+    }
+  } catch (e) { $('#sNote').textContent = 'Lớp thêm chỉ dùng trong phiên này (trình duyệt chặn bộ nhớ).'; }
+  busy(false);
+  cmpFill();
+  window.__QH.ready = true;
+}
+$('#btnPanel').onclick = () => { if (window.innerWidth <= 760) $('#panel').classList.toggle('open'); else document.body.classList.remove('nopanel'); };
+$('#panelClose').onclick = () => { if (window.innerWidth <= 760) $('#panel').classList.remove('open'); else document.body.classList.add('nopanel'); };
+boot();
+window.__QH = { map, layers, identify, STATS, qlen: () => Q.length,
+  // dùng khi kiểm tra tự động (tools/qh.py check)
+  pending: () => { let n = 0; for (const v of PK.values()) if (!v.ok && !v.err) n++; for (const l of layers) if (l.tile) n += l.tile.pend.size; return n; },
+  show: (id, v) => { const LY = layers.find(l => l.id === id); if (LY) { setVisible(LY, v !== false); renderLayerList(); } return !!LY; },
+  view: (lat, lng, z) => map.setView([lat, lng], z, { animate: false }), base: id => setBase(id) };
+// Công cụ dựng sẵn ảnh tổng quan (chỉ chạy khi build, không dùng khi xem)
+if (window.__QH_TILER) window.__QH.tiler = {
+  list(id, z) { const LY = layers.find(l => l.id === id), vd = LY.vd, e = vd.extent(); const pts = [[e[0], e[1]], [e[2], e[3]], [e[0], e[3]], [e[2], e[1]]].map(([x, y]) => Geo.toWGS(LY.crs, x + vd.ox, y + vd.oy)); const P = pts.map(([la, ln]) => map.project([la, ln], z).divideBy(256));
+    const xs = P.map(p => p.x), ys = P.map(p => p.y), out = [];
+    for (let x = Math.floor(Math.min(...xs)); x <= Math.floor(Math.max(...xs)); x++) for (let y = Math.floor(Math.min(...ys)); y <= Math.floor(Math.max(...ys)); y++) {
+      const T = tileXform(LY.crs, vd.ox, vd.oy, { x, y, z }); const [a, b, c, d] = T.bbox; if (vd.idxP.search(a, b, c, d).length || vd.idxL.search(a, b, c, d).length) out.push([x, y]); }
+    return out; },
+  async render(id, z, x, y, q) { const LY = layers.find(l => l.id === id), vd = LY.vd; const oc = new OffscreenCanvas(256 * DPR, 256 * DPR); drawVector(oc.getContext('2d'), vd, tileXform(LY.crs, vd.ox, vd.oy, { x, y, z }), Object.assign(vecOpt(LY), { bg: window.__QH_TILER_BG || 'dark' }));
+    const b = await oc.convertToBlob({ type: q > 1 ? 'image/png' : 'image/webp', quality: q > 1 ? undefined : (q || 0.82) }); const u = new Uint8Array(await b.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); },
+  opt(id) { const LY = layers.find(l => l.id === id); return Object.assign(vecOpt(LY), { hidden: Array.from(LY.vd.hidden) }); },
+  ms(id, z, x, y, mode, text) { const LY = layers.find(l => l.id === id), vd = LY.vd; const oc = new OffscreenCanvas(256 * DPR, 256 * DPR), cx = oc.getContext('2d'); const t0 = performance.now(); drawVector(cx, vd, tileXform(LY.crs, vd.ox, vd.oy, { x, y, z }), Object.assign(vecOpt(LY), mode ? { mode } : {}, text === 0 ? { text: false } : {})); cx.getImageData(0, 0, 1, 1); return performance.now() - t0; },
+  async loadAll(id) { const LY = layers.find(l => l.id === id); if (!LY.tile) return 0; await Promise.all(LY.tile.ck.map((c, k) => ckLoad(LY, k))); return LY.vd.ckOk.reduce((a, b) => a + b, 0); },
+};
+}
