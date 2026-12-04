@@ -36,7 +36,7 @@ def page(url, tiler=False, viewport=(1280, 800), dpr=1, timeout=300000):
         if tiler: init += ';window.__QH_TILER=1'
         ctx.add_init_script(init)
         pg = ctx.new_page(); errors = []
-        pg.on('console', lambda m: m.type == 'error' and errors.append(m.text[:400]))
+        pg.on('console', lambda m: (m.type == 'error' or (m.type == 'warning' and 'Luồng phụ' in m.text)) and errors.append(m.text[:400]))  # luồng phụ vẽ hỏng cũng là lỗi
         pg.on('pageerror', lambda e: errors.append('uncaught: ' + str(e)[:400]))
         pg.goto(url)
         pg.wait_for_function('() => window.__QH && window.__QH.ready', timeout=timeout)

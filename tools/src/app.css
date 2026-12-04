@@ -41,9 +41,22 @@ button,input,select{font:inherit;color:inherit}
 #panel .scroll{overflow:auto;flex:1;padding:4px 0 10px}
 #panel section{padding:8px 14px}
 #panel h3{margin:4px 0 8px;font-size:12px;font-weight:600;color:var(--mute);text-transform:none}
-.bases{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-.bases button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 4px;font-size:12px;cursor:pointer;min-height:44px;line-height:1.2}
-.bases button.on{border-color:var(--accent2);background:#e6f1f4;color:var(--accent2);font-weight:600}
+/* chọn bản đồ nền ở góc dưới trái (như cổng quy hoạch Hà Nội) */
+.bsw{position:absolute;left:12px;bottom:46px;z-index:1000;display:flex;align-items:flex-end;gap:8px}
+.bs-btn{position:relative;width:68px;height:68px;padding:0;border:2px solid #fff;border-radius:12px;overflow:hidden;cursor:pointer;background:#dfe6e8;box-shadow:var(--shadow)}
+.bs-btn i,.bs-opt i{position:absolute;inset:0;background:#fff center/cover no-repeat}
+.bs-btn span{position:absolute;left:0;right:0;bottom:0;padding:10px 2px 3px;font-size:11px;font-weight:600;color:#fff;text-align:center;background:linear-gradient(transparent,rgba(0,0,0,.6));line-height:1.1}
+.bs-btn[aria-expanded=true]{border-color:var(--accent2)}
+.bs-card{display:none;gap:8px;padding:8px;background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);max-width:calc(100vw - 112px);overflow-x:auto;scrollbar-width:thin}
+.bs-card.on{display:flex}
+.bs-opt{flex:none;width:64px;border:0;background:none;padding:0;cursor:pointer;font-size:11px;line-height:1.2;color:var(--ink);text-align:center}
+.bs-opt b{position:relative;display:block;width:64px;height:64px;border-radius:10px;overflow:hidden;border:2px solid var(--line);margin-bottom:4px;background:#dfe6e8}
+.bs-opt.on b{border-color:var(--accent2);box-shadow:0 0 0 2px rgba(31,111,135,.25)}
+.bs-opt.on{color:var(--accent2);font-weight:600}
+.bs-opt:hover b{border-color:var(--accent2)}
+.bs-white{background:#fff!important;background-image:linear-gradient(45deg,#eef0f0 25%,transparent 25%,transparent 75%,#eef0f0 75%),linear-gradient(45deg,#eef0f0 25%,transparent 25%,transparent 75%,#eef0f0 75%)!important;background-size:16px 16px!important;background-position:0 0,8px 8px!important}
+.leaflet-bottom.leaflet-left{left:84px}
+body.web .bsw{display:none}
 .lay{border:1px solid var(--line);border-radius:10px;background:#fff;margin-bottom:8px}
 .lay .hd{display:flex;align-items:center;gap:8px;padding:8px 8px 4px 10px}
 .lay .nm{flex:1;font-weight:600;line-height:1.25;word-break:break-word}
@@ -230,6 +243,8 @@ body.nopanel .mbtn{display:grid;place-items:center;width:44px;height:44px;border
   #info{left:0;right:0;width:auto;bottom:34px;border-radius:14px 14px 0 0;max-height:55vh;z-index:1400}
   #status .hide-m{display:none}
   .leaflet-control-scale{display:none}
+  .bsw{left:10px}
+  .bs-card{max-width:calc(100vw - 166px)}
 }
 
 /* Cột độ đậm dọc bên phải bản đồ (giống guland): trên rõ, dưới mờ; ô trên cùng là lớp đang chỉnh */

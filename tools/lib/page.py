@@ -15,6 +15,12 @@ def build(out=None):
         if k not in tpl: die('mẫu trang thiếu chỗ chèn ' + k)
         tpl = tpl.replace(k, v)
     if '</script' in rep['/*APP_JS*/'] or '</script' in rep['/*CADCONV_JS*/']: die('mã có chuỗi </script, sẽ làm hỏng trang')
+    # tải sẵn chỉ mục các lớp CAD đang dùng ngay khi trang bắt đầu mở (song song với lúc dựng trang, mở khóa)
+    try:
+        from common import catalog
+        pre = ''.join(f'<link rel="preload" href="{c["dir"]}.bin" as="fetch" crossorigin="anonymous">' for c in catalog()['layers'] if c.get('kind') == 'cad' and not c.get('off'))
+    except Exception: pre = ''
+    tpl = tpl.replace('<!--PRELOAD-->', pre)
     html = tpl.replace('<title>Tra cứu quy hoạch</title>', '<title>Tra cứu quy hoạch Hà Nội</title>').replace('/*ENV*/', "window.QH_ENV='host';")
     out = out or f'{REPO}/index.html'
     open(out, 'w', encoding='utf-8').write(html)

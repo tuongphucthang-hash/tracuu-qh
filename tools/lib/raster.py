@@ -259,7 +259,8 @@ def run(paths, lid, name=None, sub=None, legend=None, z=None, visible=None, opac
         if (c.get('legend') or '').startswith(d + '/'): die(f'chú giải của lớp {c["id"]} nằm trong {d}: chuyển chú giải ra data/legend trước')
     key = new_key(d)
     man, Ec, Nc = xyz.build(S, d, key, name or lid, white=white, q=q, res=res, tag='xyz_' + lid)
-    e = upsert_layer(cat, {'id': lid, 'kind': 'xyz', 'dir': d, 'name': name, 'sub': sub, 'z': z, 'visible': visible, 'opacity': opacity, 'key': wrap(key)})
+    e = upsert_layer(cat, {'id': lid, 'kind': 'xyz', 'dir': d, 'name': name, 'sub': sub, 'z': z, 'visible': visible, 'opacity': opacity, 'key': wrap(key),
+                           'z0': man['z0'], 'z1': man['z1']})  # dải zoom: trang mở lớp ẩn mà chưa cần tải mục lục ô
     if not e.get('name'): e['name'] = lid
     if legend: set_legend(cat, e, legend)
     save_catalog(cat)

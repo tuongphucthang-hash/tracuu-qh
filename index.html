@@ -4,9 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tra cứu quy hoạch Hà Nội</title>
+<link rel="preload" href="data/qhtt_moi.bin" as="fetch" crossorigin="anonymous">
+<link rel="preconnect" href="https://mt0.google.com"><link rel="preconnect" href="https://mt1.google.com"><link rel="preconnect" href="https://mt2.google.com"><link rel="preconnect" href="https://mt3.google.com">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 /* required styles */
 
@@ -713,9 +715,22 @@ button,input,select{font:inherit;color:inherit}
 #panel .scroll{overflow:auto;flex:1;padding:4px 0 10px}
 #panel section{padding:8px 14px}
 #panel h3{margin:4px 0 8px;font-size:12px;font-weight:600;color:var(--mute);text-transform:none}
-.bases{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-.bases button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 4px;font-size:12px;cursor:pointer;min-height:44px;line-height:1.2}
-.bases button.on{border-color:var(--accent2);background:#e6f1f4;color:var(--accent2);font-weight:600}
+/* chọn bản đồ nền ở góc dưới trái (như cổng quy hoạch Hà Nội) */
+.bsw{position:absolute;left:12px;bottom:46px;z-index:1000;display:flex;align-items:flex-end;gap:8px}
+.bs-btn{position:relative;width:68px;height:68px;padding:0;border:2px solid #fff;border-radius:12px;overflow:hidden;cursor:pointer;background:#dfe6e8;box-shadow:var(--shadow)}
+.bs-btn i,.bs-opt i{position:absolute;inset:0;background:#fff center/cover no-repeat}
+.bs-btn span{position:absolute;left:0;right:0;bottom:0;padding:10px 2px 3px;font-size:11px;font-weight:600;color:#fff;text-align:center;background:linear-gradient(transparent,rgba(0,0,0,.6));line-height:1.1}
+.bs-btn[aria-expanded=true]{border-color:var(--accent2)}
+.bs-card{display:none;gap:8px;padding:8px;background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);max-width:calc(100vw - 112px);overflow-x:auto;scrollbar-width:thin}
+.bs-card.on{display:flex}
+.bs-opt{flex:none;width:64px;border:0;background:none;padding:0;cursor:pointer;font-size:11px;line-height:1.2;color:var(--ink);text-align:center}
+.bs-opt b{position:relative;display:block;width:64px;height:64px;border-radius:10px;overflow:hidden;border:2px solid var(--line);margin-bottom:4px;background:#dfe6e8}
+.bs-opt.on b{border-color:var(--accent2);box-shadow:0 0 0 2px rgba(31,111,135,.25)}
+.bs-opt.on{color:var(--accent2);font-weight:600}
+.bs-opt:hover b{border-color:var(--accent2)}
+.bs-white{background:#fff!important;background-image:linear-gradient(45deg,#eef0f0 25%,transparent 25%,transparent 75%,#eef0f0 75%),linear-gradient(45deg,#eef0f0 25%,transparent 25%,transparent 75%,#eef0f0 75%)!important;background-size:16px 16px!important;background-position:0 0,8px 8px!important}
+.leaflet-bottom.leaflet-left{left:84px}
+body.web .bsw{display:none}
 .lay{border:1px solid var(--line);border-radius:10px;background:#fff;margin-bottom:8px}
 .lay .hd{display:flex;align-items:center;gap:8px;padding:8px 8px 4px 10px}
 .lay .nm{flex:1;font-weight:600;line-height:1.25;word-break:break-word}
@@ -902,6 +917,8 @@ body.nopanel .mbtn{display:grid;place-items:center;width:44px;height:44px;border
   #info{left:0;right:0;width:auto;bottom:34px;border-radius:14px 14px 0 0;max-height:55vh;z-index:1400}
   #status .hide-m{display:none}
   .leaflet-control-scale{display:none}
+  .bsw{left:10px}
+  .bs-card{max-width:calc(100vw - 166px)}
 }
 
 /* Cột độ đậm dọc bên phải bản đồ (giống guland): trên rõ, dưới mờ; ô trên cùng là lớp đang chỉnh */
@@ -960,10 +977,6 @@ body.nopanel #opcol{--R:12px}
   <header><h2>Lớp bản đồ</h2><button class="x" id="panelClose" aria-label="Đóng">×</button></header>
   <div class="scroll">
     <section>
-      <h3>Nền</h3>
-      <div class="bases" id="bases"></div>
-    </section>
-    <section>
       <h3>Lớp quy hoạch</h3>
       <div id="layers"></div>
       <button class="add" id="btnAdd">+ Thêm lớp KMZ, KML, DXF, DWG</button>
@@ -977,6 +990,10 @@ body.nopanel #opcol{--R:12px}
   </div>
 </aside>
 
+<div id="bsw" class="bsw" aria-label="Bản đồ nền">
+  <button id="bsBtn" class="bs-btn" aria-expanded="false" aria-controls="bsCard" title="Đổi bản đồ nền"><i></i><span></span></button>
+  <div id="bsCard" class="bs-card" role="listbox" aria-label="Chọn bản đồ nền"></div>
+</div>
 <div class="tools" id="tools">
   <button id="tLocate" title="Vị trí của tôi" aria-label="Vị trí của tôi"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="currentColor" stroke-width="2"/></svg></button>
   <button id="tLine" title="Đo khoảng cách" aria-label="Đo khoảng cách"><svg viewBox="0 0 24 24"><path d="M3 17L17 3l4 4L7 21z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2" stroke="currentColor" stroke-width="1.6"/></svg></button>
@@ -1982,30 +1999,57 @@ map.on('moveend', () => { const c = map.getCenter(); store.set('view', { c: [+c.
 
 /* ---------- Nền ---------- */
 const BASES = [
-  { id: 'ghy', name: 'Google vệ tinh + nhãn', url: 'https://mt{s}.google.com/vt/lyrs=y&hl=vi&x={x}&y={y}&z={z}', sub: '0123', max: 21, attr: '© Google', dark: true },
-  { id: 'gsat', name: 'Google vệ tinh', url: 'https://mt{s}.google.com/vt/lyrs=s&hl=vi&x={x}&y={y}&z={z}', sub: '0123', max: 21, attr: '© Google', dark: true },
-  { id: 'gmap', name: 'Google bản đồ', url: 'https://mt{s}.google.com/vt/lyrs=m&hl=vi&x={x}&y={y}&z={z}', sub: '0123', max: 21, attr: '© Google' },
-  { id: 'esri', name: 'Esri vệ tinh', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', max: 19, attr: '© Esri, Maxar, Earthstar Geographics', dark: true },
-  { id: 'carto', name: 'Bản đồ sáng', url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', sub: 'abcd', max: 20, attr: '© OpenStreetMap, © CARTO' },
-  { id: 'none', name: 'Nền trắng' }
+  { id: 'ghy', name: 'Google vệ tinh + nhãn', short: 'Vệ tinh', url: 'https://mt{s}.google.com/vt/lyrs=y&hl=vi&x={x}&y={y}&z={z}', sub: '0123', max: 21, attr: '© Google', dark: true },
+  { id: 'gsat', name: 'Google vệ tinh (không nhãn)', short: 'Vệ tinh trơn', url: 'https://mt{s}.google.com/vt/lyrs=s&hl=vi&x={x}&y={y}&z={z}', sub: '0123', max: 21, attr: '© Google', dark: true },
+  { id: 'gmap', name: 'Google bản đồ', short: 'Bản đồ', url: 'https://mt{s}.google.com/vt/lyrs=m&hl=vi&x={x}&y={y}&z={z}', sub: '0123', max: 21, attr: '© Google' },
+  { id: 'esri', name: 'Esri vệ tinh', short: 'Esri', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', max: 19, attr: '© Esri, Maxar, Earthstar Geographics', dark: true },
+  { id: 'egray', name: 'Nền xám nhạt (Esri)', short: 'Xám nhạt', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', max: 16, attr: '© Esri, HERE, Garmin, © OpenStreetMap' },
+  { id: 'none', name: 'Nền trắng', short: 'Trắng' }
 ];
+const OLD_BASE = { carto: 'egray' }; // nền cũ đã bỏ (CARTO nay đòi khóa API) → nền thay thế
 let baseLayer = null;
 // Màu 7 của CAD (trắng/đen) theo nền như AutoCAD: nền tối (ảnh vệ tinh) → nét trắng; nền sáng → nét đen.
 // Ký hiệu có che nền (wipeout) luôn như bản in: nền trắng, nét đen (giống QHTT trình)
 let BG = 'dark';
+// ảnh nhỏ của nền: một ô bản đồ cố định quanh Hồ Gươm
+function baseThumb(b) {
+  if (!b.url) return '';
+  const sub = (b.sub || 'abc')[0];
+  return b.url.replace('{s}', sub).replace('{z}', '14').replace('{x}', '13009').replace('{y}', '7212').replace('{r}', '');
+}
+function bsPaint(el, b, load) {
+  el.classList.toggle('bs-white', !b.url);
+  if (b.url && load) el.style.backgroundImage = `url("${baseThumb(b)}")`;
+}
 function setBase(id) {
+  id = OLD_BASE[id] || id;
   const b = BASES.find(x => x.id === id) || BASES[0];
   const bg = b.dark ? 'dark' : 'light';
   if (bg !== BG) { BG = bg; try { for (const LY of layers) if (LY.kind === 'vector' && LY.gl) LY.gl.redraw(); } catch (e) { /* lúc khởi động chưa có lớp */ } }
   if (baseLayer) map.removeLayer(baseLayer); baseLayer = null;
   map.getContainer().style.background = b.id === 'none' ? '#ffffff' : '';
-  if (b.url) { baseLayer = L.tileLayer(b.url, { subdomains: b.sub || 'abc', maxNativeZoom: b.max, maxZoom: 21, attribution: b.attr }); baseLayer.addTo(map); }
+  if (b.url) {
+    baseLayer = L.tileLayer(b.url, { subdomains: b.sub || 'abc', maxNativeZoom: b.max, maxZoom: 21, attribution: b.attr, keepBuffer: 3, updateWhenZooming: false, className: 'base-tiles' });
+    baseLayer.addTo(map); baseLayer.bringToBack();
+  }
   store.set('base', b.id);
-  document.querySelectorAll('#bases button').forEach(x => x.classList.toggle('on', x.dataset.id === b.id));
+  const btn = $('#bsBtn'); if (btn) { bsPaint(btn.querySelector('i'), b, true); btn.querySelector('span').textContent = b.short || b.name; btn.title = 'Bản đồ nền: ' + b.name + ' (bấm để đổi)'; }
+  document.querySelectorAll('#bsCard .bs-opt').forEach(x => { const on = x.dataset.id === b.id; x.classList.toggle('on', on); x.setAttribute('aria-selected', on); });
 }
-$('#bases').innerHTML = BASES.map(b => `<button data-id="${b.id}">${esc(b.name)}</button>`).join('');
-$('#bases').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setBase(b.dataset.id); });
-if (WEB) { document.querySelector('#bases').closest('section').innerHTML = '<h3>Nền</h3><p class="hint" style="margin:0">Bản xem trên Claude không tải được ảnh vệ tinh (trang chặn ảnh từ máy chủ ngoài). Bấm vào bản đồ rồi chọn Google Maps hoặc Google Earth để xem ảnh thực tế tại điểm đó.</p>'; setBase('none'); }
+function bsBuild() {
+  $('#bsCard').innerHTML = BASES.map(b => `<button class="bs-opt" role="option" data-id="${esc(b.id)}" title="${esc(b.name)}"><b><i></i></b>${esc(b.short || b.name)}</button>`).join('');
+}
+function bsOpen(on) {
+  const card = $('#bsCard'), btn = $('#bsBtn'); if (on === undefined) on = !card.classList.contains('on');
+  card.classList.toggle('on', on); btn.setAttribute('aria-expanded', on);
+  if (on) card.querySelectorAll('.bs-opt').forEach(x => { const i = x.querySelector('i'); if (!i.style.backgroundImage) bsPaint(i, BASES.find(b => b.id === x.dataset.id), true); }); // ảnh nhỏ chỉ tải khi mở
+}
+bsBuild();
+$('#bsBtn').addEventListener('click', e => { e.stopPropagation(); bsOpen(); });
+$('#bsCard').addEventListener('click', e => { const o = e.target.closest('.bs-opt'); if (o) { setBase(o.dataset.id); bsOpen(false); } });
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#bsw')) bsOpen(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') bsOpen(false); });
+if (WEB) { document.body.classList.add('web'); setBase('none'); }
 else setBase(store.get('base', 'ghy'));
 
 /* ====================== Vẽ ô lưới (canvas) ====================== */
@@ -2262,7 +2306,7 @@ function drawPyr(ctx, R, T, S, list, bms) {
   if (R.opaque) whiteToAlpha(ctx);
 }
 function vwSource() {
-  const fns = [hilbert, RIndex, rgba, hex, lum, canvasDash, drawVector, patTint, famCanvas, drawPattern, drawPatternLines, drawTexts, dotOnly, rbGet, rbUnpin, rbTrim, drawPyr, whiteToAlpha];
+  const fns = [hilbert, RIndex, rgba, hex, lum, canvasDash, drawVector, buildSym, patTint, famCanvas, drawPattern, drawPatternLines, drawTexts, dotOnly, rbGet, rbUnpin, rbTrim, drawPyr, whiteToAlpha];
   return `'use strict';const DPR=${DPR},PAT_MIN=${PAT_MIN},PAT_LW=${PAT_LW},PATC=new Map(),SANS=${JSON.stringify(SANS)},SERIF=${JSON.stringify(SERIF)};const colCache=new Map(),RB={m:new Map(),px:0,max:16e6};\n` + fns.map(f => f.toString()).join('\n') + `\n(${vwMain.toString()})();`;
 }
 function vwInit() {
@@ -2869,6 +2913,7 @@ function setOpacity(LY, v, from) {
   window.addEventListener('resize', () => { const A = actLayer(); if (A) opShow(A.opacity); });
 })();
 function zoomTo(LY) {
+  if (LY.xyz && !LY.xyz.sets) { LY.xyzLoad().then(() => zoomTo(LY)); return; }
   let pts;
   if (LY.kind === 'vector') { const v = LY.vd.extent(); pts = [[v[0], v[1]], [v[2], v[3]]].map(([x, y]) => Geo.toWGS(LY.crs, x + LY.vd.ox, y + LY.vd.oy)); }
   else if (LY.xyz) { const X = LY.xyz, z = X.z0, n = 2 ** z; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const k of X.sets[z] || []) { const [x, y] = k.split('_').map(Number); if (x < x0) x0 = x; if (x + 1 > x1) x1 = x + 1; if (y < y0) y0 = y; if (y + 1 > y1) y1 = y + 1; }
@@ -3006,6 +3051,7 @@ function legEl() {
   return el;
 }
 async function legRender() {
+  if (!LEG) { const L2 = layers.find(l => l.xyz && !l.xyz.sets && l.xyzLoad); if (L2) { try { busy('Đang mở chú giải…'); await L2.xyzLoad(); } catch (e) { console.error(e); } finally { busy(false); } } }
   const el = legEl(), body = el.querySelector('.lp-b'), k = LZ[LP.z];
   const tabs = LEG ? [['a', 'Sử dụng đất'], ['b', 'Ký hiệu chức năng'], ['img', 'Ảnh gốc']] : [['img', 'Ảnh gốc']];
   if (!tabs.some(t => t[0] === LP.tab)) LP.tab = tabs[0][0];
@@ -3099,7 +3145,7 @@ function identifyNow(ll) {
       });
       blocks.push(`<div class="blk"><h4>${esc(LY.name)}</h4>${rows.length ? rows.join('') : '<div class="none">Không có vùng quy hoạch (hatch) tại điểm này.</div>'}${ids.length > 12 ? `<div class="none">… và ${ids.length - 12} vùng chồng khác</div>` : ''}</div>`);
     } else {
-      const inside = LY.xyz ? (() => { const X = LY.xyz, n = 2 ** X.z1, la = ll.lat * Math.PI / 180; const tx = Math.floor((ll.lng + 180) / 360 * n), ty = Math.floor((1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2 * n); return X.sets[X.z1] && X.sets[X.z1].has(tx + '_' + ty); })() : LY.pyr ? LY.pyr.sets[0].has(Math.floor((E - LY.pyr.x0) / LY.pyr.tm) + '_' + Math.floor((N - LY.pyr.y0) / LY.pyr.tm)) : LY.ovs.some(o => E >= o.bbox[0] && E <= o.bbox[2] && N >= o.bbox[1] && N <= o.bbox[3]);
+      const inside = LY.xyz ? (() => { const X = LY.xyz, n = 2 ** X.z1, la = ll.lat * Math.PI / 180; const tx = Math.floor((ll.lng + 180) / 360 * n), ty = Math.floor((1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2 * n); return X.sets && X.sets[X.z1] && X.sets[X.z1].has(tx + '_' + ty); })() : LY.pyr ? LY.pyr.sets[0].has(Math.floor((E - LY.pyr.x0) / LY.pyr.tm) + '_' + Math.floor((N - LY.pyr.y0) / LY.pyr.tm)) : LY.ovs.some(o => E >= o.bbox[0] && E <= o.bbox[2] && N >= o.bbox[1] && N <= o.bbox[3]);
       blocks.push(`<div class="blk"><h4>${esc(LY.name)}</h4><div class="none">${inside ? 'Lớp ảnh bản đồ — đọc màu tại điểm theo chú giải.' : 'Điểm nằm ngoài phạm vi lớp ảnh.'}</div>${inside && LY.legend ? `<div class="links" style="padding:6px 0 0"><button class="chip" data-leg="${esc(LY.id)}">Xem chú giải</button></div>` : ''}</div>`);
     }
   }
@@ -3641,8 +3687,7 @@ async function loadCatalog() {
 function addBases(list) {
   for (const b of list) { if (!b || !b.id || BASES.some(x => x.id === b.id)) continue; BASES.splice(BASES.length - 1, 0, b); }
   if (WEB) return;
-  $('#bases').innerHTML = BASES.map(b => `<button data-id="${b.id}">${esc(b.name)}</button>`).join('');
-  setBase(store.get('base', 'ghy'));
+  bsBuild(); setBase(store.get('base', 'ghy'));
 }
 async function bootRaster(c) {
   const dir = c.dir, man = c.man || 'pyr';
@@ -3662,19 +3707,28 @@ async function bootRaster(c) {
 // Lớp ảnh đã cắt sẵn thành ô chuẩn web (XYZ): chỉ việc giải mã và hiện, không phải ghép ảnh
 async function bootXyz(c) {
   const dir = c.dir;
-  let raw = await decBytes(await fetchBytes(`${dir}/pyr.bin`), `${dir}/pyr.bin`);
-  if (raw[0] === 0x1f && raw[1] === 0x8b) raw = await gunzip(raw);
-  const m = JSON.parse(new TextDecoder().decode(raw));
-  const sets = {}; for (const z in m.tiles) sets[z] = new Set(m.tiles[z]);
-  if (m.leg && !LEG) LEG = m.leg;
-  const LY = { id: c.id, name: c.name || m.name || c.id, sub: c.sub || '', kind: 'raster', crs: HN, builtIn: true, visible: !!c.visible, opacity: c.opacity != null ? c.opacity : 0.9, ovs: [], legend: c.legend || '', z: c.z,
-    xyz: { dir, z0: m.z0, z1: m.z1, g: m.g || 4, sets, type: m.fmt === 'webp' ? 'image/webp' : 'image/avif' } };
-  if (m.fmt !== 'webp') avifOk().then(ok => { if (!ok) LY.warn = 'Trình duyệt này chưa đọc được ảnh AVIF của lớp ' + LY.name + '. Hãy cập nhật iOS (16.4 trở lên) hoặc Chrome/Edge/Firefox bản mới.'; });
+  const LY = { id: c.id, name: c.name || c.id, sub: c.sub || '', kind: 'raster', crs: HN, builtIn: true, visible: !!c.visible, opacity: c.opacity != null ? c.opacity : 0.9, ovs: [], legend: c.legend || '', z: c.z,
+    xyz: { dir, z0: c.z0, z1: c.z1, g: 4, sets: null, type: 'image/avif' } };
+  // mục lục ô ảnh: chỉ tải khi lớp được bật (lớp ẩn không tốn gì lúc mở trang); danh sách lớp có sẵn z0/z1 thì không cần chờ
+  LY.xyzLoad = () => LY._xl || (LY._xl = (async () => {
+    let raw = await decBytes(await fetchBytes(`${dir}/pyr.bin`), `${dir}/pyr.bin`);
+    if (raw[0] === 0x1f && raw[1] === 0x8b) raw = await gunzip(raw);
+    const m = JSON.parse(new TextDecoder().decode(raw)), X = LY.xyz;
+    const sets = {}; for (const z in m.tiles) sets[z] = new Set(m.tiles[z]);
+    if (m.leg && !LEG) LEG = m.leg;
+    Object.assign(X, { z0: m.z0, z1: m.z1, g: m.g || 4, sets, type: m.fmt === 'webp' ? 'image/webp' : 'image/avif' });
+    if (!c.name && m.name) LY.name = m.name;
+    if (m.fmt === 'webp') LY.warn = '';
+  })());
+  avifOk().then(ok => { if (!ok && LY.xyz.type === 'image/avif') LY.warn = 'Trình duyệt này chưa đọc được ảnh AVIF của lớp ' + LY.name + '. Hãy cập nhật iOS (16.4 trở lên) hoặc Chrome/Edge/Firefox bản mới.'; });
   applyLayerState(LY, store.get('lay:' + c.id));
+  if (LY.visible || c.z1 == null) await LY.xyzLoad();
+  else LY._xl_lazy = true;
   return LY;
 }
 function xyzJob(LY, j, fin) {
   const X = LY.xyz, { x, y, z } = j.coords, key = x + '_' + y;
+  if (!X.sets) { LY.xyzLoad().then(() => xyzJob(LY, j, fin), e => { console.error(e); fin(); }); return; }
   if (!X.sets[z] || !X.sets[z].has(key)) { fin(); return; }
   const pr = getPack(`${X.dir}/${z}/p${Math.floor(x / X.g)}_${Math.floor(y / X.g)}.${NET ? 'bin' : 'js'}`, X.type);
   const go = () => {

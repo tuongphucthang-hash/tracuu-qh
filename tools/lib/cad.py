@@ -10,7 +10,7 @@ from quad import build as qbuild
 
 TARGET = 80000                      # số điểm tọa độ mỗi gói
 OZ = (8, 14)                        # dải zoom có ảnh tổng quan (zoom 14 nặng nhất khi vẽ trực tiếp)
-OGZ = {8: 8, 9: 8, 10: 8, 11: 8, 12: 4, 13: 4, 14: 4}   # số ô mỗi chiều trong một gói ảnh tổng quan
+OGZ = {8: 8, 9: 8, 10: 8, 11: 4, 12: 2, 13: 2, 14: 2}   # số ô mỗi chiều trong một gói ảnh tổng quan (gói nhỏ ở zoom gần: ít tải thừa ngoài màn hình)
 OVR_MIN_MB = 3.0                    # lớp nhỏ hơn thế thì không cần ảnh tổng quan (tải hết cũng nhanh)
 
 
@@ -139,7 +139,7 @@ def _avif(args):
     a = np.asarray(Image.open(f).convert('RGBA')).copy()
     if not a[:, :, 3].any(): return z, k, None                 # ô trống
     a[a[:, :, 3] == 0] = 0                                     # bỏ màu rác dưới phần trong suốt
-    b = io.BytesIO(); Image.fromarray(a, 'RGBA').save(b, 'AVIF', quality=60, speed=6, subsampling='4:4:4')
+    b = io.BytesIO(); Image.fromarray(a, 'RGBA').save(b, 'AVIF', quality=50, speed=6, subsampling='4:4:4')  # 50: nhẹ hơn 60 khoảng 20%, nhìn gần như không khác
     return z, k, b.getvalue()
 
 

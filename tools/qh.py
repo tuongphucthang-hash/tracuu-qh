@@ -65,6 +65,7 @@ def _common_layer_args(a):
 def cmd_cad(a):
     import cad
     cad.run(a.src, a.id, legend=a.legend, ovr=('auto' if a.ovr is None else a.ovr), skip=a.bo_lop, keep=a.khong_bo, **_common_layer_args(a))
+    cmd_page(a)   # trang tải sẵn chỉ mục các lớp CAD: dựng lại cho khớp danh sách lớp
 
 
 def cmd_raster(a):
@@ -100,7 +101,7 @@ def cmd_edit(a):
 def cmd_remove(a):
     cat = C.catalog(); c = C.find_layer(cat, a.id)
     if not c: C.die('không có lớp ' + a.id)
-    cat['layers'] = [x for x in cat['layers'] if x['id'] != a.id]; C.save_catalog(cat)
+    cat['layers'] = [x for x in cat['layers'] if x['id'] != a.id]; C.save_catalog(cat); cmd_page(a)
     if not a.keep_data:
         d = os.path.join(C.REPO, c['dir'])
         if os.path.isdir(d): shutil.rmtree(d)

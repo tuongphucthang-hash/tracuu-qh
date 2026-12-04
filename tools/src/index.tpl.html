@@ -4,9 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tra cứu quy hoạch</title>
+<!--PRELOAD-->
+<link rel="preconnect" href="https://mt0.google.com"><link rel="preconnect" href="https://mt1.google.com"><link rel="preconnect" href="https://mt2.google.com"><link rel="preconnect" href="https://mt3.google.com">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 /*LEAFLET_CSS*/
 /*APP_CSS*/
@@ -32,10 +34,6 @@
   <header><h2>Lớp bản đồ</h2><button class="x" id="panelClose" aria-label="Đóng">×</button></header>
   <div class="scroll">
     <section>
-      <h3>Nền</h3>
-      <div class="bases" id="bases"></div>
-    </section>
-    <section>
       <h3>Lớp quy hoạch</h3>
       <div id="layers"></div>
       <button class="add" id="btnAdd">+ Thêm lớp KMZ, KML, DXF, DWG</button>
@@ -49,6 +47,10 @@
   </div>
 </aside>
 
+<div id="bsw" class="bsw" aria-label="Bản đồ nền">
+  <button id="bsBtn" class="bs-btn" aria-expanded="false" aria-controls="bsCard" title="Đổi bản đồ nền"><i></i><span></span></button>
+  <div id="bsCard" class="bs-card" role="listbox" aria-label="Chọn bản đồ nền"></div>
+</div>
 <div class="tools" id="tools">
   <button id="tLocate" title="Vị trí của tôi" aria-label="Vị trí của tôi"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="currentColor" stroke-width="2"/></svg></button>
   <button id="tLine" title="Đo khoảng cách" aria-label="Đo khoảng cách"><svg viewBox="0 0 24 24"><path d="M3 17L17 3l4 4L7 21z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2" stroke="currentColor" stroke-width="1.6"/></svg></button>
