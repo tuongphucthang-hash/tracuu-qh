@@ -98,6 +98,11 @@ def cmd_edit(a):
     C.save_catalog(cat); print(json.dumps(c, ensure_ascii=False))
 
 
+def cmd_legcad(a):
+    import cad
+    cad.legend_from_cad(a.id)
+
+
 def cmd_remove(a):
     cat = C.catalog(); c = C.find_layer(cat, a.id)
     if not c: C.die('không có lớp ' + a.id)
@@ -201,6 +206,7 @@ def main():
     q.add_argument('--q', type=int, default=45, help='chất lượng AVIF 0–100'); q.add_argument('--pdf-dpi', type=int, default=200)
     q = sp.add_parser('legend'); q.add_argument('--id', required=True); q.add_argument('img')
     q = sp.add_parser('edit'); layer_opts(q); q.add_argument('--off', action='store_true', help='tạm không nạp lớp'); q.add_argument('--on', action='store_true'); q.add_argument('--new-id')
+    q = sp.add_parser('legcad', help='dựng lại chú giải của lớp CAD từ bảng chú giải vẽ trong bản vẽ'); q.add_argument('--id', required=True)
     q = sp.add_parser('remove'); q.add_argument('--id', required=True); q.add_argument('--keep-data', action='store_true')
     q = sp.add_parser('base'); q.add_argument('action', choices=['add', 'remove']); q.add_argument('--id', required=True)
     q.add_argument('--name'); q.add_argument('--url'); q.add_argument('--max', type=int, default=20); q.add_argument('--attr'); q.add_argument('--subdomains'); q.add_argument('--dark', action='store_true', help='nền tối (ảnh vệ tinh): nét màu 7 của CAD vẽ trắng')

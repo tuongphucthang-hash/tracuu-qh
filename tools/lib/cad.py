@@ -188,4 +188,23 @@ def run(src, lid, name=None, sub=None, legend=None, z=None, visible=None, opacit
     import geo
     o, v = hdr.get('origin') or [0, 0], hdr['view']; la, lo = geo.vn2wgs(o[0] + (v[0] + v[2]) / 2, o[1] + (v[1] + v[3]) / 2)
     print(f'Tâm bản vẽ: {float(la):.5f},{float(lo):.5f}')
+    legend_from_cad(lid)
     print(f'Xong lớp {lid} ({d}): chỉ mục {os.path.getsize(f"{REPO}/{d}.bin") / 1e6:.2f} MB, gói {size_mb(f"{REPO}/{d}"):.1f} MB', flush=True)
+
+
+def legend_from_cad(lid):
+    """Dựng chú giải từ bảng chú giải trong bản vẽ (ô mẫu, ký hiệu vẽ nét). Khóa lớp đổi mỗi lần dựng,
+    nên chú giải cũ không mở được nữa: không dựng được thì bỏ hẳn, trang quay về chú giải ảnh."""
+    import legend_cad
+    ok = False
+    try: ok = legend_cad.build(lid) is not None
+    except SystemExit as e: print('  không dựng được chú giải từ CAD:', e)
+    except Exception as e: print('  không dựng được chú giải từ CAD:', e)
+    if not ok:
+        cat = catalog(); e = next((c for c in cat['layers'] if c['id'] == lid), None)
+        if e and (e.pop('leg', None) or e.pop('legimg', None)):
+            for f in ('leg.bin', 'legfull.bin'):
+                try: os.remove(f"{REPO}/{e['dir']}/{f}")
+                except OSError: pass
+            save_catalog(cat)
+        print('  (bản vẽ không có bảng chú giải kiểu QH06: dùng chú giải ảnh như cũ)')

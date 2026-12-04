@@ -1296,6 +1296,10 @@ let LEG = null; // chú giải dạng danh sách (ô mẫu cắt từ tờ chú 
 const LZ = [0.8, 1, 1.2, 1.45, 1.75, 2.1];
 const LP = { el: null, LY: null, tab: 'a', z: store.get('legz', 1), col: store.get('legcol', -1), q: '', img: new Map() };
 async function legImgSrc(LY) {
+  if (LY && LY.legImg) { // cả bảng chú giải vẽ lại từ CAD
+    if (LP.img.has(LY.legImg)) return LP.img.get(LY.legImg);
+    busy('Đang mở chú giải…'); try { const src = await encUrl(LY.legImg, 'image/webp'); LP.img.set(LY.legImg, src); return src; } catch (e) { console.error(e); LY.legImg = null; } finally { busy(false); }
+  }
   if (!LY || !LY.legend) return '';
   if (LP.img.has(LY.legend)) return LP.img.get(LY.legend);
   let src = LY.legend;
@@ -1328,10 +1332,22 @@ function legEl() {
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && el.classList.contains('on') && !$('#dlg').classList.contains('on')) closeLegend(); });
   return el;
 }
-async function legRender() {
+// chú giải của lớp: lớp CAD có chú giải vẽ lại từ chính bảng chú giải trong CAD (nét) thì dùng; không thì dùng chú giải cắt từ ảnh quét
+async function legData(LY) {
+  if (LY && LY.legUrl) {
+    if (!LY.leg) {
+      try { busy('Đang mở chú giải…'); let u = await decBytes(await fetchBytes(LY.legUrl), LY.legUrl); if (u[0] === 0x1f && u[1] === 0x8b) u = await gunzip(u); LY.leg = JSON.parse(new TextDecoder().decode(u)); }
+      catch (e) { console.error(e); LY.legUrl = null; LY.legImg = null; } finally { busy(false); }
+    }
+    if (LY.leg) return LY.leg;
+  }
   if (!LEG) { const L2 = layers.find(l => l.xyz && !l.xyz.sets && l.xyzLoad); if (L2) { try { busy('Đang mở chú giải…'); await L2.xyzLoad(); } catch (e) { console.error(e); } finally { busy(false); } } }
+  return LEG;
+}
+async function legRender() {
+  const G = await legData(LP.LY);
   const el = legEl(), body = el.querySelector('.lp-b'), k = LZ[LP.z];
-  const tabs = LEG ? [['a', 'Sử dụng đất'], ['b', 'Ký hiệu chức năng'], ['img', 'Ảnh gốc']] : [['img', 'Ảnh gốc']];
+  const tabs = G ? [['a', 'Sử dụng đất'], ['b', 'Ký hiệu chức năng'], ['img', LP.LY && LP.LY.legImg ? 'Cả bảng' : 'Ảnh gốc']] : [['img', 'Ảnh gốc']];
   if (!tabs.some(t => t[0] === LP.tab)) LP.tab = tabs[0][0];
   el.querySelector('.lp-ttl').textContent = 'Chú giải' + (LP.LY ? ' — ' + LP.LY.name : '');
   el.querySelector('.lp-tabs').innerHTML = tabs.map(([t, n]) => `<button class="chip ${LP.tab === t ? 'on' : ''}" data-tab="${t}" role="tab" aria-selected="${LP.tab === t}">${n}</button>`).join('');
@@ -1343,10 +1359,10 @@ async function legRender() {
     body.innerHTML = src ? `<div class="lp-img"><img src="${esc(src)}" alt="Tờ chú giải gốc" style="width:${Math.round(body.clientWidth * 1.4 * k)}px"></div>` : '<div class="lp-none">Lớp này không có chú giải.</div>';
     return;
   }
-  const P = LEG[LP.tab], q = norm(LP.q), ncol = Math.round(P.sw / P.cw), mob = window.innerWidth <= 760;
+  const P = G[LP.tab], q = norm(LP.q), ncol = Math.round(P.sw / P.cw), mob = window.innerWidth <= 760;
   const one = LP.tab === 'a' && LP.col >= 0;
   // kích thước ô mẫu làm tròn điểm ảnh để không bị xén mép
-  const base = LP.tab === 'a' ? (one ? 1.0 : mob ? 0.52 : 0.6) : (mob ? 0.4 : 0.44);
+  const base = LP.tab === 'a' ? (one ? 1.0 : mob ? 0.52 : 0.6) : (G === LEG ? (mob ? 0.4 : 0.44) : (mob ? 0.52 : 0.58)); // ký hiệu vẽ từ CAD nét: cho to hơn
   let cw = Math.round(P.cw * base * k), ch = Math.round(P.ch * base * k);
   // vừa khung: chữ to thì cột tên hẹp lại, chưa đủ thì thu ô mẫu — không để ô ký hiệu nào bị khuất
   const nc = LP.tab === 'a' ? (one ? 1 : 4) : 1, W = body.clientWidth || 360, GAP = 6, PAD = 26;
@@ -1367,24 +1383,31 @@ async function legRender() {
   let head = '', n = 0;
   for (const r of P.rows) {
     if (r.h) { head = `<div class="lp-g"><span>${esc(r.h)}</span></div>`; continue; }
-    if (q && !norm(r.t).includes(q)) continue;
+    if (q && !norm(r.t + ' ' + (r.n || '')).includes(q)) continue;
     if (one && r.s[LP.col] < 0) continue;
     html += head; head = ''; n++;
     html += LP.tab === 'a'
-      ? `<div class="lp-row"><span class="lp-t">${esc(r.t)}</span>${cols.map(c => `<span class="lp-c">${cell(r.s[c], P.cols[c])}</span>`).join('')}</div>`
-      : `<div class="lp-row"><span class="lp-c">${cell(r.i, '')}</span><span class="lp-t">${esc(r.t)}</span></div>`;
+      ? `<div class="lp-row"><span class="lp-t">${esc(r.t)}${r.n ? `<small>${esc(r.n)}</small>` : ''}</span>${cols.map(c => `<span class="lp-c">${cell(r.s[c], P.cols[c])}</span>`).join('')}</div>`
+      : `<div class="lp-row"><span class="lp-c">${cell(r.i, '')}</span><span class="lp-t">${esc(r.t)}${r.n ? `<small>${esc(r.n)}</small>` : ''}</span></div>`;
   }
   html += '</div>';
   if (!n) html += '<div class="lp-none">Không có ký hiệu nào khớp.</div>';
-  html += `<div class="lp-src">${esc(LEG.src || '')}</div>`;
+  html += `<div class="lp-src">${esc(G.src || '')}</div>`;
   body.innerHTML = html;
 }
 function showLegend(LY) {
-  LP.LY = LY; const el = legEl(); el.classList.add('on'); document.body.classList.add('legon');
+  LP.LY = LY; const el = legEl(); el.classList.add('on'); document.body.classList.add('legon'); $('#tLeg').classList.add('on');
   if (window.innerWidth <= 760) { $('#panel').classList.remove('open'); const inf = $('#info'); if (inf) inf.classList.remove('on'); }
   legRender();
 }
-function closeLegend() { if (LP.el) LP.el.classList.remove('on'); document.body.classList.remove('legon'); }
+function closeLegend() { if (LP.el) LP.el.classList.remove('on'); document.body.classList.remove('legon'); $('#tLeg').classList.remove('on'); }
+// nút Chú giải trên bản đồ: mở chú giải của lớp đang chọn (hoặc lớp đang bật đầu tiên có chú giải); bấm lần nữa để đóng
+$('#tLeg').addEventListener('click', () => {
+  if (LP.el && LP.el.classList.contains('on')) { closeLegend(); return; }
+  const has = l => l && (l.legUrl || l.legend), A = actLayer();
+  const L = has(A) ? A : (visLayers().find(has) || layers.find(has));
+  if (L) showLegend(L); else toast('Các lớp đang bật chưa có chú giải.', 4000);
+});
 
 /* ====================== Tra cứu tại điểm ====================== */
 let hlGroup = L.layerGroup([], { pane: 'hl' }).addTo(map);
@@ -2037,6 +2060,7 @@ async function bootCad(c) {
   if (c.visible === false) LY.visible = false;
   if (c.opacity != null) LY.opacity = c.opacity;
   LY.legend = c.legend || ''; LY.z = c.z;
+  if (c.leg) { LY.legUrl = c.leg; LY.legImg = c.legimg || null; }
   applyLayerState(LY, store.get('lay:' + c.id));
   return LY;
 }
@@ -2088,6 +2112,11 @@ if (window.__QH_TILER) window.__QH.tiler = {
     const b = await oc.convertToBlob({ type: q > 1 ? 'image/png' : 'image/webp', quality: q > 1 ? undefined : (q || 0.82) }); const u = new Uint8Array(await b.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); },
   opt(id) { const LY = layers.find(l => l.id === id); return Object.assign(vecOpt(LY), { hidden: Array.from(LY.vd.hidden) }); },
   ms(id, z, x, y, mode, text) { const LY = layers.find(l => l.id === id), vd = LY.vd; const oc = new OffscreenCanvas(256 * DPR, 256 * DPR), cx = oc.getContext('2d'); const t0 = performance.now(); drawVector(cx, vd, tileXform(LY.crs, vd.ox, vd.oy, { x, y, z }), Object.assign(vecOpt(LY), mode ? { mode } : {}, text === 0 ? { text: false } : {})); cx.getImageData(0, 0, 1, 1); return performance.now() - t0; },
+  // vẽ một khung VN-2000 bất kỳ (tọa độ tuyệt đối) ra ảnh PNG W×H (điểm ảnh CSS; ảnh thật nhân DPR) — dùng để dựng chú giải từ CAD
+  async box(id, x0, y0, x1, y1, W, H, text) { const LY = layers.find(l => l.id === id), vd = LY.vd; const X0 = x0 - vd.ox, Y0 = y0 - vd.oy, X1 = x1 - vd.ox, Y1 = y1 - vd.oy;
+    const a = W / (X1 - X0), d = -H / (Y1 - Y0), T = { a, b: 0, c: 0, d, e: -a * X0, f: -d * Y1, s: Math.sqrt(Math.abs(a * d)), bbox: [X0, Y0, X1, Y1], z: 18 };
+    const oc = new OffscreenCanvas(Math.round(W * DPR), Math.round(H * DPR)); drawVector(oc.getContext('2d'), vd, T, Object.assign(vecOpt(LY), { bg: 'light', text: text !== false, mode: 'cad' }));
+    const b = await oc.convertToBlob({ type: 'image/png' }); const u = new Uint8Array(await b.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); },
   async loadAll(id) { const LY = layers.find(l => l.id === id); if (!LY.tile) return 0; await Promise.all(LY.tile.ck.map((c, k) => ckLoad(LY, k))); return LY.vd.ckOk.reduce((a, b) => a + b, 0); },
 };
 }
