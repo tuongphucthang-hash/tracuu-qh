@@ -8,7 +8,7 @@ import browser
 SC = 3            # ảnh ô mẫu nét gấp 3 kích thước hiển thị (rõ trên màn hình điện thoại)
 CA = (84, 42)     # ô mẫu sử dụng đất (điểm ảnh hiển thị)
 CB = (96, 72)     # ô ký hiệu
-FULL_PX_M = 1.2   # ảnh cả bảng: điểm ảnh / mét
+FULL_PX_M = 0.6   # ảnh cả bảng: điểm ảnh / mét (vừa đọc được, nhẹ để điện thoại giải mã nhanh)
 KEEP = {'TMDV', 'TOD', 'TTCN', 'ICD', 'CNC', 'NNCNC', 'TDTT', 'KCN', 'CCN', 'HTKT', 'TT', 'DV'}
 FIX = {'ba đình': 'Ba Đình', 'hà nội': 'Hà Nội', 'dự an': 'dự án'}
 
@@ -146,11 +146,11 @@ def build(lid, quiet=False):
         bad = [e for e in errors if 'net::ERR' not in e]
         if bad and not quiet: print('  cảnh báo khi vẽ:', bad[:2])
 
-    def sprite(cs, cell, ncol):
+    def sprite(cs, cell, ncol):   # nền trong suốt: chỉ nét CAD, không thêm nền
         W, H = cell[0] * SC, cell[1] * SC; n = max(1, len(cs)); nr = (n + ncol - 1) // ncol
-        im = Image.new('RGB', (W * ncol, H * nr), (255, 255, 255))
-        for i, c in enumerate(cs): im.paste(Image.alpha_composite(Image.new('RGBA', c.size, (255, 255, 255, 255)), c).convert('RGB'), ((i % ncol) * W, (i // ncol) * H))
-        b = io.BytesIO(); im.save(b, 'WEBP', quality=92, method=6)
+        im = Image.new('RGBA', (W * ncol, H * nr), (255, 255, 255, 0))
+        for i, c in enumerate(cs): im.alpha_composite(c, ((i % ncol) * W, (i // ncol) * H))
+        b = io.BytesIO(); im.save(b, 'WEBP', quality=92, alpha_quality=100, method=6)
         return 'data:image/webp;base64,' + base64.b64encode(b.getvalue()).decode(), (ncol * cell[0], nr * cell[1])
     spa, (swa, sha) = sprite(cells, CA, 10); spb, (swb, shb) = sprite(cellsb, CB, 8)
     leg = {'title': 'Chú giải', 'src': 'Theo bảng chú giải trong bản vẽ CAD của lớp (vẽ lại từ CAD)',

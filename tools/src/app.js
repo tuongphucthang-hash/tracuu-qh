@@ -753,12 +753,12 @@ function drawVector(ctx, vd, T, o) {
     if (k !== key) {
       if (open) ctx.stroke();
       ctx.beginPath(); open = true; key = k;
-      ctx.strokeStyle = rgba(col, z >= 13 ? 1 : 0.85); ctx.lineWidth = lw; ctx.setLineDash(dash || []);
+      ctx.strokeStyle = rgba(col, z >= 13 ? 1 : 0.85); ctx.lineWidth = lw; ctx.setLineDash(dash || []); ctx.lineCap = dash ? 'butt' : 'round';
     }
     pathLine(id);
   }
   if (open) ctx.stroke();
-  ctx.setLineDash([]);
+  ctx.setLineDash([]); ctx.lineCap = 'round';
   /* che nền (wipeout): che mọi thứ bên dưới, rồi vẽ lại phần của chính ký hiệu (nét, hatch sau wipeout trong cùng khối) lên trên.
      Ký hiệu luôn nằm trên như bản in (thứ tự vẽ DRAWORDER của bản vẽ chưa đọc được). */
   const woBox = [];
@@ -785,8 +785,8 @@ function drawVector(ctx, vd, T, o) {
       ctx.restore();
       // nét của ký hiệu vẽ lại cả phần chờm ra ngoài vùng che (viền tròn), để cả viền cùng màu bản in
       const ls = vd.idxL.search(bx0, by0, bx1, by1).filter(id => { const r = LRK ? LRK[id] : id; return r >= lm && (r < le || (vd.lLayer[id] === wl && inBox(LB, id))) && lineOk(id); }); ls.sort((p, q) => (LRK ? LRK[p] - LRK[q] : p - q));
-      for (const id of ls) { const [, col, lw, dash] = lineStyle(id); ctx.beginPath(); ctx.strokeStyle = rgba(col, z >= 13 ? 1 : 0.85); ctx.lineWidth = lw; ctx.setLineDash(dash || []); pathLine(id); ctx.stroke(); }
-      ctx.setLineDash([]);
+      for (const id of ls) { const [, col, lw, dash] = lineStyle(id); ctx.beginPath(); ctx.strokeStyle = rgba(col, z >= 13 ? 1 : 0.85); ctx.lineWidth = lw; ctx.setLineDash(dash || []); ctx.lineCap = dash ? 'butt' : 'round'; pathLine(id); ctx.stroke(); }
+      ctx.setLineDash([]); ctx.lineCap = 'round';
     }
     ink7 = dark;
   }
@@ -838,7 +838,8 @@ function famCanvas(df, s, col, al) {
 }
 function drawPattern(ctx, T, vd, defs, id, col, mode) {
   const { a, b, c, d, e, f, s } = T;
-  if (typeof OffscreenCanvas === 'undefined' || !ctx.createPattern || self.__QH_PATLINES) return drawPatternLines(ctx, T, vd, defs, id, col, mode);
+  // mặc định vẽ từng nét như CAD (mẫu lặp CanvasPattern nhanh hơn nhưng làm vỡ, mất đoạn các nét xiên/nét đứt)
+  if (!self.__QH_PATFAST || typeof OffscreenCanvas === 'undefined' || !ctx.createPattern) return drawPatternLines(ctx, T, vd, defs, id, col, mode);
   const al = mode === 'cad' ? 1 : 0.9, rest = [];
   for (const df of defs) {
     const P = famCanvas(df, s, col, al);
@@ -875,7 +876,7 @@ function drawPatternLines(ctx, T, vd, defs, id, col, mode) {
     if (kmax - kmin > 1500) continue;
     const dash = dashes && dashes.length ? canvasDash(dashes, s) : null;
     let Lp = 0; if (dash) for (const v of dashes) Lp += Math.abs(v);
-    ctx.setLineDash(dash || []); ctx.beginPath();
+    ctx.setLineDash(dash || []); ctx.lineCap = dash ? 'butt' : 'round'; ctx.beginPath();
     for (let k = kmin; k <= kmax; k++) {
       const Ox = bx + k * ofx, Oy = by + k * ofy;
       let tmin = Infinity, tmax = -Infinity;
@@ -1295,10 +1296,16 @@ async function deleteLayer(LY) {
 let LEG = null; // chú giải dạng danh sách (ô mẫu cắt từ tờ chú giải gốc)
 const LZ = [0.8, 1, 1.2, 1.45, 1.75, 2.1];
 const LP = { el: null, LY: null, tab: 'a', z: store.get('legz', 1), col: store.get('legcol', -1), q: '', img: new Map() };
-async function legImgSrc(LY) {
-  if (LY && LY.legImg) { // cả bảng chú giải vẽ lại từ CAD
+async function legImgSrc(LY, quiet) {
+  if (LY && LY.legImg) { // cả bảng chú giải vẽ lại từ CAD: tải + giải mã một lần, giữ thẻ ảnh để mở lại ngay
     if (LP.img.has(LY.legImg)) return LP.img.get(LY.legImg);
-    busy('Đang mở chú giải…'); try { const src = await encUrl(LY.legImg, 'image/webp'); LP.img.set(LY.legImg, src); return src; } catch (e) { console.error(e); LY.legImg = null; } finally { busy(false); }
+    const key = LY.legImg;
+    const p = (async () => {
+      if (!quiet) busy('Đang mở chú giải…');
+      try { const src = await encUrl(LY.legImg, 'image/webp'); const im = new Image(); im.alt = 'Bảng chú giải (vẽ lại từ CAD)'; im.src = src; try { await im.decode(); } catch (e) { /* hiện rồi giải mã */ } return im; }
+      catch (e) { console.error(e); LP.img.delete(key); LY.legImg = null; return ''; } finally { if (!quiet) busy(false); }
+    })();
+    LP.img.set(LY.legImg, p); return p;
   }
   if (!LY || !LY.legend) return '';
   if (LP.img.has(LY.legend)) return LP.img.get(LY.legend);
@@ -1333,16 +1340,30 @@ function legEl() {
   return el;
 }
 // chú giải của lớp: lớp CAD có chú giải vẽ lại từ chính bảng chú giải trong CAD (nét) thì dùng; không thì dùng chú giải cắt từ ảnh quét
-async function legData(LY) {
+async function legData(LY, quiet) {
   if (LY && LY.legUrl) {
-    if (!LY.leg) {
-      try { busy('Đang mở chú giải…'); let u = await decBytes(await fetchBytes(LY.legUrl), LY.legUrl); if (u[0] === 0x1f && u[1] === 0x8b) u = await gunzip(u); LY.leg = JSON.parse(new TextDecoder().decode(u)); }
-      catch (e) { console.error(e); LY.legUrl = null; LY.legImg = null; } finally { busy(false); }
-    }
+    if (!LY._legP) LY._legP = (async () => {
+      if (!quiet) busy('Đang mở chú giải…');
+      try { let u = await decBytes(await fetchBytes(LY.legUrl), LY.legUrl); if (u[0] === 0x1f && u[1] === 0x8b) u = await gunzip(u); LY.leg = await legPrep(JSON.parse(new TextDecoder().decode(u))); }
+      catch (e) { console.error(e); LY.legUrl = null; LY.legImg = null; } finally { if (!quiet) busy(false); }
+    })();
+    await LY._legP;
     if (LY.leg) return LY.leg;
   }
-  if (!LEG) { const L2 = layers.find(l => l.xyz && !l.xyz.sets && l.xyzLoad); if (L2) { try { busy('Đang mở chú giải…'); await L2.xyzLoad(); } catch (e) { console.error(e); } finally { busy(false); } } }
+  if (!LEG) { const L2 = layers.find(l => l.xyz && !l.xyz.sets && l.xyzLoad); if (L2) { try { if (!quiet) busy('Đang mở chú giải…'); await L2.xyzLoad(); } catch (e) { console.error(e); } finally { if (!quiet) busy(false); } } }
   return LEG;
+}
+// ảnh ô mẫu: đổi data URL → blob URL và giải mã sẵn một lần; giữ lại ảnh đã giải mã để đổi thẻ, mở lại không phải chờ
+async function legPrep(G) {
+  G._keep = [];
+  for (const t of ['a', 'b']) {
+    const P = G[t]; if (!P || !P.sprite || !P.sprite.startsWith('data:')) continue;
+    const i = P.sprite.indexOf(','), mime = P.sprite.slice(5, P.sprite.indexOf(';')), bin = atob(P.sprite.slice(i + 1)), u = new Uint8Array(bin.length);
+    for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k);
+    P.sprite = URL.createObjectURL(new Blob([u], { type: mime }));
+    const im = new Image(); im.src = P.sprite; try { await im.decode(); } catch (e) { /* trình duyệt cũ: tự giải mã khi hiện */ } G._keep.push(im);
+  }
+  return G;
 }
 async function legRender() {
   const G = await legData(LP.LY);
@@ -1356,6 +1377,9 @@ async function legRender() {
   el.style.setProperty('--k', k);
   if (LP.tab === 'img') {
     const src = await legImgSrc(LP.LY);
+    if (src && typeof src === 'object') { // thẻ ảnh đã giải mã sẵn: gắn lại, không tạo mới
+      const w = document.createElement('div'); w.className = 'lp-img'; src.style.width = Math.round(body.clientWidth * 2 * k) + 'px'; w.append(src); body.replaceChildren(w); return;
+    }
     body.innerHTML = src ? `<div class="lp-img"><img src="${esc(src)}" alt="Tờ chú giải gốc" style="width:${Math.round(body.clientWidth * 1.4 * k)}px"></div>` : '<div class="lp-none">Lớp này không có chú giải.</div>';
     return;
   }
@@ -1398,7 +1422,7 @@ async function legRender() {
 function showLegend(LY) {
   LP.LY = LY; const el = legEl(); el.classList.add('on'); document.body.classList.add('legon'); $('#tLeg').classList.add('on');
   if (window.innerWidth <= 760) { $('#panel').classList.remove('open'); const inf = $('#info'); if (inf) inf.classList.remove('on'); }
-  legRender();
+  legRender().then(() => { if (LY.legImg) legImgSrc(LY, true); });
 }
 function closeLegend() { if (LP.el) LP.el.classList.remove('on'); document.body.classList.remove('legon'); $('#tLeg').classList.remove('on'); }
 // nút Chú giải trên bản đồ: mở chú giải của lớp đang chọn (hoặc lớp đang bật đầu tiên có chú giải); bấm lần nữa để đóng
@@ -2092,6 +2116,7 @@ async function boot() {
   busy(false);
   cmpFill();
   window.__QH.ready = true;
+  setTimeout(() => { for (const L of layers) if (L.visible && L.legUrl) legData(L, true); }, 4000);
 }
 $('#btnPanel').onclick = () => { if (window.innerWidth <= 760) $('#panel').classList.toggle('open'); else document.body.classList.remove('nopanel'); };
 $('#panelClose').onclick = () => { if (window.innerWidth <= 760) $('#panel').classList.remove('open'); else document.body.classList.add('nopanel'); };
