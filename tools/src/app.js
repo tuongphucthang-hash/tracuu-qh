@@ -342,9 +342,9 @@ function tileXform(crs, ox, oy, co) {
   const xs = [P0[0], P1[0], P2[0], P3[0]], ys = [P0[1], P1[1], P2[1], P3[1]];
   return { a, b, c, d, e, f, s: Math.sqrt(Math.abs(a * d - b * c)), bbox: [Math.min(...xs) - ox, Math.min(...ys) - oy, Math.max(...xs) - ox, Math.max(...ys) - oy], z };
 }
-function canvasDash(d, s) {
+function canvasDash(d, s, mn) {
   let L = 0; for (const v of d) L += Math.abs(v);
-  if (L * s < 4) return null;
+  if (L * s < (mn || 4)) return null;
   const out = []; let last = 0; // 1 dash, -1 gap
   for (const v of d) {
     const typ = v < 0 ? -1 : 1; const len = v === 0 ? 0.9 : Math.abs(v) * s;
@@ -670,8 +670,10 @@ function vecOpt(LY) { return { fillA: LY.fillA, mode: LY.hatchMode || 'cad', tex
 function renderVector(LY, ctx, co) { drawVector(ctx, LY.vd, tileXform(LY.crs, LY.vd.ox, LY.vd.oy, co), vecOpt(LY)); }
 // Hàm vẽ thuần (không đụng tới DOM/Leaflet) để chạy được cả trong luồng phụ (Web Worker)
 function drawVector(ctx, vd, T, o) {
+  const RX = o.dpr || DPR; // điểm ảnh thật / điểm ảnh hiển thị (ảnh chú giải dựng nét gấp 3)
+  T.dk = Math.min(1, DPR / RX); // ngưỡng bỏ nét đứt / mẫu hatch quá nhỏ tính theo điểm ảnh thật
   const { a, b, c, d, e, f, s } = T; const z = T.z;
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.setTransform(RX, 0, 0, RX, 0, 0);
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   const [x0, y0, x1, y1] = T.bbox; const pad = 3 / s;
   const C = vd.C, RO = vd.ringOff, PR = vd.pRing, PB = vd.pBox, hid = vd.hidden;
@@ -732,7 +734,7 @@ function drawVector(ctx, vd, T, o) {
   };
   const lineStyle = id => {
     const col = c7(vd.lColor[id], LS && LS[id]), lw = vd.lW[id] > 0 ? Math.max(baseW, vd.lW[id] * s) : baseW, lt = vd.lLt[id];
-    const dash = lt >= 0 ? canvasDash(vd.lts[lt], s) : null;
+    const dash = lt >= 0 ? canvasDash(vd.lts[lt], s, 4 * (T.dk || 1)) : null;
     return [col + '|' + lw.toFixed(2) + '|' + (dash ? lt : -1), col, lw, dash];
   };
   const pathLine = id => {
@@ -779,7 +781,7 @@ function drawVector(ctx, vd, T, o) {
       const inBox = (b, k) => b[4 * k] >= ix0 && b[4 * k + 1] >= iy0 && b[4 * k + 2] <= ix1 && b[4 * k + 3] <= iy1;
       ctx.save(); pathPoly(wid); ctx.clip('evenodd');
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'destination-out'; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-      ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); ctx.setTransform(RX, 0, 0, RX, 0, 0);
       const ps = vd.idxP.search(bx0, by0, bx1, by1).filter(id => { const r = PRK ? PRK[id] : id; return r > wr && (r < pe || (vd.pLayer[id] === wl && inBox(PB, id))); }); ps.sort((p, q) => (PRK ? PRK[p] - PRK[q] : p - q));
       for (const id of ps) drawPoly(id, true); // vẽ chồng như CAD (không xóa phần bên dưới), để giữ nền che và phần tô của ký hiệu
       ctx.restore();
@@ -856,12 +858,12 @@ function drawPattern(ctx, T, vd, defs, id, col, mode) {
   if (rest.length) drawPatternLines(ctx, T, vd, rest, id, col, mode);
 }
 function drawPatternLines(ctx, T, vd, defs, id, col, mode) {
-  const { a, b, c, d, e, f, s } = T; const PB = vd.pBox;
+  const { a, b, c, d, e, f, s } = T; const PB = vd.pBox, PM = PAT_MIN * (T.dk || 1);
   const bx0 = Math.max(PB[4 * id], T.bbox[0]), by0 = Math.max(PB[4 * id + 1], T.bbox[1]), bx1 = Math.min(PB[4 * id + 2], T.bbox[2]), by1 = Math.min(PB[4 * id + 3], T.bbox[3]);
   if (bx0 > bx1 || by0 > by1) return;
   const cx = [bx0, bx1, bx1, bx0], cy = [by0, by0, by1, by1];
   let any = false;
-  for (const df of defs) { const perp = Math.abs(df[3] * -Math.sin(df[0]) + df[4] * Math.cos(df[0])); if (perp * s >= PAT_MIN) { any = true; break; } }
+  for (const df of defs) { const perp = Math.abs(df[3] * -Math.sin(df[0]) + df[4] * Math.cos(df[0])); if (perp * s >= PM) { any = true; break; } }
   if (!any) return;
   ctx.save(); ctx.clip('evenodd');
   ctx.strokeStyle = rgba(col, mode === 'cad' ? 1 : 0.9); ctx.lineWidth = PAT_LW;
@@ -869,12 +871,12 @@ function drawPatternLines(ctx, T, vd, defs, id, col, mode) {
     const bx = bxA - vd.ox, by = byA - vd.oy;
     const ux = Math.cos(ang), uy = Math.sin(ang), nx = -uy, ny = ux;
     const perp = ofx * nx + ofy * ny;
-    if (Math.abs(perp) * s < PAT_MIN) continue;
+    if (Math.abs(perp) * s < PM) continue;
     let smin = Infinity, smax = -Infinity;
     for (let i = 0; i < 4; i++) { const sv = (cx[i] - bx) * nx + (cy[i] - by) * ny; if (sv < smin) smin = sv; if (sv > smax) smax = sv; }
     const kA = smin / perp, kB = smax / perp; const kmin = Math.ceil(Math.min(kA, kB)), kmax = Math.floor(Math.max(kA, kB));
     if (kmax - kmin > 1500) continue;
-    const dash = dashes && dashes.length ? canvasDash(dashes, s) : null;
+    const dash = dashes && dashes.length ? canvasDash(dashes, s, 4 * (T.dk || 1)) : null;
     let Lp = 0; if (dash) for (const v of dashes) Lp += Math.abs(v);
     ctx.setLineDash(dash || []); ctx.lineCap = dash ? 'butt' : 'round'; ctx.beginPath();
     for (let k = kmin; k <= kmax; k++) {
@@ -2138,9 +2140,9 @@ if (window.__QH_TILER) window.__QH.tiler = {
   opt(id) { const LY = layers.find(l => l.id === id); return Object.assign(vecOpt(LY), { hidden: Array.from(LY.vd.hidden) }); },
   ms(id, z, x, y, mode, text) { const LY = layers.find(l => l.id === id), vd = LY.vd; const oc = new OffscreenCanvas(256 * DPR, 256 * DPR), cx = oc.getContext('2d'); const t0 = performance.now(); drawVector(cx, vd, tileXform(LY.crs, vd.ox, vd.oy, { x, y, z }), Object.assign(vecOpt(LY), mode ? { mode } : {}, text === 0 ? { text: false } : {})); cx.getImageData(0, 0, 1, 1); return performance.now() - t0; },
   // vẽ một khung VN-2000 bất kỳ (tọa độ tuyệt đối) ra ảnh PNG W×H (điểm ảnh CSS; ảnh thật nhân DPR) — dùng để dựng chú giải từ CAD
-  async box(id, x0, y0, x1, y1, W, H, text) { const LY = layers.find(l => l.id === id), vd = LY.vd; const X0 = x0 - vd.ox, Y0 = y0 - vd.oy, X1 = x1 - vd.ox, Y1 = y1 - vd.oy;
+  async box(id, x0, y0, x1, y1, W, H, text, R) { R = R || DPR; const LY = layers.find(l => l.id === id), vd = LY.vd; const X0 = x0 - vd.ox, Y0 = y0 - vd.oy, X1 = x1 - vd.ox, Y1 = y1 - vd.oy;
     const a = W / (X1 - X0), d = -H / (Y1 - Y0), T = { a, b: 0, c: 0, d, e: -a * X0, f: -d * Y1, s: Math.sqrt(Math.abs(a * d)), bbox: [X0, Y0, X1, Y1], z: 18 };
-    const oc = new OffscreenCanvas(Math.round(W * DPR), Math.round(H * DPR)); drawVector(oc.getContext('2d'), vd, T, Object.assign(vecOpt(LY), { bg: 'light', text: text !== false, mode: 'cad' }));
+    const oc = new OffscreenCanvas(Math.round(W * R), Math.round(H * R)); drawVector(oc.getContext('2d'), vd, T, Object.assign(vecOpt(LY), { bg: 'light', text: text !== false, mode: 'cad', dpr: R }));
     const b = await oc.convertToBlob({ type: 'image/png' }); const u = new Uint8Array(await b.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); },
   async loadAll(id) { const LY = layers.find(l => l.id === id); if (!LY.tile) return 0; await Promise.all(LY.tile.ck.map((c, k) => ckLoad(LY, k))); return LY.vd.ckOk.reduce((a, b) => a + b, 0); },
 };

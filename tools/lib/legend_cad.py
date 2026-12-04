@@ -60,9 +60,9 @@ def build(lid, quiet=False):
         geo, lgeo = pg.evaluate('''([id, x0, y0, x1, y1]) => { const v = window.__QH.layers.find(l => l.id === id).vd, B = v.pBox, LB = v.lBox;
           const f = (idx, B) => idx.search(x0 - v.ox, y0 - v.oy, x1 - v.ox, y1 - v.oy).map(i => [B[4*i] + v.ox, B[4*i+1] + v.oy, B[4*i+2] + v.ox, B[4*i+3] + v.oy]);
           return [f(v.idxP, B), f(v.idxL, LB)]; }''', [lid, X0, Y0, X1, Y1])
-        def png(x0, y0, x1, y1, W, H, text=True):
+        def png(x0, y0, x1, y1, W, H, text=True, R=SC):   # W×H: cỡ hiển thị; ảnh thật gấp R (nét dày như trên bản đồ)
             from PIL import Image
-            b = pg.evaluate(f'() => window.__QH.tiler.box({json.dumps(lid)}, {x0}, {y0}, {x1}, {y1}, {W}, {H}, {json.dumps(text)})')
+            b = pg.evaluate(f'() => window.__QH.tiler.box({json.dumps(lid)}, {x0}, {y0}, {x1}, {y1}, {W}, {H}, {json.dumps(text)}, {R})')
             return Image.open(io.BytesIO(base64.b64decode(b))).convert('RGBA')
         # --- ô mẫu sử dụng đất: cột theo các ô hatch cỡ chuẩn, hàng theo tên loại đất
         items = [t for t in lab if t['h'] < 30 and t['y'] < qh['y']]
@@ -90,7 +90,10 @@ def build(lid, quiet=False):
             c0 = t['y'] + dy; near = [(g[1] + g[3]) / 2 for g in sw if abs((g[1] + g[3]) / 2 - c0) < 45]
             cy = statistics.median(near) if near else c0; s4 = []
             for cx in cols:
-                im = png(cx - pad, cy - bh / 2, cx - pad + bw, cy + bh / 2, CA[0] * SC, CA[1] * SC, False)
+                g = min((g for g in sw if abs((g[0] + g[2]) / 2 - (cx + cw / 2)) < 40 and abs((g[1] + g[3]) / 2 - cy) < 40), key=lambda g: abs((g[1] + g[3]) / 2 - cy), default=None)
+                if g: gx, gy, gw = (g[0] + g[2]) / 2, (g[1] + g[3]) / 2, g[2] - g[0] + 2 * pad
+                else: gx, gy, gw = cx + cw / 2, cy, bw + 4
+                im = png(gx - gw / 2, gy - gw * CA[1] / CA[0] / 2, gx + gw / 2, gy + gw * CA[1] / CA[0] / 2, CA[0], CA[1], False)
                 if ink(im): cells.append(im); s4.append(len(cells) - 1)
                 else: s4.append(-1)
             while len(s4) < 4: s4.append(-1)
@@ -115,13 +118,13 @@ def build(lid, quiet=False):
             gy0, gy1 = min(g[1] for g in bb), max(g[3] for g in bb); gx0, gx1 = min(g[0] for g in bb), max(g[2] for g in bb)
             return (gy0 + gy1) / 2, max(h_m, (gy1 - gy0) * 1.12, (gx1 - gx0) * 1.12 * CB[1] / CB[0]), (gx0 + gx1) / 2
         def sym(x0, x1, cy, h_m, text=True, centre=True):
-            W, H = CB[0] * SC, CB[1] * SC
+            W, H = CB[0], CB[1]
             if centre:
                 cy, h_m, cx = fit(x0, x1, cy, h_m); w2 = h_m * W / H; x0, x1 = cx - w2 / 2, cx + w2 / 2
             wm = x1 - x0
             if wm / h_m > W / H:      # khung rộng (nét ranh giới): lấy đủ bề ngang, giữ tỉ lệ, đặt giữa ô
                 hh = max(2, round(W * h_m / wm)); im = png(x0, cy - h_m / 2, x1, cy + h_m / 2, W, hh, text)
-                c = Image.new('RGBA', (W, H), (255, 255, 255, 0)); c.alpha_composite(im, (0, (H - hh) // 2)); return c
+                c = Image.new('RGBA', (W * SC, H * SC), (255, 255, 255, 0)); c.alpha_composite(im, (0, (H * SC - im.height) // 2)); return c
             cx = (x0 + x1) / 2; w2 = h_m * W / H
             return png(cx - w2 / 2, cy - h_m / 2, cx + w2 / 2, cy + h_m / 2, W, H, text)
         for _, k, t in ev:
@@ -141,7 +144,7 @@ def build(lid, quiet=False):
         for py in range(0, FH, TS):
             for px in range(0, FW, TS):
                 w, h = min(TS, FW - px), min(TS, FH - py)
-                im = png(X0 + px / FULL_PX_M, Y1 - (py + h) / FULL_PX_M, X0 + (px + w) / FULL_PX_M, Y1 - py / FULL_PX_M, w, h)
+                im = png(X0 + px / FULL_PX_M, Y1 - (py + h) / FULL_PX_M, X0 + (px + w) / FULL_PX_M, Y1 - py / FULL_PX_M, w, h, True, 1)
                 full.alpha_composite(im, (px, py))
         bad = [e for e in errors if 'net::ERR' not in e]
         if bad and not quiet: print('  cảnh báo khi vẽ:', bad[:2])
