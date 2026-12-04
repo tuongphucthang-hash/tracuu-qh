@@ -64,7 +64,7 @@ def _common_layer_args(a):
 
 def cmd_cad(a):
     import cad
-    cad.run(a.src, a.id, legend=a.legend, ovr=('auto' if a.ovr is None else a.ovr), **_common_layer_args(a))
+    cad.run(a.src, a.id, legend=a.legend, ovr=('auto' if a.ovr is None else a.ovr), skip=a.bo_lop, keep=a.khong_bo, **_common_layer_args(a))
 
 
 def cmd_raster(a):
@@ -189,6 +189,8 @@ def main():
 
     q = sp.add_parser('cad'); q.add_argument('src'); layer_opts(q); q.add_argument('--legend', help='đường dẫn chú giải có sẵn trong kho, vd data/qhtt_trinh/chu_giai.jpg')
     q.add_argument('--ovr', dest='ovr', action='store_true', default=None, help='luôn dựng ảnh tổng quan'); q.add_argument('--no-ovr', dest='ovr', action='store_false')
+    q.add_argument('--bo-lop', action='append', metavar='TÊN_LỚP_CAD', help='bỏ hẳn một lớp CAD (lặp lại cho nhiều lớp); được nhớ cho các lần cập nhật sau')
+    q.add_argument('--khong-bo', action='store_true', help='thôi bỏ các lớp CAD đã nhớ, lấy lại đủ')
     q = sp.add_parser('raster'); q.add_argument('src', nargs='+'); layer_opts(q)
     q.add_argument('--legend-img', help='ảnh chú giải (jpg/png) hoặc đường dẫn data/… có sẵn')
     q.add_argument('--crs', default='vn2000', choices=['vn2000', 'vn2000-6', 'wgs84', 'utm48']); q.add_argument('--lon0', type=float, default=105.0)

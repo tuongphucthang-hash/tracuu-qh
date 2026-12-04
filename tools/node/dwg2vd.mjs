@@ -17,6 +17,13 @@ const db = lib.convert(dwg);
 const sortKeys = CadConv.readSortKeys(lib, dwg, db), offLayers = CadConv.readLayerFlags(lib, dwg);
 lib.dwg_free(dwg);
 console.log('đọc xong', ((Date.now() - t0) / 1000).toFixed(0) + 's; lớp CAD đang tắt:', [...offLayers].join(' ; ') || '(không)');
+// QH_SKIP: các lớp CAD bỏ theo yêu cầu (mỗi tên một dòng), coi như đang tắt
+const skip = (process.env.QH_SKIP || '').split('\n').map(s => s.trim()).filter(Boolean);
+if (skip.length) {
+  const have = new Set((db.tables && db.tables.LAYER && db.tables.LAYER.entries || []).map(l => l.name));
+  for (const s of skip) offLayers.add(s);
+  console.log('bỏ theo yêu cầu:', skip.map(s => have.size && !have.has(s) ? s + ' (không có trong bản vẽ)' : s).join(' ; '));
+}
 const diag = { rings: 0, open: 0 };
 const res = CadConv.convert(db, { diag, sortKeys, offLayers, dxf: isDxf });
 console.log('che nền (wipeout)', res.polys.filter(p => p.p === -2).length, '· vùng', res.polys.length, '· đường', res.lines.length, '· chữ', res.texts.length, '· lớp CAD', res.layers.length);

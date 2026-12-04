@@ -14,14 +14,15 @@ OGZ = {8: 8, 9: 8, 10: 8, 11: 8, 12: 4, 13: 4, 14: 4}   # số ô mỗi chiều 
 OVR_MIN_MB = 3.0                    # lớp nhỏ hơn thế thì không cần ảnh tổng quan (tải hết cũng nhanh)
 
 
-def to_vd(src, lid, name):
-    """DWG/DXF → JSON vd (header + b64). Tệp .json (đã chuyển) thì dùng luôn."""
+def to_vd(src, lid, name, skip=()):
+    """DWG/DXF → JSON vd (header + b64). Tệp .json (đã chuyển) thì dùng luôn. skip: tên lớp CAD bỏ đi."""
     if src.lower().endswith('.json'): return src
     out = f'{WORK}/{lid}/src.json'; os.makedirs(os.path.dirname(out), exist_ok=True)
     node = f'{TOOLS}/node'
     if not os.path.exists(f'{node}/node_modules/@mlightcad/libredwg-web'): die('chưa cài bộ đọc DWG: chạy  python3 tools/qh.py setup')
     print('Đọc bản vẽ (bản lớn mất vài phút)…', flush=True)
-    r = subprocess.run(['node', '--max-old-space-size=12000', f'{node}/dwg2vd.mjs', src, out, name or os.path.basename(src)])
+    env = dict(os.environ, QH_SKIP='\n'.join(skip or ()))
+    r = subprocess.run(['node', '--max-old-space-size=12000', f'{node}/dwg2vd.mjs', src, out, name or os.path.basename(src)], env=env)
     if r.returncode: die('không chuyển được bản vẽ')
     return out
 
@@ -157,9 +158,13 @@ def write_overview(d, pngdir, tiles, key):
     return keep, tot
 
 
-def run(src, lid, name=None, sub=None, legend=None, z=None, visible=None, opacity=None, ovr='auto'):
+def run(src, lid, name=None, sub=None, legend=None, z=None, visible=None, opacity=None, ovr='auto', skip=None, keep=False):
+    """skip: lớp CAD bỏ đi (nhớ trong danh sách lớp, lần cập nhật sau tự bỏ tiếp); keep=True: thôi bỏ, lấy lại hết."""
     if not os.path.exists(src): die('không thấy tệp ' + src)
-    vdjson = to_vd(src, lid, name)
+    old = next((c for c in catalog()['layers'] if c['id'] == lid), None) or {}
+    skip = [] if keep else sorted(set(old.get('skip') or []) | set(skip or []))
+    if src.lower().endswith('.json') and skip: print('  (tệp .json đã chuyển sẵn: không bỏ được lớp, cần tệp DWG/DXF gốc)')
+    vdjson = to_vd(src, lid, name, skip)
     hdr, idx, payload = prepare(vdjson)
     cat = catalog(); d = layer_dir(cat, lid, 'cad')   # lớp đã có thì ghi đè đúng thư mục cũ
     key = new_key(d)                                   # khóa mới cho lớp, bọc bằng khóa công khai của trang
@@ -168,6 +173,8 @@ def run(src, lid, name=None, sub=None, legend=None, z=None, visible=None, opacit
     e = upsert_layer(cat, {'id': lid, 'kind': 'cad', 'dir': d, 'name': name, 'sub': sub, 'z': z, 'visible': visible, 'opacity': opacity, 'key': wrap(key)})
     if legend: set_legend(cat, e, legend)
     if not e.get('name'): e['name'] = hdr.get('name') or lid
+    if skip: e['skip'] = skip
+    else: e.pop('skip', None)
     save_catalog(cat)
     mb = sum(map(len, payload)) / 1e6
     if ovr == 'auto': ovr = mb >= OVR_MIN_MB
