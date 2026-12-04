@@ -2519,6 +2519,7 @@ function drawVector(ctx, vd, T, o) {
   }
   /* chữ */
   if (o.text) drawTexts(ctx, T, vd, z, dark, woBox);
+  else if (woBox.length) drawTexts(ctx, T, vd, z, dark, woBox, true); // chữ trong ký hiệu (QG, CV, CT, P, G…) là một phần ký hiệu: luôn vẽ kể cả khi tắt Chữ
 }
 /* Mật độ phủ của mẫu hatch khi nét quá dày để vẽ từng nét (giống CAD lúc thu nhỏ: nhìn như tô màu) */
 const PAT_MIN = 3, PAT_LW = 0.9;
@@ -2637,13 +2638,14 @@ function buildSym(vd) {
   }
   vd.pSym = pS; vd.lSym = lS;
 }
-function drawTexts(ctx, T, vd, z, dark, wb) {
+function drawTexts(ctx, T, vd, z, dark, wb, only) {
   const { a, b, c, d, e, f, s } = T; const [x0, y0, x1, y1] = T.bbox;
   const ids = vd.idxT.search(x0, y0, x1, y1); ids.sort((p, q) => p - q);
   const inWo = (x, y) => { if (wb) for (let i = 0; i < wb.length; i += 4) if (x >= wb[i] && x <= wb[i + 2] && y >= wb[i + 1] && y <= wb[i + 3]) return true; return false; };
   for (const id of ids) {
     const t = vd.texts[id]; if (vd.hidden[t[8]]) continue;
-    const tc = dark && t[5] === 0x282828 && !inWo(t[0], t[1]) ? 0xf2f2f2 : t[5]; // chữ trong ký hiệu có che nền: màu bản in
+    const iw = inWo(t[0], t[1]); if (only && !iw) continue;
+    const tc = dark && t[5] === 0x282828 && !iw ? 0xf2f2f2 : t[5]; // chữ trong ký hiệu có che nền: màu bản in
     const fixed = t[2] < 0; if (fixed && z < 14) { if (t[7] & 4) dotOnly(ctx, a * t[0] + c * t[1] + e, b * t[0] + d * t[1] + f, tc); continue; }
     const fpx = fixed ? -t[2] : t[2] * s * 1.4;
     if (fpx < 6 || fpx > 600) continue;
