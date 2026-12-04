@@ -16,7 +16,7 @@ if (!dwg) { console.error('Không đọc được bản vẽ'); process.exit(1);
 const db = lib.convert(dwg);
 const sortKeys = CadConv.readSortKeys(lib, dwg, db), offLayers = CadConv.readLayerFlags(lib, dwg);
 lib.dwg_free(dwg);
-console.log('đọc xong', ((Date.now() - t0) / 1000).toFixed(0) + 's; lớp CAD đang tắt:', [...offLayers].join(' ; ') || '(không)');
+console.log('đọc xong', ((Date.now() - t0) / 1000).toFixed(0) + 's; bảng thứ tự vẽ: ' + (sortKeys.tables || 0) + '; lớp CAD đang tắt:', [...offLayers].join(' ; ') || '(không)');
 // QH_SKIP: các lớp CAD bỏ theo yêu cầu (mỗi tên một dòng), coi như đang tắt
 const skip = (process.env.QH_SKIP || '').split('\n').map(s => s.trim()).filter(Boolean);
 if (skip.length) {

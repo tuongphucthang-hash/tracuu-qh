@@ -1531,10 +1531,12 @@ body.nopanel #opcol{--R:12px}
             let M = [ca * xs, sa * xs, -sa * ys, ca * ys, e.insertionPoint.x, e.insertionPoint.y];
             M = mul(M, [1, 0, 0, 1, ox - bp.x, oy - bp.y]);
             if (sgn < 0) M = mul([-1, 0, 0, 1, 0, 0], M);
-            const MM = mul(m, M), p0 = polys.length;
-            for (const be of B.entities) emit(be, MM, nctx, depth + 1);
-            // che nền trong khối: phần của chính ký hiệu = các đối tượng sau wipeout tới hết khối (vẽ đè lên nền che)
-            for (let q = p0; q < polys.length; q++) { const P = polys[q]; if (P.p === -2 && P.we === undefined) { P.we = polys.length; P.le = lines.length; } }
+            const MM = mul(m, M), p0 = polys.length, l0 = lines.length;
+            for (const be of blockEnts(B)) emit(be, MM, nctx, depth + 1);
+            // che nền trong khối: phần của chính ký hiệu = các đối tượng sau wipeout tới hết khối (vẽ đè lên nền che).
+            // Che nền nằm trong khối con mà hình vẽ ở khối ngoài: khối ngoài cỡ ký hiệu (ít đối tượng) thì kéo phạm vi tới hết khối ngoài
+            const small = (polys.length - p0) + (lines.length - l0) <= 400;
+            for (let q = p0; q < polys.length; q++) { const P = polys[q]; if (P.p === -2 && (P.we === undefined || small)) { P.we = polys.length; P.le = lines.length; } }
           }
           if (e.attribs) for (const a of e.attribs) emit(a, m, ctx, depth + 1);
           break;
@@ -1551,12 +1553,13 @@ body.nopanel #opcol{--R:12px}
       return fl;
     }
 
-    let ents = db.entities || [];
-    if (opt.sortKeys && opt.sortKeys.size) {
-      /* thứ tự vẽ theo bảng DRAWORDER (SORTENTSTABLE) của Model */
-      const key = e => { const k = opt.sortKeys.get(e.handle); return k !== undefined ? k : parseInt(e.handle, 16) || 0; };
-      ents = ents.map((e, i) => [key(e), i, e]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
-    }
+    /* thứ tự vẽ theo bảng DRAWORDER (SORTENTSTABLE), cho Model và cho đối tượng trong từng khối
+       (vd ký hiệu có che nền đưa xuống dưới cùng: nét của ký hiệu phải nằm trên nền che) */
+    const SK = opt.sortKeys && opt.sortKeys.size ? opt.sortKeys : null;
+    const sortEnts = arr => { if (!SK) return arr; const key = e => { const k = SK.get(String(e.handle).toUpperCase()); return k !== undefined ? k : parseInt(e.handle, 16) || 0; };
+      return arr.map((e, i) => [key(e), i, e]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]); };
+    function blockEnts(B) { return B._sorted || (B._sorted = sortEnts(B.entities)); }
+    let ents = sortEnts(db.entities || []);
     const N = ents.length;
     for (let i = 0; i < N; i++) {
       try { emit(ents[i], I2, { layer: null, color: null, lt: '' }, 0); } catch (err) { /* bỏ qua đối tượng lỗi */ }
@@ -1659,25 +1662,23 @@ body.nopanel #opcol{--R:12px}
   }
 
   /* Đọc bảng thứ tự vẽ (DRAWORDER) của Model từ dữ liệu DWG thô (libredwg-web) */
+  // Thứ tự vẽ (DRAWORDER): đọc mọi bảng SORTENTSTABLE — của Model và của từng khối (block) — vào một bảng
+  // handle → khóa sắp xếp (handle là duy nhất trong cả bản vẽ). out.tables = số bảng đọc được.
   function readSortKeys(lib, dwg, db) {
-    const out = new Map();
+    const out = new Map(); out.tables = 0;
     try {
-      const W = lib.wasmInstance; const cnt = {};
-      for (const e of (db.entities || [])) cnt[e.ownerBlockRecordSoftId] = (cnt[e.ownerBlockRecordSoftId] || 0) + 1;
-      const ms = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+      const W = lib.wasmInstance;
       const n = W.dwg_get_num_objects(dwg);
       for (let i = 0; i < n; i++) {
         const obj = W.dwg_get_object(dwg, i); if (!obj) continue;
         let nm; try { nm = W.dwg_object_get_dxfname(obj); } catch (e) { continue; }
         if (nm !== 'SORTENTSTABLE') continue;
         const tio = W.dwg_object_to_object_tio(obj);
-        let owner; try { owner = lib.dwg_ref_get_id(lib.dwg_dynapi_entity_data(tio, 'block_owner')); } catch (e) { continue; }
-        if (String(owner).toUpperCase() !== String(ms).toUpperCase()) continue;
         const ne = lib.dwg_dynapi_entity_data(tio, 'num_ents'); if (!ne) continue;
         const se = lib.dwg_ptr_to_object_ref_ptr_array(lib.dwg_dynapi_entity_data(tio, 'sort_ents'), ne);
         const en = lib.dwg_ptr_to_object_ref_ptr_array(lib.dwg_dynapi_entity_data(tio, 'ents'), ne);
         for (let k = 0; k < ne; k++) { try { const h = String(lib.dwg_ref_get_id(en[k])).toUpperCase(); const v = parseInt(lib.dwg_ref_get_id(se[k]), 16); if (h && isFinite(v)) out.set(h, v); } catch (e) { /* bỏ qua */ } }
-        break;
+        out.tables++;
       }
     } catch (e) { /* không đọc được bảng thứ tự vẽ */ }
     return out;
@@ -2355,7 +2356,9 @@ function drawVector(ctx, vd, T, o) {
   const fillA = o.fillA, mode = o.mode, tints = new Map();
   // ink7: màu 7 vẽ trắng (nền tối). Riêng ký hiệu có che nền luôn vẽ như bản in (nền trắng, nét đen), giống QHTT trình.
   const dark = o.bg === 'dark'; let ink7 = dark;
-  const c7 = col => ink7 && (col & 0xffffff) === 0x282828 ? (col & 0xff000000) | 0xf2f2f2 : col;
+  if (vd.woL && !vd.pSym) buildSym(vd);
+  const PS = vd.pSym, LS = vd.lSym;
+  const c7 = (col, sym) => ink7 && !sym && (col & 0xffffff) === 0x282828 ? (col & 0xff000000) | 0xf2f2f2 : col;
   const CK = vd.ckOk, PCK = vd.pCk, LCK = vd.lCk, PRK = vd.pRank, LRK = vd.lRank;
   const ids = vd.idxP.search(x0 - pad, y0 - pad, x1 + pad, y1 + pad); if (PRK) ids.sort((p, q) => PRK[p] - PRK[q]); else ids.sort((p, q) => p - q);
   const wos = [];
@@ -2380,7 +2383,7 @@ function drawVector(ctx, vd, T, o) {
     const w = (PB[4 * id + 2] - PB[4 * id]) * s, h = (PB[4 * id + 3] - PB[4 * id + 1]) * s;
     if (w < 0.6 && h < 0.6) return;
     pathPoly(id);
-    const col = c7(vd.pColor[id]), pa = col >>> 24, rgb = col & 0xffffff, pi = vd.pPat[id];
+    const col = c7(vd.pColor[id], PS && PS[id]), pa = col >>> 24, rgb = col & 0xffffff, pi = vd.pPat[id];
     // hatch vẽ sau che phần hatch vẽ trước nằm dưới nó (không trộn màu, không lộ hatch hiện trạng bên dưới)
     if (!keep) { ctx.globalCompositeOperation = 'destination-out'; ctx.fillStyle = '#000'; ctx.fill('evenodd'); ctx.globalCompositeOperation = 'source-over'; }
     if (pi === -2) { ctx.fillStyle = '#fff'; ctx.fill('evenodd'); return true; } // che nền: tô trắng như bản in
@@ -2406,7 +2409,7 @@ function drawVector(ctx, vd, T, o) {
     return !(w < 0.8 && h < 0.8);
   };
   const lineStyle = id => {
-    const col = c7(vd.lColor[id]), lw = vd.lW[id] > 0 ? Math.max(baseW, vd.lW[id] * s) : baseW, lt = vd.lLt[id];
+    const col = c7(vd.lColor[id], LS && LS[id]), lw = vd.lW[id] > 0 ? Math.max(baseW, vd.lW[id] * s) : baseW, lt = vd.lLt[id];
     const dash = lt >= 0 ? canvasDash(vd.lts[lt], s) : null;
     return [col + '|' + lw.toFixed(2) + '|' + (dash ? lt : -1), col, lw, dash];
   };
@@ -2440,19 +2443,26 @@ function drawVector(ctx, vd, T, o) {
   if (wos.length) {
     const WL = vd.woL, PAD = 2 / s;
     ink7 = false; // ký hiệu: màu như bản in
-    for (const wid of wos) {
-      const wr = PRK ? PRK[wid] : wid, W3 = WL.get(wr); if (W3 === undefined) continue;
-      const [lm, pe, le] = W3;
+    // theo thứ tự vẽ; che nền lồng trong một ký hiệu đã xử lý (vd vòng trong của ký hiệu hai vòng) thì bỏ qua:
+    // lần vẽ lại của ký hiệu ngoài đã tô nó rồi vẽ tiếp phần hình bên trong đúng thứ tự như CAD
+    const wsort = wos.map(wid => [PRK ? PRK[wid] : wid, wid]).sort((p, q) => p[0] - q[0]); let wend = -1;
+    for (const [wr, wid] of wsort) {
+      const W3 = WL.get(wr); if (W3 === undefined || wr < wend) continue;
+      const [lm, pe, le] = W3; wend = pe;
       const bx0 = PB[4 * wid] - PAD, by0 = PB[4 * wid + 1] - PAD, bx1 = PB[4 * wid + 2] + PAD, by1 = PB[4 * wid + 3] + PAD;
       woBox.push(PB[4 * wid], PB[4 * wid + 1], PB[4 * wid + 2], PB[4 * wid + 3]);
+      // hình vẽ đặt riêng đè lên ô che (không cùng khối): đối tượng cùng lớp CAD, vẽ sau ô che, nằm gọn trong ô che
+      const wl = vd.pLayer[wid], tol = Math.max(1.5, 0.08 * (PB[4 * wid + 2] - PB[4 * wid])), LB = vd.lBox;
+      const ix0 = PB[4 * wid] - tol, iy0 = PB[4 * wid + 1] - tol, ix1 = PB[4 * wid + 2] + tol, iy1 = PB[4 * wid + 3] + tol;
+      const inBox = (b, k) => b[4 * k] >= ix0 && b[4 * k + 1] >= iy0 && b[4 * k + 2] <= ix1 && b[4 * k + 3] <= iy1;
       ctx.save(); pathPoly(wid); ctx.clip('evenodd');
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'destination-out'; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
       ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-      const ps = vd.idxP.search(bx0, by0, bx1, by1).filter(id => { const r = PRK ? PRK[id] : id; return r > wr && r < pe; }); ps.sort((p, q) => (PRK ? PRK[p] - PRK[q] : p - q));
+      const ps = vd.idxP.search(bx0, by0, bx1, by1).filter(id => { const r = PRK ? PRK[id] : id; return r > wr && (r < pe || (vd.pLayer[id] === wl && inBox(PB, id))); }); ps.sort((p, q) => (PRK ? PRK[p] - PRK[q] : p - q));
       for (const id of ps) drawPoly(id, true); // vẽ chồng như CAD (không xóa phần bên dưới), để giữ nền che và phần tô của ký hiệu
       ctx.restore();
       // nét của ký hiệu vẽ lại cả phần chờm ra ngoài vùng che (viền tròn), để cả viền cùng màu bản in
-      const ls = vd.idxL.search(bx0, by0, bx1, by1).filter(id => { const r = LRK ? LRK[id] : id; return r >= lm && r < le && lineOk(id); }); ls.sort((p, q) => (LRK ? LRK[p] - LRK[q] : p - q));
+      const ls = vd.idxL.search(bx0, by0, bx1, by1).filter(id => { const r = LRK ? LRK[id] : id; return r >= lm && (r < le || (vd.lLayer[id] === wl && inBox(LB, id))) && lineOk(id); }); ls.sort((p, q) => (LRK ? LRK[p] - LRK[q] : p - q));
       for (const id of ls) { const [, col, lw, dash] = lineStyle(id); ctx.beginPath(); ctx.strokeStyle = rgba(col, z >= 13 ? 1 : 0.85); ctx.lineWidth = lw; ctx.setLineDash(dash || []); pathLine(id); ctx.stroke(); }
       ctx.setLineDash([]);
     }
@@ -2557,6 +2567,26 @@ function drawPatternLines(ctx, T, vd, defs, id, col, mode) {
   ctx.setLineDash([]); ctx.restore();
 }
 const SANS = 'Arial,"Be Vietnam Pro","Segoe UI",sans-serif', SERIF = '"Times New Roman",Times,serif';
+// Đánh dấu một lần cho cả lớp: vùng/đường thuộc ký hiệu có che nền (phần của khối sau ô che, hoặc hình cùng lớp CAD vẽ sau
+// nằm gọn trong ô che). Các đối tượng này luôn vẽ màu bản in, ở mọi ô bản đồ, kể cả ô không chứa ô che.
+function buildSym(vd) {
+  const nP = vd.pLayer.length, nL = vd.lLayer.length, PR = vd.pRank, LR = vd.lRank, PB = vd.pBox, LB = vd.lBox;
+  const pS = new Uint8Array(nP), lS = new Uint8Array(nL), pBy = new Int32Array(nP).fill(-1), lBy = new Int32Array(nL).fill(-1);
+  for (let i = 0; i < nP; i++) pBy[PR ? PR[i] : i] = i;
+  for (let i = 0; i < nL; i++) lBy[LR ? LR[i] : i] = i;
+  const CAP = 3000;
+  for (const [wr, W3] of vd.woL) {
+    const wid = pBy[wr]; if (wid < 0) continue; const [lm, pe, le] = W3; pS[wid] = 1;
+    for (let r = wr + 1, e = Math.min(pe, nP, wr + CAP); r < e; r++) if (pBy[r] >= 0) pS[pBy[r]] = 1;
+    for (let r = lm, e = Math.min(le, nL, lm + CAP); r < e; r++) if (lBy[r] >= 0) lS[lBy[r]] = 1;
+    const wl = vd.pLayer[wid], tol = Math.max(1.5, 0.08 * (PB[4 * wid + 2] - PB[4 * wid]));
+    const ix0 = PB[4 * wid] - tol, iy0 = PB[4 * wid + 1] - tol, ix1 = PB[4 * wid + 2] + tol, iy1 = PB[4 * wid + 3] + tol;
+    const inBox = (b, k) => b[4 * k] >= ix0 && b[4 * k + 1] >= iy0 && b[4 * k + 2] <= ix1 && b[4 * k + 3] <= iy1;
+    for (const k of vd.idxP.search(ix0, iy0, ix1, iy1)) if (!pS[k] && (PR ? PR[k] : k) > wr && vd.pLayer[k] === wl && inBox(PB, k)) pS[k] = 1;
+    for (const k of vd.idxL.search(ix0, iy0, ix1, iy1)) if (!lS[k] && (LR ? LR[k] : k) >= lm && vd.lLayer[k] === wl && inBox(LB, k)) lS[k] = 1;
+  }
+  vd.pSym = pS; vd.lSym = lS;
+}
 function drawTexts(ctx, T, vd, z, dark, wb) {
   const { a, b, c, d, e, f, s } = T; const [x0, y0, x1, y1] = T.bbox;
   const ids = vd.idxT.search(x0, y0, x1, y1); ids.sort((p, q) => p - q);

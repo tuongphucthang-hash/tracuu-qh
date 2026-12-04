@@ -449,10 +449,12 @@
             let M = [ca * xs, sa * xs, -sa * ys, ca * ys, e.insertionPoint.x, e.insertionPoint.y];
             M = mul(M, [1, 0, 0, 1, ox - bp.x, oy - bp.y]);
             if (sgn < 0) M = mul([-1, 0, 0, 1, 0, 0], M);
-            const MM = mul(m, M), p0 = polys.length;
-            for (const be of B.entities) emit(be, MM, nctx, depth + 1);
-            // che nền trong khối: phần của chính ký hiệu = các đối tượng sau wipeout tới hết khối (vẽ đè lên nền che)
-            for (let q = p0; q < polys.length; q++) { const P = polys[q]; if (P.p === -2 && P.we === undefined) { P.we = polys.length; P.le = lines.length; } }
+            const MM = mul(m, M), p0 = polys.length, l0 = lines.length;
+            for (const be of blockEnts(B)) emit(be, MM, nctx, depth + 1);
+            // che nền trong khối: phần của chính ký hiệu = các đối tượng sau wipeout tới hết khối (vẽ đè lên nền che).
+            // Che nền nằm trong khối con mà hình vẽ ở khối ngoài: khối ngoài cỡ ký hiệu (ít đối tượng) thì kéo phạm vi tới hết khối ngoài
+            const small = (polys.length - p0) + (lines.length - l0) <= 400;
+            for (let q = p0; q < polys.length; q++) { const P = polys[q]; if (P.p === -2 && (P.we === undefined || small)) { P.we = polys.length; P.le = lines.length; } }
           }
           if (e.attribs) for (const a of e.attribs) emit(a, m, ctx, depth + 1);
           break;
@@ -469,12 +471,13 @@
       return fl;
     }
 
-    let ents = db.entities || [];
-    if (opt.sortKeys && opt.sortKeys.size) {
-      /* thứ tự vẽ theo bảng DRAWORDER (SORTENTSTABLE) của Model */
-      const key = e => { const k = opt.sortKeys.get(e.handle); return k !== undefined ? k : parseInt(e.handle, 16) || 0; };
-      ents = ents.map((e, i) => [key(e), i, e]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
-    }
+    /* thứ tự vẽ theo bảng DRAWORDER (SORTENTSTABLE), cho Model và cho đối tượng trong từng khối
+       (vd ký hiệu có che nền đưa xuống dưới cùng: nét của ký hiệu phải nằm trên nền che) */
+    const SK = opt.sortKeys && opt.sortKeys.size ? opt.sortKeys : null;
+    const sortEnts = arr => { if (!SK) return arr; const key = e => { const k = SK.get(String(e.handle).toUpperCase()); return k !== undefined ? k : parseInt(e.handle, 16) || 0; };
+      return arr.map((e, i) => [key(e), i, e]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]); };
+    function blockEnts(B) { return B._sorted || (B._sorted = sortEnts(B.entities)); }
+    let ents = sortEnts(db.entities || []);
     const N = ents.length;
     for (let i = 0; i < N; i++) {
       try { emit(ents[i], I2, { layer: null, color: null, lt: '' }, 0); } catch (err) { /* bỏ qua đối tượng lỗi */ }
@@ -577,25 +580,23 @@
   }
 
   /* Đọc bảng thứ tự vẽ (DRAWORDER) của Model từ dữ liệu DWG thô (libredwg-web) */
+  // Thứ tự vẽ (DRAWORDER): đọc mọi bảng SORTENTSTABLE — của Model và của từng khối (block) — vào một bảng
+  // handle → khóa sắp xếp (handle là duy nhất trong cả bản vẽ). out.tables = số bảng đọc được.
   function readSortKeys(lib, dwg, db) {
-    const out = new Map();
+    const out = new Map(); out.tables = 0;
     try {
-      const W = lib.wasmInstance; const cnt = {};
-      for (const e of (db.entities || [])) cnt[e.ownerBlockRecordSoftId] = (cnt[e.ownerBlockRecordSoftId] || 0) + 1;
-      const ms = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+      const W = lib.wasmInstance;
       const n = W.dwg_get_num_objects(dwg);
       for (let i = 0; i < n; i++) {
         const obj = W.dwg_get_object(dwg, i); if (!obj) continue;
         let nm; try { nm = W.dwg_object_get_dxfname(obj); } catch (e) { continue; }
         if (nm !== 'SORTENTSTABLE') continue;
         const tio = W.dwg_object_to_object_tio(obj);
-        let owner; try { owner = lib.dwg_ref_get_id(lib.dwg_dynapi_entity_data(tio, 'block_owner')); } catch (e) { continue; }
-        if (String(owner).toUpperCase() !== String(ms).toUpperCase()) continue;
         const ne = lib.dwg_dynapi_entity_data(tio, 'num_ents'); if (!ne) continue;
         const se = lib.dwg_ptr_to_object_ref_ptr_array(lib.dwg_dynapi_entity_data(tio, 'sort_ents'), ne);
         const en = lib.dwg_ptr_to_object_ref_ptr_array(lib.dwg_dynapi_entity_data(tio, 'ents'), ne);
         for (let k = 0; k < ne; k++) { try { const h = String(lib.dwg_ref_get_id(en[k])).toUpperCase(); const v = parseInt(lib.dwg_ref_get_id(se[k]), 16); if (h && isFinite(v)) out.set(h, v); } catch (e) { /* bỏ qua */ } }
-        break;
+        out.tables++;
       }
     } catch (e) { /* không đọc được bảng thứ tự vẽ */ }
     return out;
