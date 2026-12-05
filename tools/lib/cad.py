@@ -2,7 +2,7 @@
 #  - chỉ mục (thuộc tính, hộp bao lượng tử hóa, thứ tự vẽ) tải lúc mở trang: data/<id>.bin
 #  - tọa độ chia gói theo cây tứ phân lỏng ~80 nghìn điểm/gói: data/<id>/c/p<k>_0.bin, chỉ tải gói của vùng đang xem
 #  - ảnh tổng quan AVIF 512 px cho zoom 8–13 (vẽ bằng chính hàm vẽ của trang): data/<id>/o/<z>/p<gx>_<gy>.bin
-import os, sys, json, gzip, io, struct, shutil, subprocess, time, base64
+import os, sys, re, json, gzip, io, struct, shutil, subprocess, time, base64
 import numpy as np
 from common import TOOLS, REPO, WORK, die, pack, write_enc, catalog, save_catalog, upsert_layer, size_mb, layer_dir, new_key, wrap, set_legend
 from vdread import read, al
@@ -41,8 +41,21 @@ def varint_delta(xy):  # (n,2) mét → delta cm, zigzag, varint
     return M[mask].tobytes()
 
 
-def prepare(vdjson):
+def clean_texts(h, fix=None):
+    """Sửa chữ trên bản vẽ: bỏ khoảng trắng thừa (đầu/cuối dòng, cách đôi) và thay theo danh sách sửa [cũ, mới] (thay đúng nguyên văn)."""
+    n = 0
+    for t in h.get('texts') or []:
+        s = t[6]
+        o = '\n'.join(re.sub(r' {2,}', ' ', ln.strip()) for ln in s.split('\n'))
+        for a, b in fix or []: o = o.replace(a, b)
+        if o != s: t[6] = o; n += 1
+    return n
+
+
+def prepare(vdjson, fix=None):
     h, A = read(vdjson)
+    n = clean_texts(h, fix)
+    if n: print(f'  sửa {n} dòng chữ (khoảng trắng thừa, danh sách sửa chữ)', flush=True)
     nP, nL, nR, nC = h['nP'], h['nL'], h['nRings'], h['nC']
     if h.get('pa') or h.get('la'): die('bản vẽ có kiểu dữ liệu chưa hỗ trợ (pa/la)')
     C = A['C'].reshape(-1, 2); pr, ro, lo = A['pRing'], A['ringOff'], A['lOff']
@@ -158,16 +171,18 @@ def write_overview(d, pngdir, tiles, key):
     return keep, tot
 
 
-def run(src, lid, name=None, sub=None, legend=None, z=None, visible=None, opacity=None, ovr='auto', skip=None, keep=False, zone=None, nozone=False):
+def run(src, lid, name=None, sub=None, legend=None, z=None, visible=None, opacity=None, ovr='auto', skip=None, keep=False, zone=None, nozone=False, fix=None, nofix=False):
     """skip: lớp CAD bỏ đi (nhớ trong danh sách lớp, lần cập nhật sau tự bỏ tiếp); keep=True: thôi bỏ, lấy lại hết."""
     if not os.path.exists(src): die('không thấy tệp ' + src)
     old = next((c for c in catalog()['layers'] if c['id'] == lid), None) or {}
     skip = [] if keep else sorted(set(old.get('skip') or []) | set(skip or []))
     # lọc theo vùng / dời lớp: nhớ trong danh sách lớp (trường zone), lần thay bản CAD sau tự áp lại
     zone = None if nozone else (zone or old.get('zone'))
+    # sửa chữ sai chính tả: nhớ trong danh sách lớp (trường fix), lần thay bản CAD sau tự sửa tiếp
+    fix = [] if nofix else [list(x) for x in dict([tuple(x) for x in (old.get('fix') or [])] + [tuple(x) for x in (fix or [])]).items()]
     if src.lower().endswith('.json') and skip: print('  (tệp .json đã chuyển sẵn: không bỏ được lớp, cần tệp DWG/DXF gốc)')
     vdjson = to_vd(src, lid, name, skip, zone)
-    hdr, idx, payload = prepare(vdjson)
+    hdr, idx, payload = prepare(vdjson, fix)
     cat = catalog(); d = layer_dir(cat, lid, 'cad')   # lớp đã có thì ghi đè đúng thư mục cũ
     key = new_key(d)                                   # khóa mới cho lớp, bọc bằng khóa công khai của trang
     write_chunks(d, payload, key)
@@ -179,6 +194,8 @@ def run(src, lid, name=None, sub=None, legend=None, z=None, visible=None, opacit
     else: e.pop('skip', None)
     if zone: e['zone'] = zone
     else: e.pop('zone', None)
+    if fix: e['fix'] = fix
+    else: e.pop('fix', None)
     save_catalog(cat)
     mb = sum(map(len, payload)) / 1e6
     if ovr == 'auto': ovr = mb >= OVR_MIN_MB

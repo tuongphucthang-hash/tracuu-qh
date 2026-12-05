@@ -1129,13 +1129,15 @@ function attachLayer(LY) {
 }
 function saveLayerState(LY) {
   const st = { visible: LY.visible, opacity: LY.opacity, name: LY.name, hatchMode: LY.hatchMode, showText: LY.showText };
+  if (LY.defSig) st.def = LY.defSig;
   if (LY.vd) st.hidden = LY.vd.layers.filter(l => LY.vd.hidden[l.i]).map(l => l.n);
   if (LY.builtIn) store.set('lay:' + LY.id, st); else IDB.patch(LY.id, { state: st }).catch(() => {});
 }
 function applyLayerState(LY, st) {
   if (!st) return;
-  if (st.visible != null) LY.visible = st.visible; if (st.opacity != null) LY.opacity = st.opacity; if (st.name) LY.name = st.name;
-  if (st.hatchMode) LY.hatchMode = st.hatchMode; if (st.showText != null) LY.showText = st.showText;
+  const keepDef = LY.defSig && st.def !== LY.defSig;
+  if (st.visible != null) LY.visible = st.visible; if (st.opacity != null && !keepDef) LY.opacity = st.opacity; if (st.name) LY.name = st.name;
+  if (st.hatchMode && !keepDef) LY.hatchMode = st.hatchMode; if (st.showText != null) LY.showText = st.showText;
   if (st.hidden && LY.vd) { const s = new Set(st.hidden); LY.vd.layers.forEach(l => { if (s.has(l.n)) LY.vd.hidden[l.i] = 1; }); }
 }
 function setVisible(LY, v) { if (v && LY.warn) toast(LY.warn, 8000); LY.visible = v; if (v) LY.gl.addTo(map); else map.removeLayer(LY.gl); saveLayerState(LY); if (CMP) cmpUpdate(); if (v) setAct(LY); else opbarSync(); }
@@ -2088,6 +2090,9 @@ async function bootCad(c) {
   LY.sub = c.sub || '';
   if (c.visible === false) LY.visible = false;
   if (c.opacity != null) LY.opacity = c.opacity;
+  if (c.hatch) LY.hatchMode = c.hatch;
+  /* mặc định của lớp (độ đậm, kiểu hatch) đổi thì bỏ giá trị cũ đã lưu trên máy người xem */
+  if (c.opacity != null || c.hatch) LY.defSig = (c.opacity != null ? c.opacity : '') + '|' + (c.hatch || '');
   LY.legend = c.legend || ''; LY.z = c.z;
   if (c.leg) { LY.legUrl = c.leg; LY.legImg = c.legimg || null; }
   applyLayerState(LY, store.get('lay:' + c.id));

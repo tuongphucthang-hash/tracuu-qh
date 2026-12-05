@@ -72,7 +72,11 @@ def cmd_cad(a):
         if a.chi_vung: zone['keep'] = box(a.chi_vung)
         if a.tru_vung: zone['out'] = [box(t) for t in a.tru_vung]
         if a.doi: zone['shift'] = box(a.doi)
-    cad.run(a.src, a.id, legend=a.legend, ovr=('auto' if a.ovr is None else a.ovr), skip=a.bo_lop, keep=a.khong_bo, zone=zone, nozone=a.khong_vung, **_common_layer_args(a))
+    fix = []
+    for t in a.sua_chu or []:
+        if '=>' not in t: C.die('--sua-chu phải dạng "chữ cũ=>chữ mới"')
+        fix.append(t.split('=>', 1))
+    cad.run(a.src, a.id, legend=a.legend, ovr=('auto' if a.ovr is None else a.ovr), skip=a.bo_lop, keep=a.khong_bo, zone=zone, nozone=a.khong_vung, fix=fix, nofix=a.khong_sua, **_common_layer_args(a))
     cmd_page(a)   # trang tải sẵn chỉ mục các lớp CAD: dựng lại cho khớp danh sách lớp
 
 
@@ -96,6 +100,7 @@ def cmd_edit(a):
     for k in ('name', 'sub', 'z', 'opacity'):
         v = getattr(a, k)
         if v is not None: c[k] = v
+    if a.hatch: c['hatch'] = a.hatch
     if a.hidden: c['visible'] = False
     if a.shown: c['visible'] = True
     if a.off: c['off'] = True
@@ -210,6 +215,8 @@ def main():
     q.add_argument('--tru-vung', action='append', metavar='X0,Y0,X1,Y1', help='trong --chi-vung, bỏ đối tượng nằm gọn trong khung này (lặp lại được)')
     q.add_argument('--doi', metavar='DX,DY', help='dời cả lớp (mét), vd đưa sơ đồ vẽ lệch về đúng chỗ')
     q.add_argument('--khong-vung', action='store_true', help='thôi lọc theo vùng/dời đã nhớ')
+    q.add_argument('--sua-chu', action='append', metavar='CŨ=>MỚI', help='sửa chữ sai trên bản vẽ, thay đúng nguyên văn (lặp lại được); được nhớ')
+    q.add_argument('--khong-sua', action='store_true', help='thôi danh sách sửa chữ đã nhớ')
     q = sp.add_parser('raster'); q.add_argument('src', nargs='+'); layer_opts(q)
     q.add_argument('--legend-img', help='ảnh chú giải (jpg/png) hoặc đường dẫn data/… có sẵn')
     q.add_argument('--crs', default='vn2000', choices=['vn2000', 'vn2000-6', 'wgs84', 'utm48']); q.add_argument('--lon0', type=float, default=105.0)
@@ -218,7 +225,7 @@ def main():
     q.add_argument('--white', action='store_true', help='làm trong suốt nền giấy trắng (bản đồ quét)')
     q.add_argument('--q', type=int, default=45, help='chất lượng AVIF 0–100'); q.add_argument('--pdf-dpi', type=int, default=200)
     q = sp.add_parser('legend'); q.add_argument('--id', required=True); q.add_argument('img')
-    q = sp.add_parser('edit'); layer_opts(q); q.add_argument('--off', action='store_true', help='tạm không nạp lớp'); q.add_argument('--on', action='store_true'); q.add_argument('--new-id')
+    q = sp.add_parser('edit'); layer_opts(q); q.add_argument('--hatch', choices=['cad', 'mix', 'fill'], help='kiểu hatch mặc định: cad = như CAD, mix = tô nhạt + nét, fill = tô kín'); q.add_argument('--off', action='store_true', help='tạm không nạp lớp'); q.add_argument('--on', action='store_true'); q.add_argument('--new-id')
     q = sp.add_parser('legcad', help='dựng lại chú giải của lớp CAD từ bảng chú giải vẽ trong bản vẽ'); q.add_argument('--id', required=True)
     q = sp.add_parser('remove'); q.add_argument('--id', required=True); q.add_argument('--keep-data', action='store_true')
     q = sp.add_parser('base'); q.add_argument('action', choices=['add', 'remove']); q.add_argument('--id', required=True)

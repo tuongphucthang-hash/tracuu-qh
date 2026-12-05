@@ -31,8 +31,9 @@
   function isHFont(f) { if (!f) return false; f = String(f).replace(/^.*[\\/]/, '').replace(/\.(ttf|shx)$/i, ''); return /^vh/i.test(f) || (/^\.?vn(?!i)/i.test(f) && /h(b|n|i)?$/i.test(f)); }
   function tcvnConv(s, force, upper) {
     let need = force;
-    if (!need) for (const ch of s) if (TCVN3_ONLY.has(ch)) { need = true; break; }
-    if (!need) return s;
+    /* Phông Unicode: "Ð" (Eth, mã 0xD0 của bảng 1258) gõ thay cho "Đ" — chỉ coi là TCVN3 khi chuỗi có thêm ký tự TCVN3 khác */
+    if (!need) for (const ch of s) if (TCVN3_ONLY.has(ch) && ch !== 'Ð') { need = true; break; }
+    if (!need) return s.replace(/Ð/g, 'Đ').replace(/ð/g, 'đ');
     let o = '';
     for (const ch of s) o += TCVN3[ch] || ch;
     return upper ? o.toUpperCase() : o;
