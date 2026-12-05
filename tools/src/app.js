@@ -35,7 +35,12 @@ function loadScript(src) {
   });
 }
 async function fetchBytes(url, label) {
-  const r = await fetch(url); if (!r.ok) throw new Error('Không tải được ' + url);
+  let r = null;
+  for (let a = 0; ; a++) {   // thử lại 2 lần khi lỗi mạng/máy chủ (điện thoại hay rớt mạng giữa chừng)
+    try { r = await fetch(url); if (r.ok || r.status === 404 || a >= 2) break; } catch (e) { if (a >= 2) throw e; }
+    await sleep(500 * (a + 1) * (a + 1));
+  }
+  if (!r.ok) throw new Error('Không tải được ' + url);
   const total = +r.headers.get('content-length') || 0; const rd = r.body.getReader(); const parts = []; let got = 0;
   for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; if (label) busy(label + ' ' + (got / 1e6).toFixed(1) + (total ? ' / ' + (total / 1e6).toFixed(1) : '') + ' MB', total ? got / total : null); }
   const u = new Uint8Array(got); let o = 0; for (const pt of parts) { u.set(pt, o); o += pt.length; }
@@ -371,7 +376,8 @@ const Q = []; let qBusy = false;
 function enqueue(j) { Q.push(j); kick(); }
 function kick() { if (!qBusy && Q.length) { qBusy = true; setTimeout(pump, 0); } }
 // Ô của lớp CAD được giao cho luồng phụ khi có; luồng chính chỉ ghép ảnh nên không bị khựng khi kéo/zoom
-function viaWorker(j) { const LY = j.g._qh; return LY.kind === 'vector' && vwReady(LY); }
+// ô lấy từ ảnh tổng quan dựng sẵn không cần luồng phụ: không bắt nó chờ luồng phụ rảnh (trước đây phóng to phải chờ cả chục giây)
+function viaWorker(j) { const LY = j.g._qh; return LY.kind === 'vector' && vwReady(LY) && !(LY._ovr && LY.tile && LY.tile.ovr && j.coords.z <= LY.tile.ovr.z1); }
 function pump() {
   const t0 = performance.now();
   const z = Math.round(map.getZoom()); const cp = map.project(map.getCenter(), z).divideBy(256);
@@ -407,7 +413,7 @@ function runJob(j) {
   const out = () => { if (oc && !j.dead) showBmp(j, oc.transferToImageBitmap()); fin(); };
   if (LY.kind === 'vector' && LY.tile) {
     if (LY._ovr && j.coords.z <= LY.tile.ovr.z1) { runOvr(LY, j, fin); return; }
-    if (!j._ck) { j._ck = 1; const B = tileXform(LY.crs, LY.vd.ox, LY.vd.oy, j.coords).bbox, pd = 8 * (B[2] - B[0]) / 256; const p = ckNeed(LY, B[0] - pd, B[1] - pd, B[2] + pd, B[3] + pd); if (p) { p.then(() => { if (j.dead) fin(); else { Q.push(j); kick(); } }); return; } }
+    if (!j._ck) { j._ck = 1; const B = tileXform(LY.crs, LY.vd.ox, LY.vd.oy, j.coords).bbox, pd = 8 * (B[2] - B[0]) / 256; const p = ckNeed(LY, B[0] - pd, B[1] - pd, B[2] + pd, B[3] + pd); if (p) { const f0 = LY._ckFail || 0; p.then(() => { j._inc = (LY._ckFail || 0) !== f0; if (j.dead) fin(); else { Q.push(j); kick(); } }); return; } }
   }
   if (LY.kind === 'vector') {
     const key = tcKey(LY, j.coords), hit = tcGet(key);
@@ -422,8 +428,8 @@ function runJob(j) {
       STATS.wk++;
       vwRun(LY, tileXform(LY.crs, LY.vd.ox, LY.vd.oy, j.coords), vecOpt(LY)).then(async bmp => {
         if (bmp) {
-          if (BR) { let cp = null; try { cp = await createImageBitmap(bmp); } catch (e) { /* không sao chép được */ } if (cp) tcPut(key, cp); showBmp(j, bmp); }
-          else { if (!j.dead) getCtx().drawImage(bmp, 0, 0); tcPut(key, bmp); }
+          if (BR) { let cp = null; try { cp = await createImageBitmap(bmp); } catch (e) { /* không sao chép được */ } if (cp && !j._inc) tcPut(key, cp); showBmp(j, bmp); }
+          else { if (!j.dead) getCtx().drawImage(bmp, 0, 0); if (!j._inc) tcPut(key, bmp); }
           fin();
         } else if (!j.dead) { try { LY.render(getCtx(), j.coords, j); } catch (e) { console.error(e); } out(); }
         else fin();
@@ -474,8 +480,14 @@ function ckLoad(LY, k) {
     const c = t.ck[k], n1 = (c[5] - c[4]) * 2, a = new Float32Array(n1 + (c[7] - c[6]) * 2); ckDecode(u, a);
     vd.C.set(a.subarray(0, n1), c[4] * 2); vd.C.set(a.subarray(n1), c[6] * 2); vd.ckOk[k] = 1; vwChunk(LY, k, c, a);
     STATS.ck = (STATS.ck || 0) + 1; STATS.ckB = (STATS.ckB || 0) + u.length;
-  })().catch(e => { console.warn(e); }).finally(() => t.pend.delete(k));
+  })().catch(e => { console.warn(e); ckFail(LY); }).finally(() => t.pend.delete(k));
   t.pend.set(k, p); return p;
+}
+// gói tọa độ tải lỗi: vẽ lại lớp sau 1,5 s, 3 s, 6 s… (tối đa 6 lần) để tải lại gói thiếu, khỏi bị mất nửa lớp
+function ckFail(LY) {
+  LY._ckFail = (LY._ckFail || 0) + 1; if (LY._ckRetry || (LY._ckTry || 0) >= 6) return;
+  const d = Math.min(15000, 1500 * 2 ** (LY._ckTry || 0)); LY._ckTry = (LY._ckTry || 0) + 1;
+  LY._ckRetry = setTimeout(() => { LY._ckRetry = 0; if (LY.gl && LY.visible) LY.gl.redraw(); }, d);
 }
 // các gói còn thiếu để vẽ/tra cứu trong khung [x0,y0,x1,y1] (tọa độ tương đối của lớp)
 function ckNeed(LY, x0, y0, x1, y1) {
@@ -999,7 +1011,7 @@ function getPack(url, type) {
       t.set(i + '_' + j, new Blob([u.subarray(o, o + len)], { type: type || PKTYPE })); o += len;
     }
     r.tiles = t; r.ok = true;
-  })().catch(() => { r.err = true; });
+  })().catch(() => { r.err = true; setTimeout(() => { if (PK.get(url) === r) PK.delete(url); }, 1000); });
   PK.set(url, r); return r;
 }
 /* Giải mã ô ảnh bằng createImageBitmap: chạy ngoài luồng chính, vẽ ra canvas không phải giải mã lại */
@@ -2143,7 +2155,7 @@ async function boot() {
 $('#btnPanel').onclick = () => { if (window.innerWidth <= 760) $('#panel').classList.toggle('open'); else document.body.classList.remove('nopanel'); };
 $('#panelClose').onclick = () => { if (window.innerWidth <= 760) $('#panel').classList.remove('open'); else document.body.classList.add('nopanel'); };
 boot();
-window.__QH = { map, layers, identify, STATS, qlen: () => Q.length,
+window.__QH = { map, layers, identify, STATS, qlen: () => Q.length, vw: () => VW.w.map(W => [W.dead ? 'x' : W.busy, [...W.ready].join('+')]),
   // dùng khi kiểm tra tự động (tools/qh.py check)
   pending: () => { let n = 0; for (const v of PK.values()) if (!v.ok && !v.err) n++; for (const l of layers) if (l.tile) n += l.tile.pend.size; return n; },
   show: (id, v) => { const LY = layers.find(l => l.id === id); if (LY) { setVisible(LY, v !== false); renderLayerList(); } return !!LY; },

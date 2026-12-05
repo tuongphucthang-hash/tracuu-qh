@@ -314,3 +314,8 @@ body.nopanel #opcol{--R:12px}
   body:has(#cmpsel.on) #opcol .optrack{height:clamp(56px,calc(100dvh - 574px),150px)}
 }
 @media (max-width:760px) and (max-height:700px){ #opUp,#opDn{display:none} #opcol .optrack{height:clamp(64px,calc(100dvh - 450px),150px)} }
+
+/* hộp "Đang tải": rộng theo chữ, không bị bẻ từng chữ một dòng trên điện thoại */
+#busy{width:max-content;max-width:calc(100vw - 24px)}
+#busyT{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+@media (max-width:760px){ #busy{top:70px;padding:9px 13px;font-size:12.5px} #busy .pg{width:64px} }

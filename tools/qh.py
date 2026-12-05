@@ -172,6 +172,10 @@ def cmd_check(a):
         got = pg.evaluate('() => window.__QH.layers.filter(l => l.builtIn).map(l => ({id: l.id, name: l.name, kind: l.kind, visible: l.visible}))')
         miss = [i for i in can if i not in [g['id'] for g in got]]
         for g in got: print(f"  ✓ {g['id']:<14}{g['kind']:<8}{'hiện' if g['visible'] else 'ẩn':<6}{g['name']}")
+        # ảnh tổng quan dựng sẵn phải khớp cách hiển thị mặc định, lệch thì trang bỏ không dùng → vẽ trực tiếp, tải rất chậm
+        bad_ovr = pg.evaluate('''() => window.__QH.layers.filter(l => l.tile && l.tile.ovr && l.tile.ovr.opt).map(l => { const was = l.visible; const ok = (function () { const o = l.tile.ovr.opt, h = l.vd.hidden;
+          return o.hidden.length === h.length && o.hidden.every((v, i) => !!v === !!h[i]) && (l.hatchMode || 'cad') === o.mode && !!l.showText === !!o.text; })(); return ok ? null : l.id; }).filter(Boolean)''')
+        if bad_ovr: errors.append('Ảnh tổng quan không khớp cách hiển thị mặc định (trang sẽ vẽ trực tiếp, rất chậm): ' + ', '.join(bad_ovr) + ' — dựng lại lớp bằng lệnh cad')
         if skip: print('  (không mở thử: ' + ', '.join(skip) + ' — phiên không có mật khẩu, lớp này không đổi nên không cần kiểm)')
         if a.only:
             for g in got: pg.evaluate(f"() => window.__QH.show({g['id']!r}, false)")

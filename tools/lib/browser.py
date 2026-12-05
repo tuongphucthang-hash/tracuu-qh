@@ -12,6 +12,10 @@ class _Quiet(http.server.SimpleHTTPRequestHandler):
 
 @contextlib.contextmanager
 def serve(root=REPO):
+    # luôn dựng lại index.html từ mã nguồn trước: ảnh tổng quan, chú giải, kiểm tra đều phải chạy đúng bản trang mới nhất
+    # (lần trước dựng ảnh tổng quan bằng trang cũ nên lệch cách ẩn lớp CAD, trang bỏ không dùng ảnh tổng quan → tải chậm)
+    if root == REPO:
+        import page; page.build()
     s = socket.socket(); s.bind(('127.0.0.1', 0)); port = s.getsockname()[1]; s.close()
     httpd = socketserver.ThreadingTCPServer(('127.0.0.1', port), functools.partial(_Quiet, directory=root))
     httpd.daemon_threads = True
