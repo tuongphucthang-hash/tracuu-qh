@@ -76,7 +76,17 @@ def cmd_cad(a):
     for t in a.sua_chu or []:
         if '=>' not in t: C.die('--sua-chu phải dạng "chữ cũ=>chữ mới"')
         fix.append(t.split('=>', 1))
-    cad.run(a.src, a.id, legend=a.legend, ovr=('auto' if a.ovr is None else a.ovr), skip=a.bo_lop, keep=a.khong_bo, zone=zone, nozone=a.khong_vung, fix=fix, nofix=a.khong_sua, **_common_layer_args(a))
+    style = {}
+    for t in a.net or []:   # "Lớp CAD=#màu,độ dày px[,vien]"
+        lay, _, v = t.rpartition('='); v = [x.strip() for x in v.split(',')]
+        if not lay or not v[0].startswith('#'): C.die('--net phải dạng "Lớp CAD=#rrggbb,1.6[,vien][,giunet]"')
+        style[lay] = {'color': v[0], **({'px': float(v[1])} if len(v) > 1 and v[1] else {}), **({'halo': True} if 'vien' in v[2:] else {}), **({'keep_lt': True} if 'giunet' in v[2:] else {})}
+    fills = []
+    for t in a.to_kin or []:   # "Lớp CAD của đường ranh|X,Y|#màu"
+        q = t.split('|')
+        if len(q) != 3: C.die('--to-kin phải dạng "Lớp ranh|X,Y|#màu"')
+        fills.append({'line': q[0], 'at': [float(v) for v in q[1].split(',')], 'like': q[2]})
+    cad.run(a.src, a.id, legend=a.legend, ovr=('auto' if a.ovr is None else a.ovr), skip=a.bo_lop, keep=a.khong_bo, zone=zone, nozone=a.khong_vung, fix=fix, nofix=a.khong_sua, only=a.chi_lop, style=style, fills=fills, **_common_layer_args(a))
     cmd_page(a)   # trang tải sẵn chỉ mục các lớp CAD: dựng lại cho khớp danh sách lớp
 
 
@@ -217,6 +227,9 @@ def main():
     q.add_argument('--khong-vung', action='store_true', help='thôi lọc theo vùng/dời đã nhớ')
     q.add_argument('--sua-chu', action='append', metavar='CŨ=>MỚI', help='sửa chữ sai trên bản vẽ, thay đúng nguyên văn (lặp lại được); được nhớ')
     q.add_argument('--khong-sua', action='store_true', help='thôi danh sách sửa chữ đã nhớ')
+    q.add_argument('--chi-lop', action='append', metavar='TÊN_LỚP_CAD', help='chỉ lấy các lớp CAD này (lặp lại được); được nhớ')
+    q.add_argument('--net', action='append', metavar='LỚP=#MÀU,PX[,vien]', help='đổi nét một lớp CAD cho rõ: màu, độ dày điểm ảnh, vien = viền trắng, giunet = giữ nét đứt CAD; được nhớ')
+    q.add_argument('--to-kin', action='append', metavar='LỚP_RANH|X,Y|#MÀU', help='tô kín vùng trong đường kín của lớp ranh bao điểm X,Y (VN-2000), theo vùng có sẵn cùng màu; được nhớ')
     q = sp.add_parser('raster'); q.add_argument('src', nargs='+'); layer_opts(q)
     q.add_argument('--legend-img', help='ảnh chú giải (jpg/png) hoặc đường dẫn data/… có sẵn')
     q.add_argument('--crs', default='vn2000', choices=['vn2000', 'vn2000-6', 'wgs84', 'utm48']); q.add_argument('--lon0', type=float, default=105.0)

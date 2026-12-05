@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tra cứu quy hoạch Hà Nội</title>
-<link rel="preload" href="data/qhtt_moi.bin" as="fetch" crossorigin="anonymous"><link rel="preload" href="data/rgpk.bin" as="fetch" crossorigin="anonymous">
+<link rel="preload" href="data/qhtt_moi.bin" as="fetch" crossorigin="anonymous"><link rel="preload" href="data/rgpk.bin" as="fetch" crossorigin="anonymous"><link rel="preload" href="data/rgxa.bin" as="fetch" crossorigin="anonymous">
 <link rel="preconnect" href="https://mt0.google.com"><link rel="preconnect" href="https://mt1.google.com"><link rel="preconnect" href="https://mt2.google.com"><link rel="preconnect" href="https://mt3.google.com">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1983,7 +1983,7 @@ class VData {
     const lb = lb0 || new Float64Array(nL * 4);
     for (let i = 0; i < nL; i++) {
       if (lb0) { const L = this.layers[this.lLayer[i]]; L.nL++; if (!L.nP) { const m = swc[L.i]; m.set(this.lColor[i], (m.get(this.lColor[i]) || 0) + 1); } continue; }
-      const k0 = this.lOff[i], k1 = this.lOff[i + 1], w = this.lW[i] / 2;
+      const k0 = this.lOff[i], k1 = this.lOff[i + 1], w = Math.max(0, this.lW[i]) / 2;
       let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity;
       for (let k = k0; k < k1; k++) { const x = C[2 * k], y = C[2 * k + 1]; if (x < a0) a0 = x; if (x > a1) a1 = x; if (y < b0) b0 = y; if (y > b1) b1 = y; }
       lb[4 * i] = a0 - w; lb[4 * i + 1] = b0 - w; lb[4 * i + 2] = a1 + w; lb[4 * i + 3] = b1 + w;
@@ -2475,7 +2475,7 @@ function drawVector(ctx, vd, T, o) {
   for (const id of ids) if (drawPoly(id) === true && vd.woL) wos.push(id);
   /* đường */
   const lids = vd.idxL.search(x0 - pad, y0 - pad, x1 + pad, y1 + pad); if (LRK) lids.sort((p, q) => LRK[p] - LRK[q]); else lids.sort((p, q) => p - q);
-  const LB = vd.lBox; const baseW = z >= 16 ? 1.2 : z >= 14 ? 1 : z >= 12 ? 0.8 : 0.6;
+  const LB = vd.lBox; const baseW = z >= 16 ? 1.2 : z >= 14 ? 1 : z >= 12 ? 0.8 : 0.6, pxK = z >= 16 ? 1.5 : z >= 14 ? 1.25 : 1;
   let key = '', open = false;
   const lineOk = id => {
     if (hid[vd.lLayer[id]]) return false;
@@ -2484,7 +2484,7 @@ function drawVector(ctx, vd, T, o) {
     return !(w < 0.8 && h < 0.8);
   };
   const lineStyle = id => {
-    const col = c7(vd.lColor[id], LS && LS[id]), lw = vd.lW[id] > 0 ? Math.max(baseW, vd.lW[id] * s) : baseW, lt = vd.lLt[id];
+    const W = vd.lW[id], col = c7(vd.lColor[id], LS && LS[id]), lw = W < 0 ? -W * pxK : W > 0 ? Math.max(baseW, W * s) : baseW, lt = vd.lLt[id]; // W < 0: độ dày tính bằng điểm ảnh (nét đã đổi cho rõ)
     const dash = lt >= 0 ? canvasDash(vd.lts[lt], s, 4 * (T.dk || 1)) : null;
     return [col + '|' + lw.toFixed(2) + '|' + (dash ? lt : -1), col, lw, dash];
   };

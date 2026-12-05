@@ -24,6 +24,13 @@ if (skip.length) {
   for (const s of skip) offLayers.add(s);
   console.log('bỏ theo yêu cầu:', skip.map(s => have.size && !have.has(s) ? s + ' (không có trong bản vẽ)' : s).join(' ; '));
 }
+// QH_ONLY: chỉ lấy các lớp CAD này (mỗi tên một dòng), các lớp khác coi như đang tắt
+const only = (process.env.QH_ONLY || '').split('\n').map(s => s.trim()).filter(Boolean);
+if (only.length) {
+  const keep = new Set(only), all = (db.tables && db.tables.LAYER && db.tables.LAYER.entries || []).map(l => l.name);
+  for (const n of all) if (!keep.has(n)) offLayers.add(n);
+  console.log('chỉ lấy lớp:', only.map(s => all.length && !all.includes(s) ? s + ' (không có trong bản vẽ)' : s).join(' ; '));
+}
 const diag = { rings: 0, open: 0 };
 // QH_ZONE: lọc theo vùng / dời lớp — JSON {drop:[[x0,y0,x1,y1]...], keep:[...], out:[[...]...], shift:[dx,dy]} (tọa độ bản vẽ gốc)
 let zone = null; try { if (process.env.QH_ZONE) zone = JSON.parse(process.env.QH_ZONE); } catch (e) { console.error('QH_ZONE sai:', e.message); process.exit(2); }
