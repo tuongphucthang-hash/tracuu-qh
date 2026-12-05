@@ -285,3 +285,32 @@ body.nopanel #opcol{--R:12px}
   #opbar select{max-width:42%;min-width:0;flex:0 1 auto}
   #opbar input[type=range]{flex:1;width:auto;min-width:60px}
 }
+
+/* ---- gọn giao diện (12/2026) ---- */
+/* lớp đang tắt: thẻ chỉ còn tên, bật lên mới hiện độ đậm và các nút */
+.lay.off .op,.lay.off .acts,.lay.off .seg,.lay.off .cadl{display:none}
+.lay.off .hd{padding-bottom:8px}
+.lay.off .nm small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:760px){
+  /* bảng lớp đóng thì ẩn hẳn (Safari iPhone vẫn vẽ trang dưới thanh địa chỉ nổi, bảng trượt xuống còn ló lên) */
+  #panel{visibility:hidden;transition:transform .2s,visibility 0s .2s}
+  #panel.open{visibility:visible;transition:transform .2s}
+  /* thẻ lớp gọn: mô tả một dòng, các nút một hàng vuốt ngang */
+  .lay .hd{padding:7px 8px 3px 10px}
+  .lay .nm small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lay .op{padding:0 10px 6px}
+  .lay .acts{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:0 8px 8px;-webkit-overflow-scrolling:touch}
+  .lay .acts::-webkit-scrollbar{display:none}
+  .lay .acts .chip,.lay .seg .chip{flex:none}
+  /* thanh chọn lớp so sánh vừa khít màn hình (trước đây rộng quá làm cả trang bị thu nhỏ) */
+  #cmpsel{left:12px;right:12px;transform:none;top:64px;padding:6px;gap:6px}
+  #cmpsel span{display:none}
+  #cmpsel select{flex:1;max-width:none;min-width:0;font-size:14px;padding:0 4px}
+  body:has(#cmpsel.on) #opcol{top:114px}
+  /* điện thoại phóng to/thu nhỏ bằng hai ngón: bỏ nút +/−, hạ cột công cụ xuống để không chồng cột độ đậm */
+  .leaflet-control-zoom{display:none}
+  .tools{bottom:58px}
+  #opcol .optrack{height:clamp(64px,calc(100dvh - 524px),150px)}
+  body:has(#cmpsel.on) #opcol .optrack{height:clamp(56px,calc(100dvh - 574px),150px)}
+}
+@media (max-width:760px) and (max-height:700px){ #opUp,#opDn{display:none} #opcol .optrack{height:clamp(64px,calc(100dvh - 450px),150px)} }

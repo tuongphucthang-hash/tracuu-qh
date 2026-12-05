@@ -215,6 +215,7 @@ class VData {
     this.ox = h.origin[0]; this.oy = h.origin[1];
     this.layers = h.layers.map(([n, c], i) => ({ n, c, i, nP: 0, nL: 0, nT: 0, sw: c, land: landName(n) }));
     this.hidden = new Uint8Array(this.layers.length);
+    for (const i of h.hl || []) if (i < this.hidden.length) this.hidden[i] = 1; // lớp CAD tắt sẵn (khung tên, bảng chú giải cạnh bản đồ)
     this.pats = h.pats || []; this.lts = h.lts || []; this.texts = h.texts || [];
     this.pa = h.pa || null; this.la = h.la || null;
     // che nền (wipeout): chỉ số gốc vùng → [số đường vẽ trước nó, hết vùng của ký hiệu, hết đường của ký hiệu]
@@ -1154,7 +1155,12 @@ const visLayers = () => layers.filter(l => l.visible).sort((p, q) => (q.gl.optio
 function actLayer() { const v = visLayers(); let L = v.find(l => l.id === ACT); if (!L && v.length) { L = v[0]; ACT = L.id; } return L || null; }
 function setAct(LY) { ACT = LY ? LY.id : null; store.set('act', ACT); opbarSync(); }
 // tên ngắn hiện trên ô lớp: "QHTT trình" → "Trình", "QHTT mới nhất" → "Mới"
-function shortName(n) { const w = String(n || '').replace(/^\s*QHTT\s*/i, '').trim().split(/\s+/)[0] || String(n || ''); const t = w.length > 7 ? w.slice(0, 6) + '…' : w; return t.charAt(0).toUpperCase() + t.slice(1); }
+// "Ranh giới phân khu (RGPK)" → "RGPK", "Phân chia 9 cực" → "9 cực", "Ranh giới xã, phường" → "Xã"
+function shortName(n) {
+  n = String(n || '').trim(); const ab = n.match(/\(([^)]{2,7})\)/); if (ab) return ab[1];
+  const c = n.match(/\d+\s*cực/i); if (c) return c[0].replace(/\s+/, ' ');
+  const w = n.replace(/^\s*(QHTT|Ranh giới|Phân chia)\s*/i, '').split(/[\s,]+/)[0] || n; const t = w.length > 7 ? w.slice(0, 6) + '…' : w; return t.charAt(0).toUpperCase() + t.slice(1);
+}
 function opShow(v) {
   const pct = Math.round(v * 100), tr = $('#opTrack'), H = tr.clientHeight || 150, pad = 13, y = pad + (1 - v) * (H - 2 * pad);
   $('#opKnob').style.top = y + 'px'; $('#opKnob').textContent = pct; $('#opFill').style.height = Math.max(0, H - pad - y) + 'px';
@@ -1162,7 +1168,7 @@ function opShow(v) {
 }
 function opbarSync() {
   const col = $('#opcol'), L = actLayer(); col.classList.toggle('on', !!L);
-  document.querySelectorAll('#layers .lay').forEach(c => c.classList.toggle('act', !!L && c.dataset.id === L.id));
+  document.querySelectorAll('#layers .lay').forEach(c => { c.classList.toggle('act', !!L && c.dataset.id === L.id); const l = layers.find(x => x.id === c.dataset.id); c.classList.toggle('off', !!l && !l.visible); }); // lớp tắt: thẻ thu gọn
   if (!L) return;
   const v = visLayers(), b = $('#opLay');
   $('#opLayT').textContent = shortName(L.name); b.classList.toggle('one', v.length < 2);
@@ -1218,7 +1224,7 @@ function zoomTo(LY) {
 function renderLayerList() {
   const el = $('#layers');
   el.innerHTML = layers.slice().reverse().map(LY => `
-    <div class="lay" data-id="${esc(LY.id)}">
+    <div class="lay${LY.visible ? '' : ' off'}" data-id="${esc(LY.id)}">
       <div class="hd"><label class="tg" title="Bật/tắt lớp"><input type="checkbox" data-a="vis" ${LY.visible ? 'checked' : ''} aria-label="Bật tắt ${esc(LY.name)}"><span></span></label>
         <div class="nm">${esc(LY.name)}<small>${esc(LY.sub || '')}</small></div></div>
       <div class="op">Độ đậm <input type="range" min="0" max="1" step="0.01" value="${LY.opacity}" data-a="op" aria-label="Độ đậm của lớp"><span>${Math.round(LY.opacity * 100)}%</span></div>
@@ -1647,7 +1653,7 @@ function cmpOn() {
 }
 function cmpOff() {
   if (!CMP) return; layers.forEach(LY => { const c = LY.gl.getContainer && LY.gl.getContainer(); if (c) c.style.clip = ''; });
-  CMP = null; $('#cmp').classList.remove('on'); $('#cmpsel').classList.remove('on'); $('#tCmp').classList.remove('on');
+  CMP = null; $('#cmp').classList.remove('on'); $('#cmpsel').classList.remove('on'); $('#tCmp').classList.remove('on'); opbarSync();
 }
 function cmpUpdate() {
   if (!CMP) return;

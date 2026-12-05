@@ -129,23 +129,70 @@ def restyle_lines(h, A, style):
     return cnt
 
 
-def drop_masks(h, A):
-    """Bỏ mọi vùng che nền (wipeout, nền chữ ACET-TEXTMASK): lớp phủ lên lớp khác thì nền trắng sẽ che mất bản đồ bên dưới."""
-    keep = A['pPat'] != -2
-    if keep.all(): return 0
-    C = A['C'].reshape(-1, 2); pr, ro = A['pRing'], A['ringOff']
-    rings = [C[ro[r]:ro[r + 1]] for p in np.where(keep)[0] for r in range(pr[p], pr[p + 1])]
-    nr = np.array([pr[p + 1] - pr[p] for p in np.where(keep)[0]], np.int64)
+def drop_items(h, A, kp, kl, kt=None):
+    """Bỏ vùng/đường/chữ theo mặt nạ giữ (kp, kl, kt: mảng bool), dựng lại mảng tọa độ và chỉ số vùng che (wo)."""
+    C = A['C'].reshape(-1, 2); pr, ro, lo = A['pRing'], A['ringOff'], A['lOff']
+    ip, il = np.where(kp)[0], np.where(kl)[0]
+    rings = [C[ro[r]:ro[r + 1]] for p in ip for r in range(pr[p], pr[p + 1])]
+    nr = [int(pr[p + 1] - pr[p]) for p in ip]
+    segs = [C[lo[j]:lo[j + 1]] for j in il]
     Cp = np.concatenate(rings) if rings else np.zeros((0, 2), np.float32)
-    lines = C[A['lOff'][0]:A['lOff'][-1]] if h['nL'] else np.zeros((0, 2), np.float32)
     A['ringOff'] = np.concatenate([[0], np.cumsum([len(r) for r in rings])]).astype(np.uint32)
     A['pRing'] = np.concatenate([[0], np.cumsum(nr)]).astype(np.uint32)
-    A['lOff'] = (A['lOff'] - A['lOff'][0] + len(Cp)).astype(np.uint32)
-    A['C'] = np.concatenate([Cp.reshape(-1), lines.reshape(-1)]).astype(np.float32)
-    for k_ in ('pLayer', 'pColor', 'pPat', 'pArea'): A[k_] = A[k_][keep]
-    n = int((~keep).sum()); h['nP'] = int(keep.sum()); h['nRings'] = len(rings); h['nC'] = len(A['C']) // 2; h.pop('wo', None)
+    A['lOff'] = (len(Cp) + np.concatenate([[0], np.cumsum([len(x) for x in segs])])).astype(np.uint32)
+    A['C'] = np.concatenate([Cp.reshape(-1)] + [x.reshape(-1) for x in segs]).astype(np.float32) if segs or rings else np.zeros(0, np.float32)
+    for k_ in ('pLayer', 'pColor', 'pPat', 'pArea'): A[k_] = A[k_][kp]
+    for k_ in ('lLayer', 'lColor', 'lLt', 'lW', 'lZ'): A[k_] = A[k_][kl]
+    if h.get('wo'):   # chỉ số biên là "đếm số phần tử trước nó" (biên mở)
+        cp = np.concatenate([[0], np.cumsum(kp)]); cl = np.concatenate([[0], np.cumsum(kl)])
+        h['wo'] = [[int(cp[w[0]]), int(cl[w[1]]), int(cp[w[2]]), int(cl[w[3]])] for w in h['wo'] if kp[w[0]]]
+        if not h['wo']: h.pop('wo')
+    if kt is not None: h['texts'] = [t for t, k_ in zip(h['texts'], kt) if k_]
+    h['nP'] = int(kp.sum()); h['nL'] = int(kl.sum()); h['nRings'] = len(rings); h['nC'] = len(A['C']) // 2
+
+
+def drop_masks(h, A):
+    """Bỏ mọi vùng che nền (wipeout, nền chữ ACET-TEXTMASK): lớp phủ lên lớp khác thì nền trắng sẽ che mất bản đồ bên dưới."""
+    kp = A['pPat'] != -2
+    if kp.all(): return 0
+    n = int((~kp).sum()); drop_items(h, A, kp, np.ones(h['nL'], bool))
     print(f'  bỏ {n} vùng che nền', flush=True)
     return n
+
+
+HIDE_LAYER = 'Khung bản vẽ, bảng chú giải (ẩn)'
+
+
+def hide_items(h, A, hide):
+    """Ẩn khỏi bản đồ phần thừa của bản vẽ: khung tên, bảng chú giải đặt cạnh bản đồ, rác ở tọa độ rất xa.
+    hide = {boxes: [[x0,y0,x1,y1], …] (VN-2000): đối tượng nằm gọn trong khung chuyển sang một lớp CAD riêng, mặc định tắt
+            (vẫn giữ trong dữ liệu để dựng chú giải từ bảng chú giải của bản vẽ, người xem bật lại được ở "Lớp CAD");
+            keep: [x0,y0,x1,y1]: đối tượng nằm hẳn ngoài khung này (rác tọa độ xa) thì bỏ hẳn}."""
+    if not hide: return 0
+    ox, oy = h['origin']; C = A['C'].reshape(-1, 2); pr, ro, lo = A['pRing'], A['ringOff'], A['lOff']
+    B = [(b[0] - ox, b[1] - oy, b[2] - ox, b[3] - oy) for b in hide.get('boxes') or []]
+    K = hide.get('keep'); K = (K[0] - ox, K[1] - oy, K[2] - ox, K[3] - oy) if K else None
+    def far(x0, y0, x1, y1): return bool(K) and (x1 < K[0] or x0 > K[2] or y1 < K[1] or y0 > K[3])
+    def inb(x0, y0, x1, y1): return any(b[0] <= x0 and x1 <= b[2] and b[1] <= y0 and y1 <= b[3] for b in B)
+    def bbx(q): return (*q.min(0), *q.max(0)) if len(q) else (0, 0, 0, 0)
+    pb = [bbx(C[ro[pr[p]]:ro[pr[p + 1]]]) for p in range(h['nP'])]
+    lb = [bbx(C[lo[j]:lo[j + 1]]) for j in range(h['nL'])]
+    T = h.get('texts') or []
+    kp = np.array([not far(*b) for b in pb], bool); kl = np.array([not far(*b) for b in lb], bool); kt = [not far(t[0], t[1], t[0], t[1]) for t in T]
+    nfar = int((~kp).sum() + (~kl).sum() + kt.count(False))
+    hp = np.array([inb(*b) for b in pb], bool); hl = np.array([inb(*b) for b in lb], bool)
+    nh = int((hp & kp).sum() + (hl & kl).sum())
+    if B:
+        names = [n for n, c in h['layers']]
+        if HIDE_LAYER not in names: h['layers'].append([HIDE_LAYER, 0x808080])
+        hi = [n for n, c in h['layers']].index(HIDE_LAYER)
+        A['pLayer'][hp] = hi; A['lLayer'][hl] = hi
+        for t in T:
+            if inb(t[0], t[1], t[0], t[1]): t[8] = hi; nh += 1
+        h['hl'] = sorted(set(h.get('hl') or []) | {hi})
+    if nfar: drop_items(h, A, kp, kl, kt)
+    print(f'  ẩn {nh} đối tượng thừa (khung tên, bảng chú giải cạnh bản đồ) vào lớp CAD tắt sẵn' + (f'; bỏ {nfar} đối tượng ở tọa độ rất xa' if nfar else ''), flush=True)
+    return nh + nfar
 
 
 def restyle_texts(h, tstyle):
@@ -166,11 +213,12 @@ def restyle_texts(h, tstyle):
     return n
 
 
-def prepare(vdjson, fix=None, style=None, fills=None, tstyle=None, nomask=False):
+def prepare(vdjson, fix=None, style=None, fills=None, tstyle=None, nomask=False, hide=None):
     h, A = read(vdjson)
     A = {k: np.array(v) for k, v in A.items()}
     n = clean_texts(h, fix)
     if n: print(f'  sửa {n} dòng chữ (khoảng trắng thừa, danh sách sửa chữ)', flush=True)
+    hide_items(h, A, hide)
     if nomask: drop_masks(h, A)
     add_fills(h, A, fills)
     restyle_lines(h, A, style)
@@ -290,7 +338,7 @@ def write_overview(d, pngdir, tiles, key):
     return keep, tot
 
 
-def run(src, lid, name=None, sub=None, legend=None, z=None, visible=None, opacity=None, ovr='auto', skip=None, keep=False, zone=None, nozone=False, fix=None, nofix=False, only=None, style=None, fills=None, tstyle=None, nomask=None, nostyle=False):
+def run(src, lid, name=None, sub=None, legend=None, z=None, visible=None, opacity=None, ovr='auto', skip=None, keep=False, zone=None, nozone=False, fix=None, nofix=False, only=None, style=None, fills=None, tstyle=None, nomask=None, nostyle=False, hide=None):
     """skip: lớp CAD bỏ đi (nhớ trong danh sách lớp, lần cập nhật sau tự bỏ tiếp); keep=True: thôi bỏ, lấy lại hết."""
     if not os.path.exists(src): die('không thấy tệp ' + src)
     old = next((c for c in catalog()['layers'] if c['id'] == lid), None) or {}
@@ -305,9 +353,10 @@ def run(src, lid, name=None, sub=None, legend=None, z=None, visible=None, opacit
     style = dict({} if nostyle else (old.get('style') or {}), **(style or {}))
     tstyle = dict({} if nostyle else (old.get('tstyle') or {}), **(tstyle or {}))
     nomask = old.get('nomask', False) if nomask is None else nomask
+    hide = old.get('hide') if hide is None else (hide or None)
     fills = (old.get('fills') or []) + [f for f in (fills or []) if f not in (old.get('fills') or [])]
     vdjson = to_vd(src, lid, name, skip, zone, only)
-    hdr, idx, payload = prepare(vdjson, fix, style, fills, tstyle, nomask)
+    hdr, idx, payload = prepare(vdjson, fix, style, fills, tstyle, nomask, hide)
     cat = catalog(); d = layer_dir(cat, lid, 'cad')   # lớp đã có thì ghi đè đúng thư mục cũ
     key = new_key(d)                                   # khóa mới cho lớp, bọc bằng khóa công khai của trang
     write_chunks(d, payload, key)
@@ -321,7 +370,7 @@ def run(src, lid, name=None, sub=None, legend=None, z=None, visible=None, opacit
     else: e.pop('zone', None)
     if fix: e['fix'] = fix
     else: e.pop('fix', None)
-    for k_, v_ in (('only', only), ('style', style), ('fills', fills), ('tstyle', tstyle), ('nomask', nomask)):
+    for k_, v_ in (('only', only), ('style', style), ('fills', fills), ('tstyle', tstyle), ('nomask', nomask), ('hide', hide)):
         if v_: e[k_] = v_
         else: e.pop(k_, None)
     save_catalog(cat)

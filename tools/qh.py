@@ -86,12 +86,15 @@ def cmd_cad(a):
         lay, _, v = t.rpartition('='); v = [x.strip() for x in v.split(',')]
         if not lay: C.die('--chu phải dạng "Lớp CAD=1.5,dam,nhan"')
         tstyle[lay] = {**({'scale': float(v[0])} if v[0] else {}), **({'bold': True} if 'dam' in v[1:] else {}), **({'label': x for x in v[1:] if x in ('nhan', 'nhanto', 'vong')})}
+    hide = None
+    if a.an_khung or a.giu_khung or a.khong_an:
+        hide = {} if a.khong_an else {**({'boxes': [box(b) for b in a.an_khung]} if a.an_khung else {}), **({'keep': box(a.giu_khung)} if a.giu_khung else {})}
     fills = []
     for t in a.to_kin or []:   # "Lớp CAD của đường ranh|X,Y|#màu"
         q = t.split('|')
         if len(q) != 3: C.die('--to-kin phải dạng "Lớp ranh|X,Y|#màu"')
         fills.append({'line': q[0], 'at': [float(v) for v in q[1].split(',')], 'like': q[2]})
-    cad.run(a.src, a.id, legend=a.legend, ovr=('auto' if a.ovr is None else a.ovr), skip=a.bo_lop, keep=a.khong_bo, zone=zone, nozone=a.khong_vung, fix=fix, nofix=a.khong_sua, only=a.chi_lop, style=style, fills=fills, tstyle=tstyle, nomask=(True if a.bo_nen_chu else None), nostyle=a.khong_net, **_common_layer_args(a))
+    cad.run(a.src, a.id, legend=a.legend, ovr=('auto' if a.ovr is None else a.ovr), skip=a.bo_lop, keep=a.khong_bo, zone=zone, nozone=a.khong_vung, fix=fix, nofix=a.khong_sua, only=a.chi_lop, style=style, fills=fills, tstyle=tstyle, nomask=(True if a.bo_nen_chu else None), nostyle=a.khong_net, hide=hide, **_common_layer_args(a))
     cmd_page(a)   # trang tải sẵn chỉ mục các lớp CAD: dựng lại cho khớp danh sách lớp
 
 
@@ -237,6 +240,9 @@ def main():
     q.add_argument('--chu', action='append', metavar='LỚP=HỆ_SỐ[,dam][,nhan|nhanto|vong]', help='kiểu chữ một lớp CAD: phóng cỡ, đậm, nhãn tên (giữ cỡ dễ đọc khi phóng); được nhớ')
     q.add_argument('--bo-nen-chu', action='store_true', help='bỏ nền trắng che dưới chữ (wipeout, text mask); được nhớ')
     q.add_argument('--khong-net', action='store_true', help='thôi các kiểu nét/kiểu chữ đã nhớ (về như CAD)')
+    q.add_argument('--an-khung', action='append', metavar='X0,Y0,X1,Y1', help='ẩn khỏi bản đồ mọi thứ nằm gọn trong khung (khung tên, bảng chú giải cạnh bản đồ); lặp lại được; được nhớ')
+    q.add_argument('--giu-khung', metavar='X0,Y0,X1,Y1', help='ẩn mọi thứ nằm hẳn ngoài khung này (rác ở tọa độ rất xa); được nhớ')
+    q.add_argument('--khong-an', action='store_true', help='thôi ẩn khung đã nhớ')
     q.add_argument('--to-kin', action='append', metavar='LỚP_RANH|X,Y|#MÀU', help='tô kín vùng trong đường kín của lớp ranh bao điểm X,Y (VN-2000), theo vùng có sẵn cùng màu; được nhớ')
     q = sp.add_parser('raster'); q.add_argument('src', nargs='+'); layer_opts(q)
     q.add_argument('--legend-img', help='ảnh chú giải (jpg/png) hoặc đường dẫn data/… có sẵn')

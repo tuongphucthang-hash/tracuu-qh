@@ -57,6 +57,7 @@ def build(lid, quiet=False):
     X0, Y0, X1, Y1 = qh['x'] - 120, bot, a['x'] + 1300, max(t['y'] for t in lab) + 120
     with browser.serve() as url, browser.page(url, tiler=True, viewport=(800, 600), dpr=1) as (pg, errors):
         pg.evaluate(f'() => window.__QH.tiler.loadAll({json.dumps(lid)})')
+        pg.evaluate(f'() => window.__QH.layers.find(l => l.id === {json.dumps(lid)}).vd.hidden.fill(0)')   # bảng chú giải có thể nằm trong lớp CAD tắt sẵn
         geo, lgeo = pg.evaluate('''([id, x0, y0, x1, y1]) => { const v = window.__QH.layers.find(l => l.id === id).vd, B = v.pBox, LB = v.lBox;
           const f = (idx, B) => idx.search(x0 - v.ox, y0 - v.oy, x1 - v.ox, y1 - v.oy).map(i => [B[4*i] + v.ox, B[4*i+1] + v.oy, B[4*i+2] + v.ox, B[4*i+3] + v.oy]);
           return [f(v.idxP, B), f(v.idxL, LB)]; }''', [lid, X0, Y0, X1, Y1])
@@ -195,6 +196,7 @@ def build_column(src_lid, dst_lid, box, title, tab_name, quiet=False):
     xl = min(t['x'] for t in lab)
     with browser.serve() as url, browser.page(url, tiler=True, viewport=(800, 600), dpr=1) as (pg, errors):
         pg.evaluate(f'() => window.__QH.tiler.loadAll({json.dumps(src_lid)})')
+        pg.evaluate(f'() => window.__QH.layers.find(l => l.id === {json.dumps(src_lid)}).vd.hidden.fill(0)')
         geo = pg.evaluate('''([id, x0, y0, x1, y1]) => { const v = window.__QH.layers.find(l => l.id === id).vd, B = v.pBox;
           return v.idxP.search(x0 - v.ox, y0 - v.oy, x1 - v.ox, y1 - v.oy).map(i => [B[4*i] + v.ox, B[4*i+1] + v.oy, B[4*i+2] + v.ox, B[4*i+3] + v.oy]); }''', [src_lid, x0, y0, xl, y1])
         sw = [g for g in geo if g[2] <= xl and g[2] - g[0] > 100]
