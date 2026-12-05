@@ -108,9 +108,11 @@ def restyle_lines(h, A, style):
         if st.get('px'):
             A['lW'][m] = -float(st['px'])
             if not st.get('keep_lt'): A['lLt'][m] = -1     # keep_lt: giữ kiểu nét đứt của CAD
-        if st.get('halo'): halo += [(int(j), -(float(st.get('px') or 1.2) + 2.4)) for j in np.where(m)[0]]
+        if st.get('halo'):
+            hc = _rgb(st['halo']) if isinstance(st['halo'], str) else 0xffffff
+            halo += [(int(j), -(float(st.get('px') or 1.2) + (2.4 if hc == 0xffffff else 1.4)), hc) for j in np.where(m)[0]]
     if halo:
-        idx = np.array([j for j, _ in halo]); k = len(idx)
+        idx = np.array([j for j, _, _ in halo]); k = len(idx)
         segs = [C[lo[j]:lo[j + 1]] for j in idx]; n = sum(len(x) for x in segs)
         # nét viền đứng đầu danh sách đường: dựng lại tọa độ các đường cho liền mạch (vùng giữ nguyên ở đầu)
         old = [C[lo[j]:lo[j + 1]] for j in range(h['nL'])]
@@ -118,22 +120,61 @@ def restyle_lines(h, A, style):
         allL = segs + old
         A['lOff'] = (len(Cp) + np.cumsum([0] + [len(x) for x in allL])).astype(np.uint32)
         A['C'] = np.concatenate([Cp.reshape(-1)] + [x.reshape(-1) for x in allL]).astype(np.float32)
-        A['lLayer'] = np.concatenate([A['lLayer'][idx], A['lLayer']]); A['lColor'] = np.concatenate([np.full(k, 0xffffff, np.uint32), A['lColor']])
-        A['lLt'] = np.concatenate([np.full(k, -1, np.int16), A['lLt']]); A['lW'] = np.concatenate([np.array([w for _, w in halo], np.float32), A['lW']])
+        A['lLayer'] = np.concatenate([A['lLayer'][idx], A['lLayer']]); A['lColor'] = np.concatenate([np.array([c for _, _, c in halo], np.uint32), A['lColor']])
+        A['lLt'] = np.concatenate([np.full(k, -1, np.int16), A['lLt']]); A['lW'] = np.concatenate([np.array([w for _, w, _ in halo], np.float32), A['lW']])
         A['lZ'] = np.concatenate([A['lZ'][idx], A['lZ']])
         h['nL'] += k; h['nC'] = len(A['C']) // 2
         if h.get('wo'): h['wo'] = [[w[0], w[1] + k, w[2], w[3] + k] for w in h['wo']]
-    print(f'  đổi nét {cnt} đường' + (f' (thêm viền trắng)' if halo else ''), flush=True)
+    print(f'  đổi nét {cnt} đường' + (' (thêm viền)' if halo else ''), flush=True)
     return cnt
 
 
-def prepare(vdjson, fix=None, style=None, fills=None):
+def drop_masks(h, A):
+    """Bỏ mọi vùng che nền (wipeout, nền chữ ACET-TEXTMASK): lớp phủ lên lớp khác thì nền trắng sẽ che mất bản đồ bên dưới."""
+    keep = A['pPat'] != -2
+    if keep.all(): return 0
+    C = A['C'].reshape(-1, 2); pr, ro = A['pRing'], A['ringOff']
+    rings = [C[ro[r]:ro[r + 1]] for p in np.where(keep)[0] for r in range(pr[p], pr[p + 1])]
+    nr = np.array([pr[p + 1] - pr[p] for p in np.where(keep)[0]], np.int64)
+    Cp = np.concatenate(rings) if rings else np.zeros((0, 2), np.float32)
+    lines = C[A['lOff'][0]:A['lOff'][-1]] if h['nL'] else np.zeros((0, 2), np.float32)
+    A['ringOff'] = np.concatenate([[0], np.cumsum([len(r) for r in rings])]).astype(np.uint32)
+    A['pRing'] = np.concatenate([[0], np.cumsum(nr)]).astype(np.uint32)
+    A['lOff'] = (A['lOff'] - A['lOff'][0] + len(Cp)).astype(np.uint32)
+    A['C'] = np.concatenate([Cp.reshape(-1), lines.reshape(-1)]).astype(np.float32)
+    for k_ in ('pLayer', 'pColor', 'pPat', 'pArea'): A[k_] = A[k_][keep]
+    n = int((~keep).sum()); h['nP'] = int(keep.sum()); h['nRings'] = len(rings); h['nC'] = len(A['C']) // 2; h.pop('wo', None)
+    print(f'  bỏ {n} vùng che nền', flush=True)
+    return n
+
+
+def restyle_texts(h, tstyle):
+    """Kiểu chữ theo lớp CAD: {lớp: {scale: hệ số cỡ chữ, bold, label: 'nhan'|'nhanto'|'vong'}}.
+    label = nhãn tên: trang giữ cỡ chữ trong khoảng dễ đọc (nhan 12–17 px, nhanto 13–24 px) khi phóng to/thu nhỏ."""
+    if not tstyle: return 0
+    L = [n for n, c in h['layers']]; n = 0
+    for t in h.get('texts') or []:
+        st = tstyle.get(L[t[8]])
+        if not st: continue
+        if st.get('scale') and t[2] > 0: t[2] = round(t[2] * float(st['scale']), 3)
+        if st.get('bold'): t[7] |= 2
+        if st.get('label') == 'nhan': t[7] |= 8
+        if st.get('label') == 'nhanto': t[7] |= 16
+        if st.get('label') == 'vong': t[7] |= 8 | 32          # số trong vòng tròn
+        n += 1
+    print(f'  đổi kiểu {n} chữ', flush=True)
+    return n
+
+
+def prepare(vdjson, fix=None, style=None, fills=None, tstyle=None, nomask=False):
     h, A = read(vdjson)
     A = {k: np.array(v) for k, v in A.items()}
     n = clean_texts(h, fix)
     if n: print(f'  sửa {n} dòng chữ (khoảng trắng thừa, danh sách sửa chữ)', flush=True)
+    if nomask: drop_masks(h, A)
     add_fills(h, A, fills)
     restyle_lines(h, A, style)
+    restyle_texts(h, tstyle)
     nP, nL, nR, nC = h['nP'], h['nL'], h['nRings'], h['nC']
     if h.get('pa') or h.get('la'): die('bản vẽ có kiểu dữ liệu chưa hỗ trợ (pa/la)')
     C = A['C'].reshape(-1, 2); pr, ro, lo = A['pRing'], A['ringOff'], A['lOff']
@@ -249,7 +290,7 @@ def write_overview(d, pngdir, tiles, key):
     return keep, tot
 
 
-def run(src, lid, name=None, sub=None, legend=None, z=None, visible=None, opacity=None, ovr='auto', skip=None, keep=False, zone=None, nozone=False, fix=None, nofix=False, only=None, style=None, fills=None):
+def run(src, lid, name=None, sub=None, legend=None, z=None, visible=None, opacity=None, ovr='auto', skip=None, keep=False, zone=None, nozone=False, fix=None, nofix=False, only=None, style=None, fills=None, tstyle=None, nomask=None, nostyle=False):
     """skip: lớp CAD bỏ đi (nhớ trong danh sách lớp, lần cập nhật sau tự bỏ tiếp); keep=True: thôi bỏ, lấy lại hết."""
     if not os.path.exists(src): die('không thấy tệp ' + src)
     old = next((c for c in catalog()['layers'] if c['id'] == lid), None) or {}
@@ -261,10 +302,12 @@ def run(src, lid, name=None, sub=None, legend=None, z=None, visible=None, opacit
     if src.lower().endswith('.json') and skip: print('  (tệp .json đã chuyển sẵn: không bỏ được lớp, cần tệp DWG/DXF gốc)')
     # chỉ lấy lớp CAD / đổi nét / tô kín: nhớ trong danh sách lớp (only, style, fills)
     only = only if only is not None else (old.get('only') or [])
-    style = dict(old.get('style') or {}, **(style or {}))
+    style = dict({} if nostyle else (old.get('style') or {}), **(style or {}))
+    tstyle = dict({} if nostyle else (old.get('tstyle') or {}), **(tstyle or {}))
+    nomask = old.get('nomask', False) if nomask is None else nomask
     fills = (old.get('fills') or []) + [f for f in (fills or []) if f not in (old.get('fills') or [])]
     vdjson = to_vd(src, lid, name, skip, zone, only)
-    hdr, idx, payload = prepare(vdjson, fix, style, fills)
+    hdr, idx, payload = prepare(vdjson, fix, style, fills, tstyle, nomask)
     cat = catalog(); d = layer_dir(cat, lid, 'cad')   # lớp đã có thì ghi đè đúng thư mục cũ
     key = new_key(d)                                   # khóa mới cho lớp, bọc bằng khóa công khai của trang
     write_chunks(d, payload, key)
@@ -278,7 +321,7 @@ def run(src, lid, name=None, sub=None, legend=None, z=None, visible=None, opacit
     else: e.pop('zone', None)
     if fix: e['fix'] = fix
     else: e.pop('fix', None)
-    for k_, v_ in (('only', only), ('style', style), ('fills', fills)):
+    for k_, v_ in (('only', only), ('style', style), ('fills', fills), ('tstyle', tstyle), ('nomask', nomask)):
         if v_: e[k_] = v_
         else: e.pop(k_, None)
     save_catalog(cat)

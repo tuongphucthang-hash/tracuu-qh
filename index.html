@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tra cứu quy hoạch Hà Nội</title>
-<link rel="preload" href="data/qhtt_moi.bin" as="fetch" crossorigin="anonymous"><link rel="preload" href="data/rgpk.bin" as="fetch" crossorigin="anonymous"><link rel="preload" href="data/rgxa.bin" as="fetch" crossorigin="anonymous">
+<link rel="preload" href="data/qhtt_moi.bin" as="fetch" crossorigin="anonymous"><link rel="preload" href="data/rgpk.bin" as="fetch" crossorigin="anonymous"><link rel="preload" href="data/rgxa.bin" as="fetch" crossorigin="anonymous"><link rel="preload" href="data/cuc9.bin" as="fetch" crossorigin="anonymous">
 <link rel="preconnect" href="https://mt0.google.com"><link rel="preconnect" href="https://mt1.google.com"><link rel="preconnect" href="https://mt2.google.com"><link rel="preconnect" href="https://mt3.google.com">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -2673,7 +2673,9 @@ function drawTexts(ctx, T, vd, z, dark, wb, only) {
     const iw = inWo(t[0], t[1]); if (only && !iw) continue;
     const tc = dark && t[5] === 0x282828 && !iw ? 0xf2f2f2 : t[5]; // chữ trong ký hiệu có che nền: màu bản in
     const fixed = t[2] < 0; if (fixed && z < 14) { if (t[7] & 4) dotOnly(ctx, a * t[0] + c * t[1] + e, b * t[0] + d * t[1] + f, tc); continue; }
-    const fpx = fixed ? -t[2] : t[2] * s * 1.4;
+    let fpx = fixed ? -t[2] : t[2] * s * 1.4;
+    /* nhãn tên (cờ 8: 12–17 px, cờ 16: 13–24 px): giữ cỡ dễ đọc khi phóng to/thu nhỏ; thu quá nhỏ thì ẩn cho đỡ rối */
+    if (t[7] & 24) { if (fpx < 3.5) continue; fpx = t[7] & 16 ? Math.min(24, Math.max(13, fpx)) : Math.min(17, Math.max(12, fpx)); }
     if (fpx < 6 || fpx > 600) continue;
     const sx = a * t[0] + c * t[1] + e, sy = b * t[0] + d * t[1] + f;
     const rot = t[3]; const dx = a * Math.cos(rot) + c * Math.sin(rot), dy = b * Math.cos(rot) + d * Math.sin(rot);
@@ -2687,6 +2689,10 @@ function drawTexts(ctx, T, vd, z, dark, wb, only) {
     let off = va === 0 ? 0 : va === 1 ? -(n - 1) * lh / 2 : -(n - 1) * lh;
     let ox = 0;
     if (t[7] & 4) { dotOnly(ctx, 0, 0, tc); ox = 7; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; }
+    if (t[7] & 32) { /* số trong vòng tròn (như sơ đồ 9 cực): nền trắng, viền màu chữ */
+      ctx.beginPath(); ctx.arc(0, 0, fpx * 0.82, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = Math.max(1.6, fpx * 0.14); ctx.strokeStyle = hex(tc); ctx.stroke();
+      ctx.fillStyle = hex(tc); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(lines[0], 0, fpx * 0.04); ctx.restore(); continue;
+    }
     const light = lum(tc) > 0.72;
     ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(2.2, fpx * 0.16); ctx.strokeStyle = light ? 'rgba(0,0,0,.6)' : 'rgba(255,255,255,.92)';
     ctx.fillStyle = hex(tc);
