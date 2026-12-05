@@ -64,7 +64,15 @@ def _common_layer_args(a):
 
 def cmd_cad(a):
     import cad
-    cad.run(a.src, a.id, legend=a.legend, ovr=('auto' if a.ovr is None else a.ovr), skip=a.bo_lop, keep=a.khong_bo, **_common_layer_args(a))
+    box = lambda t: [float(v) for v in t.split(',')]
+    zone = None
+    if a.bo_vung or a.chi_vung or a.doi:
+        zone = {}
+        if a.bo_vung: zone['drop'] = [box(t) for t in a.bo_vung]
+        if a.chi_vung: zone['keep'] = box(a.chi_vung)
+        if a.tru_vung: zone['out'] = [box(t) for t in a.tru_vung]
+        if a.doi: zone['shift'] = box(a.doi)
+    cad.run(a.src, a.id, legend=a.legend, ovr=('auto' if a.ovr is None else a.ovr), skip=a.bo_lop, keep=a.khong_bo, zone=zone, nozone=a.khong_vung, **_common_layer_args(a))
     cmd_page(a)   # trang tải sẵn chỉ mục các lớp CAD: dựng lại cho khớp danh sách lớp
 
 
@@ -197,6 +205,11 @@ def main():
     q.add_argument('--ovr', dest='ovr', action='store_true', default=None, help='luôn dựng ảnh tổng quan'); q.add_argument('--no-ovr', dest='ovr', action='store_false')
     q.add_argument('--bo-lop', action='append', metavar='TÊN_LỚP_CAD', help='bỏ hẳn một lớp CAD (lặp lại cho nhiều lớp); được nhớ cho các lần cập nhật sau')
     q.add_argument('--khong-bo', action='store_true', help='thôi bỏ các lớp CAD đã nhớ, lấy lại đủ')
+    q.add_argument('--bo-vung', action='append', metavar='X0,Y0,X1,Y1', help='bỏ đối tượng nằm gọn trong khung VN-2000 (lặp lại được); được nhớ')
+    q.add_argument('--chi-vung', metavar='X0,Y0,X1,Y1', help='chỉ lấy đối tượng nằm gọn trong khung này')
+    q.add_argument('--tru-vung', action='append', metavar='X0,Y0,X1,Y1', help='trong --chi-vung, bỏ đối tượng nằm gọn trong khung này (lặp lại được)')
+    q.add_argument('--doi', metavar='DX,DY', help='dời cả lớp (mét), vd đưa sơ đồ vẽ lệch về đúng chỗ')
+    q.add_argument('--khong-vung', action='store_true', help='thôi lọc theo vùng/dời đã nhớ')
     q = sp.add_parser('raster'); q.add_argument('src', nargs='+'); layer_opts(q)
     q.add_argument('--legend-img', help='ảnh chú giải (jpg/png) hoặc đường dẫn data/… có sẵn')
     q.add_argument('--crs', default='vn2000', choices=['vn2000', 'vn2000-6', 'wgs84', 'utm48']); q.add_argument('--lon0', type=float, default=105.0)

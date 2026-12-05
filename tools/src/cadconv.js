@@ -238,10 +238,28 @@
     const polys = []; // {l,c,p,rings:[Float64Array...], area}
     const lines = []; // {l,c,t,w,closed,pts}
     const texts = [];
+    /* Lọc theo vùng (tọa độ bản vẽ gốc): zone.drop = bỏ đối tượng nằm gọn trong các khung; zone.keep = chỉ giữ đối tượng nằm
+       gọn trong khung, trừ các khung zone.out và khung viền (rộng gần bằng cả khung giữ). zone.shift = dời cả lớp (ma trận gốc). */
+    const Z = opt.zone || null, ZS = Z && Z.shift ? Z.shift : [0, 0];
+    const ROOT = ZS[0] || ZS[1] ? [1, 0, 0, 1, ZS[0], ZS[1]] : I2;
+    const zb = b => [b[0] + ZS[0], b[1] + ZS[1], b[2] + ZS[0], b[3] + ZS[1]];
+    const ZD = Z && Z.drop ? Z.drop.map(zb) : [], ZK = Z && Z.keep ? zb(Z.keep) : null, ZO = Z && Z.out ? Z.out.map(zb) : [];
+    const inB = (q, b) => q[0] >= b[0] && q[1] >= b[1] && q[2] <= b[2] && q[3] <= b[3];
+    let zoneDropped = 0;
+    function zoneOk(...arrs) {
+      if (!Z) return true;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const a of arrs) for (let i = 0; i < a.length; i += 2) { const x = a[i], y = a[i + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      const q = [x0, y0, x1, y1]; let ok = true;
+      if (ZD.length && ZD.some(b => inB(q, b))) ok = false;
+      if (ok && ZK) ok = inB(q, ZK) && !ZO.some(b => inB(q, b)) && (x1 - x0) < 0.8 * (ZK[2] - ZK[0]);
+      if (!ok) zoneDropped++;
+      return ok;
+    }
 
     function addLine(li, c, lt, w, closed, pts, m) {
       if (pts.length < 4) return;
-      tf(m, pts);
+      tf(m, pts); if (!zoneOk(pts)) return;
       lines.push({ l: li, c, t: lt, w, z: closed ? 1 : 0, pts });
     }
     function ocsX(e, pts) { if (e.extrusionDirection && e.extrusionDirection.z < 0) for (let i = 0; i < pts.length; i += 2) pts[i] = -pts[i]; return pts; }
@@ -365,12 +383,13 @@
           rings = kept; if (!rings.length) return;
           let area = 0;
           rings.forEach((r, i) => { const a = Math.abs(ringArea(r)); area += kd[i] % 2 ? -a : a; });
+          if (!zoneOk(...rings)) return;
           polys.push({ l: li, c, p: patId(e, m), rings, area: Math.abs(area), h: e.handle });
           break;
         }
         case 'SOLID': case 'TRACE': {
           const P = [e.corner1 || e.points?.[0], e.corner2 || e.points?.[1], e.corner4 || e.points?.[3], e.corner3 || e.points?.[2]].filter(Boolean);
-          if (P.length >= 3) { const r = []; for (const p of P) r.push(p.x, p.y); tf(m, r); polys.push({ l: li, c, p: -1, rings: [r], area: Math.abs(ringArea(r)) }); }
+          if (P.length >= 3) { const r = []; for (const p of P) r.push(p.x, p.y); tf(m, r); if (zoneOk(r)) polys.push({ l: li, c, p: -1, rings: [r], area: Math.abs(ringArea(r)) }); }
           break;
         }
         case 'WIPEOUT': {
@@ -383,7 +402,7 @@
           if (cp.length === 2) { const A = cp[0], Bq = cp[1]; cp = [{ x: A.x, y: A.y }, { x: Bq.x, y: A.y }, { x: Bq.x, y: Bq.y }, { x: A.x, y: Bq.y }]; }
           const r = [];
           for (const q of cp) { const px = q.x + 0.5, py = sz.y - q.y - 0.5; r.push(P0.x + u.x * px + v.x * py, P0.y + u.y * px + v.y * py); }
-          if (r.length >= 6) { tf(m, r); polys.push({ l: li, c, p: -2, rings: [r], area: 0, wl: lines.length }); }
+          if (r.length >= 6) { tf(m, r); if (zoneOk(r)) polys.push({ l: li, c, p: -2, rings: [r], area: 0, wl: lines.length }); }
           break;
         }
         case 'LWPOLYLINE': {
@@ -423,6 +442,7 @@
           let rot = (t.rotation || 0); if (ocsSign(t) < 0) rot = Math.PI - rot;
           rot += mRot(m);
           const vmap = va === 3 ? 0 : va === 2 ? 1 : va === 1 ? 3 : 2; // 0 top,1 middle,2 baseline,3 bottom
+          if (!zoneOk(pp)) return;
           texts.push([pp[0], pp[1], (t.textHeight || 1) * s, rot, ha === 4 ? 4 : textHAlignTEXT(ha) + vmap * 3, c, str, fontFlags(styleFont.get(t.styleName), t.styleName), li, 1]);
           break;
         }
@@ -432,6 +452,7 @@
           let rot = (e.direction && (e.direction.x || e.direction.y)) ? Math.atan2(e.direction.y, e.direction.x) : (e.rotation || 0);
           rot += mRot(m);
           const ap = (e.attachmentPoint || 1) - 1; const hA = ap % 3, vA = Math.floor(ap / 3); // v: 0 top 1 mid 2 bottom
+          if (!zoneOk(pp)) return;
           texts.push([pp[0], pp[1], (e.textHeight || 1) * s, rot, hA + (vA === 0 ? 0 : vA === 1 ? 1 : 3) * 3, c, str, fontFlags(styleFont.get(e.styleName), e.styleName), li, e.lineSpacing || 1]);
           break;
         }
@@ -480,13 +501,13 @@
     let ents = sortEnts(db.entities || []);
     const N = ents.length;
     for (let i = 0; i < N; i++) {
-      try { emit(ents[i], I2, { layer: null, color: null, lt: '' }, 0); } catch (err) { /* bỏ qua đối tượng lỗi */ }
+      try { emit(ents[i], ROOT, { layer: null, color: null, lt: '' }, 0); } catch (err) { /* bỏ qua đối tượng lỗi */ }
       if ((i & 4095) === 0) progress(i / N);
     }
     progress(1);
     const st = opt.simplify === undefined ? 0.05 : opt.simplify;
     if (st) { for (const p of polys) p.rings = p.rings.map(r => dpSimplify(r, st, true)); for (const l of lines) l.pts = dpSimplify(l.pts, st, !!l.z); }
-    return { layers: layerList, pats, lts, polys, lines, texts };
+    return { layers: layerList, pats, lts, polys, lines, texts, zoneDropped };
   }
 
   /* ---------- Đóng gói nhị phân ---------- */

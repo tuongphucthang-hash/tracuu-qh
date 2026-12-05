@@ -2,7 +2,7 @@
 # vẽ nét bằng hàm vẽ của trang (độ nét gấp 3 ảnh quét), chữ lấy đúng chữ trong CAD.
 # Ghi: <dir>/leg.bin (danh sách: ô mẫu + tên, mã hóa bằng khóa của lớp) và <dir>/legfull.bin (ảnh cả bảng chú giải).
 import base64, gzip, io, json, os, re, statistics
-from common import WORK, catalog, save_catalog, key_for, write_enc, die
+from common import WORK, REPO, catalog, save_catalog, key_for, write_enc, die
 import browser
 
 SC = 3            # ảnh ô mẫu nét gấp 3 kích thước hiển thị (rõ trên màn hình điện thoại)
@@ -169,3 +169,55 @@ def build(lid, quiet=False):
         print(f'Chú giải từ CAD: {sum(1 for r in rows_a if "t" in r)} loại đất ({len(cells)} ô mẫu), {sum(1 for r in rows_b if "t" in r)} ký hiệu; '
               f'{n1 / 1e3:.0f} KB + ảnh cả bảng {FW}×{FH} {n2 / 1e3:.0f} KB')
     return leg, full
+
+
+# ---- chú giải một cột (ô mẫu + tên) lấy từ một khung chú giải trong bản vẽ, ghi cho lớp khác (vd lớp RGPK tách từ sơ đồ)
+NAMES = ['Sông Hồng', 'Hà Đông', 'Xuân Mai', 'Tây Thăng Long', 'Thăng Long', 'Hồ Tây', 'Ba Vì', 'Pháp Vân', 'Cầu Giẽ', 'Hòa Lạc',
+         'Phú Xuyên', 'Vân Đình', 'Đại Nghĩa', 'Sơn Tây', 'Tây Đằng', 'Tản Viên Sơn', 'Hà Nội']
+ABBR = ['QL6', 'QL 32', 'QL 1', 'QL', 'ĐL', 'CNC', 'CN']
+
+
+def proper(s):
+    s = nice(s)
+    for n in NAMES: s = re.sub(re.escape(n), n, s, flags=re.I)
+    for a_ in ABBR: s = re.sub(r'(?<![\wÀ-ỹ])' + re.escape(a_) + r'(?![\wÀ-ỹ])', a_, s, flags=re.I)
+    s = re.sub(r'phía (bắc|nam|đông|tây)( (bắc|nam))?', lambda m: 'phía ' + ' '.join(w.capitalize() for w in m.group(0)[5:].split()), s)
+    return s
+
+
+def build_column(src_lid, dst_lid, box, title, tab_name, quiet=False):
+    """Ô mẫu (vùng/đường) ở bên trái tên trong khung box (tọa độ của lớp nguồn) → chú giải thẻ 'b' của lớp đích."""
+    from PIL import Image
+    T = load_texts(src_lid)
+    x0, y0, x1, y1 = box
+    lab = sorted([t for t in T if x0 <= t['x'] <= x1 and y0 <= t['y'] <= y1], key=lambda t: -t['y'])
+    if not lab: die('không thấy chữ trong khung chú giải')
+    xl = min(t['x'] for t in lab)
+    with browser.serve() as url, browser.page(url, tiler=True, viewport=(800, 600), dpr=1) as (pg, errors):
+        pg.evaluate(f'() => window.__QH.tiler.loadAll({json.dumps(src_lid)})')
+        geo = pg.evaluate('''([id, x0, y0, x1, y1]) => { const v = window.__QH.layers.find(l => l.id === id).vd, B = v.pBox;
+          return v.idxP.search(x0 - v.ox, y0 - v.oy, x1 - v.ox, y1 - v.oy).map(i => [B[4*i] + v.ox, B[4*i+1] + v.oy, B[4*i+2] + v.ox, B[4*i+3] + v.oy]); }''', [src_lid, x0, y0, xl, y1])
+        sw = [g for g in geo if g[2] <= xl and g[2] - g[0] > 100]
+        cells, rows = [], []
+        for t in lab:
+            g = min(sw, key=lambda g: abs((g[1] + g[3]) / 2 - t['y']), default=None)
+            if g is None or abs((g[1] + g[3]) / 2 - t['y']) > (g[3] - g[1]): continue
+            gx, gy, gw = (g[0] + g[2]) / 2, (g[1] + g[3]) / 2, (g[2] - g[0]) * 1.08
+            b = pg.evaluate(f'() => window.__QH.tiler.box({json.dumps(src_lid)}, {gx - gw / 2}, {gy - gw * CA[1] / CA[0] / 2}, {gx + gw / 2}, {gy + gw * CA[1] / CA[0] / 2}, {CA[0]}, {CA[1]}, false, {SC})')
+            cells.append(Image.open(io.BytesIO(base64.b64decode(b))).convert('RGBA'))
+            rows.append({'t': proper(t['s']), 'i': len(cells) - 1})
+    W, H = CA[0] * SC, CA[1] * SC; ncol = 8; nr = (len(cells) + ncol - 1) // ncol
+    im = Image.new('RGBA', (W * ncol, H * nr), (255, 255, 255, 0))
+    for i, c in enumerate(cells): im.alpha_composite(c, ((i % ncol) * W, (i // ncol) * H))
+    bb = io.BytesIO(); im.save(bb, 'WEBP', quality=92, alpha_quality=100, method=6)
+    leg = {'title': title, 'src': 'Theo chú giải của sơ đồ trong bản vẽ CAD (vẽ lại từ CAD)', 'nb': tab_name,
+           'b': {'cw': CA[0], 'ch': CA[1], 'sw': ncol * CA[0], 'sh': nr * CA[1], 'sprite': 'data:image/webp;base64,' + base64.b64encode(bb.getvalue()).decode(), 'rows': rows}}
+    # khóa riêng (không theo khóa lớp): dựng lại lớp không làm mất chú giải này
+    from common import new_key, wrap
+    cat = catalog(); e = next(c for c in cat['layers'] if c['id'] == dst_lid); rel = f'data/legend/{dst_lid}_leg.bin'; key = new_key(rel)
+    n1 = write_enc(rel, gzip.compress(json.dumps(leg, ensure_ascii=False).encode()), key)
+    old = e.get('leg')
+    if old and old != rel and os.path.exists(f"{REPO}/{old}"): os.remove(f"{REPO}/{old}")
+    e['leg'], e['legk'] = rel, wrap(key); e.pop('legimg', None); save_catalog(cat)
+    if not quiet: print(f'Chú giải lớp {dst_lid}: {len(rows)} mục, {n1 / 1e3:.0f} KB')
+    return leg

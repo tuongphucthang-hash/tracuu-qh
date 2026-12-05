@@ -31,6 +31,9 @@ button,input,select{font:inherit;color:inherit}
 #qres button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 12px;cursor:pointer;border-top:1px solid #eeede4}
 #qres button:hover,#qres button:focus{background:var(--paper2);outline:none}
 #qres button span{display:block;font-size:12px;color:var(--mute)}
+#qres .qgoogle{display:block;padding:9px 12px;border-top:1px solid #eeede4;color:var(--accent2);font-weight:600;text-decoration:none}
+#qres .qgoogle:hover{background:var(--paper2)}
+#qres .qgoogle span{display:block;font-size:12px;font-weight:400;color:var(--mute)}
 #qres .empty{padding:10px 12px;color:var(--mute)}
 .mbtn{display:none}
 

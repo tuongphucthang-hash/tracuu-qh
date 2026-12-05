@@ -25,7 +25,10 @@ if (skip.length) {
   console.log('bỏ theo yêu cầu:', skip.map(s => have.size && !have.has(s) ? s + ' (không có trong bản vẽ)' : s).join(' ; '));
 }
 const diag = { rings: 0, open: 0 };
-const res = CadConv.convert(db, { diag, sortKeys, offLayers, dxf: isDxf });
+// QH_ZONE: lọc theo vùng / dời lớp — JSON {drop:[[x0,y0,x1,y1]...], keep:[...], out:[[...]...], shift:[dx,dy]} (tọa độ bản vẽ gốc)
+let zone = null; try { if (process.env.QH_ZONE) zone = JSON.parse(process.env.QH_ZONE); } catch (e) { console.error('QH_ZONE sai:', e.message); process.exit(2); }
+const res = CadConv.convert(db, { diag, sortKeys, offLayers, dxf: isDxf, zone });
+if (zone) console.log('lọc theo vùng: bỏ', res.zoneDropped, 'đối tượng' + (zone.shift ? `; dời lớp ${zone.shift[0]}, ${zone.shift[1]} m` : ''));
 console.log('che nền (wipeout)', res.polys.filter(p => p.p === -2).length, '· vùng', res.polys.length, '· đường', res.lines.length, '· chữ', res.texts.length, '· lớp CAD', res.layers.length);
 if (diag.badHatch && diag.badHatch.length) console.log('hatch lỗi', JSON.stringify(diag.badHatch).slice(0, 500));
 const { header, buf } = CadConv.pack(res, { name: name || path.basename(inp), src: path.basename(inp), crs: 'VN2000_105' });

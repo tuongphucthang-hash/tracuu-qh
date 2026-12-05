@@ -85,6 +85,7 @@ async function catalogKeys(cat) {
     try {
       if (c.key) { const k = await unwrapKey(c.key, c.dir); if (k) KDIR.push([c.dir, k]); }
       if (c.lkey && c.legend) { const p = c.legend.replace(/\.jpg$/, '.bin'), k = await unwrapKey(c.lkey, p); if (k) KMAP.set(p, k); }
+      if (c.legk && c.leg) { const k = await unwrapKey(c.legk, c.leg); if (k) KMAP.set(c.leg, k); } // chú giải có khóa riêng
     } catch (e) { console.error(e); }
   }
   KDIR.sort((a, b) => b[0].length - a[0].length);
@@ -1216,7 +1217,7 @@ function renderLayerList() {
       <div class="acts">
         <button class="chip" data-a="zoom">Phóng tới</button>
         ${LY.kind === 'vector' ? `<button class="chip" data-a="cad">Lớp CAD (${LY.vd.layers.length})</button><button class="chip ${LY.showText ? 'on' : ''}" data-a="txt">Chữ</button>` : ''}
-        ${LY.legend ? `<button class="chip" data-a="leg">Chú giải</button>` : ''}
+        ${LY.legend || LY.legUrl ? `<button class="chip" data-a="leg">Chú giải</button>` : ''}
         <button class="chip" data-a="ren">Đổi tên</button>
         ${LY.builtIn ? '' : `<button class="chip" data-a="del">Xóa</button>`}
       </div>
@@ -1372,7 +1373,8 @@ async function legPrep(G) {
 async function legRender() {
   const G = await legData(LP.LY);
   const el = legEl(), body = el.querySelector('.lp-b'), k = LZ[LP.z];
-  const tabs = G ? [['a', 'Sử dụng đất'], ['b', 'Ký hiệu chức năng'], ['img', LP.LY && LP.LY.legImg ? 'Cả bảng' : 'Ảnh gốc']] : [['img', 'Ảnh gốc']];
+  const hasImg = !!(LP.LY && (LP.LY.legImg || LP.LY.legend));
+  const tabs = G ? [['a', G.na || 'Sử dụng đất'], ['b', G.nb || 'Ký hiệu chức năng'], ['img', LP.LY && LP.LY.legImg ? 'Cả bảng' : 'Ảnh gốc']].filter(([k]) => k === 'img' ? hasImg : !!G[k]) : [['img', 'Ảnh gốc']];
   if (!tabs.some(t => t[0] === LP.tab)) LP.tab = tabs[0][0];
   el.querySelector('.lp-ttl').textContent = 'Chú giải' + (LP.LY ? ' — ' + LP.LY.name : '');
   el.querySelector('.lp-tabs').innerHTML = tabs.map(([t, n]) => `<button class="chip ${LP.tab === t ? 'on' : ''}" data-tab="${t}" role="tab" aria-selected="${LP.tab === t}">${n}</button>`).join('');
@@ -1538,49 +1540,48 @@ function goTo(lat, lng, z, label) {
   if (label) marker.bindTooltip(esc(label), { permanent: true, direction: 'right', offset: [10, 0], className: 'mlabel' });
   $('#qres').classList.remove('on');
 }
-let qResults = [];
-function doSearch(q, online) {
+let qResults = [], qSeq = 0, qLast = '';
+// dán link Google Maps: lấy tọa độ (…/@21.03,105.85,17z, ?q=21.03,105.85, !3d21.03!4d105.85, ll=…)
+function parseGmaps(q) {
+  if (!/google\.[a-z.]+\/maps|maps\.google|goo\.gl\/maps|maps\.app\.goo\.gl/i.test(q)) return null;
+  let m = q.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || q.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || q.match(/[?&](?:q|query|ll|center|destination)=(-?\d+\.\d+)(?:,|%2C)\s*(-?\d+\.\d+)/i);
+  return m ? { lat: +m[1], lng: +m[2], k: 'link Google Maps' } : { short: true };
+}
+function gmapsUrl(q) { return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q); }
+function placeLine(p) { // địa chỉ ngắn từ kết quả tìm địa điểm
+  const a = [p.housenumber && p.street ? p.housenumber + ' ' + p.street : p.street, p.locality, p.district, p.city || p.county, p.state].filter(Boolean);
+  return [...new Set(a)].filter(x => x !== p.name).join(', ');
+}
+function doSearch(q) {
   const box = $('#qres'); q = q.trim(); $('#sbox').classList.toggle('has', !!q);
   if (!q) { box.classList.remove('on'); return; }
-  qResults = []; let html = '';
-  const c = parseCoord(q);
-  if (c) { qResults.push({ lat: c.lat, lng: c.lng, name: 'Tọa độ ' + c.k }); html += `<h4>Tọa độ</h4><button data-k="0">${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}<span>Hiểu là ${c.k}${c.k === 'VN-2000' ? ' (KTT 105°, múi 3°)' : ''}</span></button>`; }
-  const nq = norm(q);
-  if (nq.length >= 2) {
-    const seen = new Map(); const hits = [];
-    for (const LY of layers) {
-      if (LY.kind !== 'vector') continue; const vd = LY.vd;
-      vd.texts.forEach((t, i) => {
-        if (!t._n) t._n = norm(t[6]);
-        if (!t._n.includes(nq)) return;
-        const name = String(t[6]).replace(/\n/g, ' '); const k = norm(name) + '|' + LY.id;
-        const cnt = seen.get(k) || 0; if (cnt >= 3) return; seen.set(k, cnt + 1);
-        const [lat, lng] = Geo.toWGS(LY.crs, t[0] + vd.ox, t[1] + vd.oy);
-        hits.push({ lat, lng, name, sub: LY.name, sc: t._n.startsWith(nq) ? 0 : 1 });
-      });
-      if (vd.pa) vd.pa.forEach((p, i) => { if (!p || !p[0]) return; const n2 = norm(p[0]); if (!n2.includes(nq)) return; const bx = vd.pBox; const cx = (bx[4 * i] + bx[4 * i + 2]) / 2 + vd.ox, cy = (bx[4 * i + 1] + bx[4 * i + 3]) / 2 + vd.oy; const [lat, lng] = Geo.toWGS(LY.crs, cx, cy); hits.push({ lat, lng, name: p[0], sub: LY.name, sc: n2.startsWith(nq) ? 0 : 1 }); });
-    }
-    hits.sort((p, r) => p.sc - r.sc || p.name.length - r.name.length);
-    if (hits.length) { html += `<h4>Trên bản đồ quy hoạch</h4>`; hits.slice(0, 25).forEach(h => { const k = qResults.push(h) - 1; html += `<button data-k="${k}">${esc(h.name)}<span>${esc(h.sub)}</span></button>`; }); }
-  }
-  if (online) html += `<h4>Địa điểm (OpenStreetMap)</h4><div class="empty" id="osm">Đang tìm…</div>`;
-  else if (!c && !WEB) html += `<div class="empty">Nhấn Enter để tìm thêm địa chỉ trực tuyến.</div>`;
-  if (!html) html = `<div class="empty">Không thấy kết quả.</div>`;
+  const seq = ++qSeq; qResults = []; qLast = q; let html = '';
+  const g = parseGmaps(q), c = g && !g.short ? g : (g ? null : parseCoord(q));
+  if (c) { qResults.push({ lat: c.lat, lng: c.lng, name: 'Tọa độ' }); html += `<h4>Tọa độ</h4><button data-k="0">${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}<span>Hiểu là ${c.k}${c.k === 'VN-2000' ? ' (KTT 105°, múi 3°)' : ''}</span></button>`; }
+  else if (g && g.short) html += `<div class="empty">Link rút gọn của Google Maps không đọc được tọa độ. Mở link, chép đường dẫn đầy đủ trên thanh địa chỉ rồi dán lại.</div>`;
+  const online = !c && !g && q.length >= 2 && !WEB;
+  if (online) html += `<h4>Địa điểm</h4><div class="empty" id="qplace">Đang tìm…</div>`;
+  if (!c && !g) html += `<a class="qgoogle" href="${esc(gmapsUrl(q))}" target="_blank" rel="noopener">Tìm “${esc(q)}” trên Google Maps<span>Mở Google Maps; chép tọa độ hoặc link về dán vào ô này để tới đúng chỗ</span></a>`;
   box.innerHTML = html; box.classList.add('on');
-  if (online) {
-    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&countrycodes=vn&accept-language=vi&viewbox=105.25,21.40,106.05,20.55&q=${encodeURIComponent(q)}`;
-    fetch(url).then(r => r.json()).then(arr => {
-      const el = $('#osm'); if (!el) return;
-      if (!arr.length) { el.textContent = 'Không thấy địa điểm phù hợp.'; return; }
-      el.outerHTML = arr.map(o => { const k = qResults.push({ lat: +o.lat, lng: +o.lon, name: o.name || o.display_name }) - 1; return `<button data-k="${k}">${esc(o.name || o.display_name.split(',')[0])}<span>${esc(o.display_name)}</span></button>`; }).join('');
-    }).catch(() => { const el = $('#osm'); if (el) el.textContent = 'Không kết nối được dịch vụ tìm địa chỉ.'; });
-  }
+  if (!online) return;
+  const C = map.getCenter();
+  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&lang=default&lat=${C.lat.toFixed(4)}&lon=${C.lng.toFixed(4)}&bbox=105.2,20.5,106.1,21.45`;
+  fetch(url).then(r => r.json()).then(js => {
+    if (seq !== qSeq) return; const el = $('#qplace'); if (!el) return;
+    const fs = (js.features || []).filter(f => f.geometry && f.geometry.coordinates);
+    if (!fs.length) { el.textContent = 'Không thấy địa điểm phù hợp. Thử tìm trên Google Maps bên dưới.'; return; }
+    el.outerHTML = fs.map(f => { const p = f.properties || {}, [lng, lat] = f.geometry.coordinates; const name = p.name || [p.housenumber, p.street].filter(Boolean).join(' ') || placeLine(p);
+      const k = qResults.push({ lat, lng, name }) - 1; return `<button data-k="${k}">${esc(name)}<span>${esc(placeLine(p))}</span></button>`; }).join('');
+  }).catch(() => { if (seq !== qSeq) return; const el = $('#qplace'); if (el) el.textContent = 'Không kết nối được dịch vụ tìm địa điểm. Thử tìm trên Google Maps bên dưới.'; });
 }
 let qT = 0;
-$('#q').addEventListener('input', e => { clearTimeout(qT); qT = setTimeout(() => doSearch(e.target.value, false), 180); });
-$('#q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doSearch(e.target.value, !WEB); } if (e.key === 'Escape') { $('#qres').classList.remove('on'); e.target.blur(); } });
+$('#q').addEventListener('input', e => { clearTimeout(qT); qT = setTimeout(() => doSearch(e.target.value), 350); });
+$('#q').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); const first = $('#qres button[data-k]'); if (first && qLast === e.target.value.trim()) first.click(); else { clearTimeout(qT); doSearch(e.target.value); } }
+  if (e.key === 'Escape') { $('#qres').classList.remove('on'); e.target.blur(); }
+});
 $('#q').addEventListener('focus', e => { if (e.target.value.trim()) $('#qres').classList.add('on'); });
-$('#qclr').onclick = () => { $('#q').value = ''; doSearch('', false); if (marker) { map.removeLayer(marker); marker = null; } $('#q').focus(); };
+$('#qclr').onclick = () => { $('#q').value = ''; doSearch(''); if (marker) { map.removeLayer(marker); marker = null; } $('#q').focus(); };
 $('#qres').addEventListener('click', e => { const b = e.target.closest('button[data-k]'); if (!b) return; const r = qResults[+b.dataset.k]; goTo(r.lat, r.lng, 16, r.name); });
 document.addEventListener('click', e => { if (!e.target.closest('#sbox')) $('#qres').classList.remove('on'); });
 document.addEventListener('keydown', e => { if (e.key === '/' && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); $('#q').focus(); } });

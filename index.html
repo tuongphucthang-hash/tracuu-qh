@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tra cứu quy hoạch Hà Nội</title>
-<link rel="preload" href="data/qhtt_moi.bin" as="fetch" crossorigin="anonymous">
+<link rel="preload" href="data/qhtt_moi.bin" as="fetch" crossorigin="anonymous"><link rel="preload" href="data/rgpk.bin" as="fetch" crossorigin="anonymous">
 <link rel="preconnect" href="https://mt0.google.com"><link rel="preconnect" href="https://mt1.google.com"><link rel="preconnect" href="https://mt2.google.com"><link rel="preconnect" href="https://mt3.google.com">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -705,6 +705,9 @@ button,input,select{font:inherit;color:inherit}
 #qres button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 12px;cursor:pointer;border-top:1px solid #eeede4}
 #qres button:hover,#qres button:focus{background:var(--paper2);outline:none}
 #qres button span{display:block;font-size:12px;color:var(--mute)}
+#qres .qgoogle{display:block;padding:9px 12px;border-top:1px solid #eeede4;color:var(--accent2);font-weight:600;text-decoration:none}
+#qres .qgoogle:hover{background:var(--paper2)}
+#qres .qgoogle span{display:block;font-size:12px;font-weight:400;color:var(--mute)}
 #qres .empty{padding:10px 12px;color:var(--mute)}
 .mbtn{display:none}
 
@@ -968,7 +971,7 @@ body.nopanel #opcol{--R:12px}
     <b>Tra cứu quy hoạch</b><small>Hà Nội</small>
   </div>
   <div class="search" id="sbox">
-    <input id="q" type="text" inputmode="search" autocomplete="off" placeholder="Tìm tên khu, hồ, sông… hoặc tọa độ" aria-label="Tìm kiếm">
+    <input id="q" type="text" inputmode="search" autocomplete="off" placeholder="Tìm địa điểm, địa chỉ, tọa độ hoặc dán link Google Maps" aria-label="Tìm kiếm">
     <button class="clr" id="qclr" aria-label="Xóa tìm kiếm">✕</button>
     <div id="qres" role="listbox"></div>
   </div>
@@ -1340,10 +1343,28 @@ body.nopanel #opcol{--R:12px}
     const polys = []; // {l,c,p,rings:[Float64Array...], area}
     const lines = []; // {l,c,t,w,closed,pts}
     const texts = [];
+    /* Lọc theo vùng (tọa độ bản vẽ gốc): zone.drop = bỏ đối tượng nằm gọn trong các khung; zone.keep = chỉ giữ đối tượng nằm
+       gọn trong khung, trừ các khung zone.out và khung viền (rộng gần bằng cả khung giữ). zone.shift = dời cả lớp (ma trận gốc). */
+    const Z = opt.zone || null, ZS = Z && Z.shift ? Z.shift : [0, 0];
+    const ROOT = ZS[0] || ZS[1] ? [1, 0, 0, 1, ZS[0], ZS[1]] : I2;
+    const zb = b => [b[0] + ZS[0], b[1] + ZS[1], b[2] + ZS[0], b[3] + ZS[1]];
+    const ZD = Z && Z.drop ? Z.drop.map(zb) : [], ZK = Z && Z.keep ? zb(Z.keep) : null, ZO = Z && Z.out ? Z.out.map(zb) : [];
+    const inB = (q, b) => q[0] >= b[0] && q[1] >= b[1] && q[2] <= b[2] && q[3] <= b[3];
+    let zoneDropped = 0;
+    function zoneOk(...arrs) {
+      if (!Z) return true;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const a of arrs) for (let i = 0; i < a.length; i += 2) { const x = a[i], y = a[i + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      const q = [x0, y0, x1, y1]; let ok = true;
+      if (ZD.length && ZD.some(b => inB(q, b))) ok = false;
+      if (ok && ZK) ok = inB(q, ZK) && !ZO.some(b => inB(q, b)) && (x1 - x0) < 0.8 * (ZK[2] - ZK[0]);
+      if (!ok) zoneDropped++;
+      return ok;
+    }
 
     function addLine(li, c, lt, w, closed, pts, m) {
       if (pts.length < 4) return;
-      tf(m, pts);
+      tf(m, pts); if (!zoneOk(pts)) return;
       lines.push({ l: li, c, t: lt, w, z: closed ? 1 : 0, pts });
     }
     function ocsX(e, pts) { if (e.extrusionDirection && e.extrusionDirection.z < 0) for (let i = 0; i < pts.length; i += 2) pts[i] = -pts[i]; return pts; }
@@ -1467,12 +1488,13 @@ body.nopanel #opcol{--R:12px}
           rings = kept; if (!rings.length) return;
           let area = 0;
           rings.forEach((r, i) => { const a = Math.abs(ringArea(r)); area += kd[i] % 2 ? -a : a; });
+          if (!zoneOk(...rings)) return;
           polys.push({ l: li, c, p: patId(e, m), rings, area: Math.abs(area), h: e.handle });
           break;
         }
         case 'SOLID': case 'TRACE': {
           const P = [e.corner1 || e.points?.[0], e.corner2 || e.points?.[1], e.corner4 || e.points?.[3], e.corner3 || e.points?.[2]].filter(Boolean);
-          if (P.length >= 3) { const r = []; for (const p of P) r.push(p.x, p.y); tf(m, r); polys.push({ l: li, c, p: -1, rings: [r], area: Math.abs(ringArea(r)) }); }
+          if (P.length >= 3) { const r = []; for (const p of P) r.push(p.x, p.y); tf(m, r); if (zoneOk(r)) polys.push({ l: li, c, p: -1, rings: [r], area: Math.abs(ringArea(r)) }); }
           break;
         }
         case 'WIPEOUT': {
@@ -1485,7 +1507,7 @@ body.nopanel #opcol{--R:12px}
           if (cp.length === 2) { const A = cp[0], Bq = cp[1]; cp = [{ x: A.x, y: A.y }, { x: Bq.x, y: A.y }, { x: Bq.x, y: Bq.y }, { x: A.x, y: Bq.y }]; }
           const r = [];
           for (const q of cp) { const px = q.x + 0.5, py = sz.y - q.y - 0.5; r.push(P0.x + u.x * px + v.x * py, P0.y + u.y * px + v.y * py); }
-          if (r.length >= 6) { tf(m, r); polys.push({ l: li, c, p: -2, rings: [r], area: 0, wl: lines.length }); }
+          if (r.length >= 6) { tf(m, r); if (zoneOk(r)) polys.push({ l: li, c, p: -2, rings: [r], area: 0, wl: lines.length }); }
           break;
         }
         case 'LWPOLYLINE': {
@@ -1525,6 +1547,7 @@ body.nopanel #opcol{--R:12px}
           let rot = (t.rotation || 0); if (ocsSign(t) < 0) rot = Math.PI - rot;
           rot += mRot(m);
           const vmap = va === 3 ? 0 : va === 2 ? 1 : va === 1 ? 3 : 2; // 0 top,1 middle,2 baseline,3 bottom
+          if (!zoneOk(pp)) return;
           texts.push([pp[0], pp[1], (t.textHeight || 1) * s, rot, ha === 4 ? 4 : textHAlignTEXT(ha) + vmap * 3, c, str, fontFlags(styleFont.get(t.styleName), t.styleName), li, 1]);
           break;
         }
@@ -1534,6 +1557,7 @@ body.nopanel #opcol{--R:12px}
           let rot = (e.direction && (e.direction.x || e.direction.y)) ? Math.atan2(e.direction.y, e.direction.x) : (e.rotation || 0);
           rot += mRot(m);
           const ap = (e.attachmentPoint || 1) - 1; const hA = ap % 3, vA = Math.floor(ap / 3); // v: 0 top 1 mid 2 bottom
+          if (!zoneOk(pp)) return;
           texts.push([pp[0], pp[1], (e.textHeight || 1) * s, rot, hA + (vA === 0 ? 0 : vA === 1 ? 1 : 3) * 3, c, str, fontFlags(styleFont.get(e.styleName), e.styleName), li, e.lineSpacing || 1]);
           break;
         }
@@ -1582,13 +1606,13 @@ body.nopanel #opcol{--R:12px}
     let ents = sortEnts(db.entities || []);
     const N = ents.length;
     for (let i = 0; i < N; i++) {
-      try { emit(ents[i], I2, { layer: null, color: null, lt: '' }, 0); } catch (err) { /* bỏ qua đối tượng lỗi */ }
+      try { emit(ents[i], ROOT, { layer: null, color: null, lt: '' }, 0); } catch (err) { /* bỏ qua đối tượng lỗi */ }
       if ((i & 4095) === 0) progress(i / N);
     }
     progress(1);
     const st = opt.simplify === undefined ? 0.05 : opt.simplify;
     if (st) { for (const p of polys) p.rings = p.rings.map(r => dpSimplify(r, st, true)); for (const l of lines) l.pts = dpSimplify(l.pts, st, !!l.z); }
-    return { layers: layerList, pats, lts, polys, lines, texts };
+    return { layers: layerList, pats, lts, polys, lines, texts, zoneDropped };
   }
 
   /* ---------- Đóng gói nhị phân ---------- */
@@ -1810,6 +1834,7 @@ async function catalogKeys(cat) {
     try {
       if (c.key) { const k = await unwrapKey(c.key, c.dir); if (k) KDIR.push([c.dir, k]); }
       if (c.lkey && c.legend) { const p = c.legend.replace(/\.jpg$/, '.bin'), k = await unwrapKey(c.lkey, p); if (k) KMAP.set(p, k); }
+      if (c.legk && c.leg) { const k = await unwrapKey(c.legk, c.leg); if (k) KMAP.set(c.leg, k); } // chú giải có khóa riêng
     } catch (e) { console.error(e); }
   }
   KDIR.sort((a, b) => b[0].length - a[0].length);
@@ -2941,7 +2966,7 @@ function renderLayerList() {
       <div class="acts">
         <button class="chip" data-a="zoom">Phóng tới</button>
         ${LY.kind === 'vector' ? `<button class="chip" data-a="cad">Lớp CAD (${LY.vd.layers.length})</button><button class="chip ${LY.showText ? 'on' : ''}" data-a="txt">Chữ</button>` : ''}
-        ${LY.legend ? `<button class="chip" data-a="leg">Chú giải</button>` : ''}
+        ${LY.legend || LY.legUrl ? `<button class="chip" data-a="leg">Chú giải</button>` : ''}
         <button class="chip" data-a="ren">Đổi tên</button>
         ${LY.builtIn ? '' : `<button class="chip" data-a="del">Xóa</button>`}
       </div>
@@ -3097,7 +3122,8 @@ async function legPrep(G) {
 async function legRender() {
   const G = await legData(LP.LY);
   const el = legEl(), body = el.querySelector('.lp-b'), k = LZ[LP.z];
-  const tabs = G ? [['a', 'Sử dụng đất'], ['b', 'Ký hiệu chức năng'], ['img', LP.LY && LP.LY.legImg ? 'Cả bảng' : 'Ảnh gốc']] : [['img', 'Ảnh gốc']];
+  const hasImg = !!(LP.LY && (LP.LY.legImg || LP.LY.legend));
+  const tabs = G ? [['a', G.na || 'Sử dụng đất'], ['b', G.nb || 'Ký hiệu chức năng'], ['img', LP.LY && LP.LY.legImg ? 'Cả bảng' : 'Ảnh gốc']].filter(([k]) => k === 'img' ? hasImg : !!G[k]) : [['img', 'Ảnh gốc']];
   if (!tabs.some(t => t[0] === LP.tab)) LP.tab = tabs[0][0];
   el.querySelector('.lp-ttl').textContent = 'Chú giải' + (LP.LY ? ' — ' + LP.LY.name : '');
   el.querySelector('.lp-tabs').innerHTML = tabs.map(([t, n]) => `<button class="chip ${LP.tab === t ? 'on' : ''}" data-tab="${t}" role="tab" aria-selected="${LP.tab === t}">${n}</button>`).join('');
@@ -3263,49 +3289,48 @@ function goTo(lat, lng, z, label) {
   if (label) marker.bindTooltip(esc(label), { permanent: true, direction: 'right', offset: [10, 0], className: 'mlabel' });
   $('#qres').classList.remove('on');
 }
-let qResults = [];
-function doSearch(q, online) {
+let qResults = [], qSeq = 0, qLast = '';
+// dán link Google Maps: lấy tọa độ (…/@21.03,105.85,17z, ?q=21.03,105.85, !3d21.03!4d105.85, ll=…)
+function parseGmaps(q) {
+  if (!/google\.[a-z.]+\/maps|maps\.google|goo\.gl\/maps|maps\.app\.goo\.gl/i.test(q)) return null;
+  let m = q.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || q.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || q.match(/[?&](?:q|query|ll|center|destination)=(-?\d+\.\d+)(?:,|%2C)\s*(-?\d+\.\d+)/i);
+  return m ? { lat: +m[1], lng: +m[2], k: 'link Google Maps' } : { short: true };
+}
+function gmapsUrl(q) { return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q); }
+function placeLine(p) { // địa chỉ ngắn từ kết quả tìm địa điểm
+  const a = [p.housenumber && p.street ? p.housenumber + ' ' + p.street : p.street, p.locality, p.district, p.city || p.county, p.state].filter(Boolean);
+  return [...new Set(a)].filter(x => x !== p.name).join(', ');
+}
+function doSearch(q) {
   const box = $('#qres'); q = q.trim(); $('#sbox').classList.toggle('has', !!q);
   if (!q) { box.classList.remove('on'); return; }
-  qResults = []; let html = '';
-  const c = parseCoord(q);
-  if (c) { qResults.push({ lat: c.lat, lng: c.lng, name: 'Tọa độ ' + c.k }); html += `<h4>Tọa độ</h4><button data-k="0">${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}<span>Hiểu là ${c.k}${c.k === 'VN-2000' ? ' (KTT 105°, múi 3°)' : ''}</span></button>`; }
-  const nq = norm(q);
-  if (nq.length >= 2) {
-    const seen = new Map(); const hits = [];
-    for (const LY of layers) {
-      if (LY.kind !== 'vector') continue; const vd = LY.vd;
-      vd.texts.forEach((t, i) => {
-        if (!t._n) t._n = norm(t[6]);
-        if (!t._n.includes(nq)) return;
-        const name = String(t[6]).replace(/\n/g, ' '); const k = norm(name) + '|' + LY.id;
-        const cnt = seen.get(k) || 0; if (cnt >= 3) return; seen.set(k, cnt + 1);
-        const [lat, lng] = Geo.toWGS(LY.crs, t[0] + vd.ox, t[1] + vd.oy);
-        hits.push({ lat, lng, name, sub: LY.name, sc: t._n.startsWith(nq) ? 0 : 1 });
-      });
-      if (vd.pa) vd.pa.forEach((p, i) => { if (!p || !p[0]) return; const n2 = norm(p[0]); if (!n2.includes(nq)) return; const bx = vd.pBox; const cx = (bx[4 * i] + bx[4 * i + 2]) / 2 + vd.ox, cy = (bx[4 * i + 1] + bx[4 * i + 3]) / 2 + vd.oy; const [lat, lng] = Geo.toWGS(LY.crs, cx, cy); hits.push({ lat, lng, name: p[0], sub: LY.name, sc: n2.startsWith(nq) ? 0 : 1 }); });
-    }
-    hits.sort((p, r) => p.sc - r.sc || p.name.length - r.name.length);
-    if (hits.length) { html += `<h4>Trên bản đồ quy hoạch</h4>`; hits.slice(0, 25).forEach(h => { const k = qResults.push(h) - 1; html += `<button data-k="${k}">${esc(h.name)}<span>${esc(h.sub)}</span></button>`; }); }
-  }
-  if (online) html += `<h4>Địa điểm (OpenStreetMap)</h4><div class="empty" id="osm">Đang tìm…</div>`;
-  else if (!c && !WEB) html += `<div class="empty">Nhấn Enter để tìm thêm địa chỉ trực tuyến.</div>`;
-  if (!html) html = `<div class="empty">Không thấy kết quả.</div>`;
+  const seq = ++qSeq; qResults = []; qLast = q; let html = '';
+  const g = parseGmaps(q), c = g && !g.short ? g : (g ? null : parseCoord(q));
+  if (c) { qResults.push({ lat: c.lat, lng: c.lng, name: 'Tọa độ' }); html += `<h4>Tọa độ</h4><button data-k="0">${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}<span>Hiểu là ${c.k}${c.k === 'VN-2000' ? ' (KTT 105°, múi 3°)' : ''}</span></button>`; }
+  else if (g && g.short) html += `<div class="empty">Link rút gọn của Google Maps không đọc được tọa độ. Mở link, chép đường dẫn đầy đủ trên thanh địa chỉ rồi dán lại.</div>`;
+  const online = !c && !g && q.length >= 2 && !WEB;
+  if (online) html += `<h4>Địa điểm</h4><div class="empty" id="qplace">Đang tìm…</div>`;
+  if (!c && !g) html += `<a class="qgoogle" href="${esc(gmapsUrl(q))}" target="_blank" rel="noopener">Tìm “${esc(q)}” trên Google Maps<span>Mở Google Maps; chép tọa độ hoặc link về dán vào ô này để tới đúng chỗ</span></a>`;
   box.innerHTML = html; box.classList.add('on');
-  if (online) {
-    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&countrycodes=vn&accept-language=vi&viewbox=105.25,21.40,106.05,20.55&q=${encodeURIComponent(q)}`;
-    fetch(url).then(r => r.json()).then(arr => {
-      const el = $('#osm'); if (!el) return;
-      if (!arr.length) { el.textContent = 'Không thấy địa điểm phù hợp.'; return; }
-      el.outerHTML = arr.map(o => { const k = qResults.push({ lat: +o.lat, lng: +o.lon, name: o.name || o.display_name }) - 1; return `<button data-k="${k}">${esc(o.name || o.display_name.split(',')[0])}<span>${esc(o.display_name)}</span></button>`; }).join('');
-    }).catch(() => { const el = $('#osm'); if (el) el.textContent = 'Không kết nối được dịch vụ tìm địa chỉ.'; });
-  }
+  if (!online) return;
+  const C = map.getCenter();
+  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&lang=default&lat=${C.lat.toFixed(4)}&lon=${C.lng.toFixed(4)}&bbox=105.2,20.5,106.1,21.45`;
+  fetch(url).then(r => r.json()).then(js => {
+    if (seq !== qSeq) return; const el = $('#qplace'); if (!el) return;
+    const fs = (js.features || []).filter(f => f.geometry && f.geometry.coordinates);
+    if (!fs.length) { el.textContent = 'Không thấy địa điểm phù hợp. Thử tìm trên Google Maps bên dưới.'; return; }
+    el.outerHTML = fs.map(f => { const p = f.properties || {}, [lng, lat] = f.geometry.coordinates; const name = p.name || [p.housenumber, p.street].filter(Boolean).join(' ') || placeLine(p);
+      const k = qResults.push({ lat, lng, name }) - 1; return `<button data-k="${k}">${esc(name)}<span>${esc(placeLine(p))}</span></button>`; }).join('');
+  }).catch(() => { if (seq !== qSeq) return; const el = $('#qplace'); if (el) el.textContent = 'Không kết nối được dịch vụ tìm địa điểm. Thử tìm trên Google Maps bên dưới.'; });
 }
 let qT = 0;
-$('#q').addEventListener('input', e => { clearTimeout(qT); qT = setTimeout(() => doSearch(e.target.value, false), 180); });
-$('#q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doSearch(e.target.value, !WEB); } if (e.key === 'Escape') { $('#qres').classList.remove('on'); e.target.blur(); } });
+$('#q').addEventListener('input', e => { clearTimeout(qT); qT = setTimeout(() => doSearch(e.target.value), 350); });
+$('#q').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); const first = $('#qres button[data-k]'); if (first && qLast === e.target.value.trim()) first.click(); else { clearTimeout(qT); doSearch(e.target.value); } }
+  if (e.key === 'Escape') { $('#qres').classList.remove('on'); e.target.blur(); }
+});
 $('#q').addEventListener('focus', e => { if (e.target.value.trim()) $('#qres').classList.add('on'); });
-$('#qclr').onclick = () => { $('#q').value = ''; doSearch('', false); if (marker) { map.removeLayer(marker); marker = null; } $('#q').focus(); };
+$('#qclr').onclick = () => { $('#q').value = ''; doSearch(''); if (marker) { map.removeLayer(marker); marker = null; } $('#q').focus(); };
 $('#qres').addEventListener('click', e => { const b = e.target.closest('button[data-k]'); if (!b) return; const r = qResults[+b.dataset.k]; goTo(r.lat, r.lng, 16, r.name); });
 document.addEventListener('click', e => { if (!e.target.closest('#sbox')) $('#qres').classList.remove('on'); });
 document.addEventListener('keydown', e => { if (e.key === '/' && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); $('#q').focus(); } });
