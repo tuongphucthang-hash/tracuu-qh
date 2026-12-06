@@ -383,11 +383,27 @@ def run(src, lid, name=None, sub=None, legend=None, z=None, visible=None, opacit
         hdr['tile']['ovr'] = {'z0': OZ[0], 'z1': OZ[1], 'g': 8, 'gz': {str(k): v for k, v in OGZ.items()}, 'tiles': {str(k): v for k, v in keep.items()}, 'opt': opt}
         write_index(d, hdr, idx, key)
         print(f'  ảnh tổng quan: {sum(len(v) for v in keep.values())} ô, {tot / 1e6:.1f} MB', flush=True)
+        # thông số ảnh tổng quan ghi cả vào danh sách lớp: trang tải trước ô của khung nhìn đầu, khỏi chờ chỉ mục lớp
+        cat = catalog(); e = next(c for c in cat['layers'] if c['id'] == lid)
+        e['ovr'] = {'z0': OZ[0], 'z1': OZ[1], 'g': 8, 'gz': {str(k): v for k, v in OGZ.items()}, 'pext': hdr['tile'].get('pext', 'bin')}
+        e['ovr']['packs'] = ovr_packs(keep)
+        save_catalog(cat)
+    else:
+        cat = catalog(); e = next(c for c in cat['layers'] if c['id'] == lid)
+        if e.pop('ovr', None) is not None: save_catalog(cat)
     import geo
     o, v = hdr.get('origin') or [0, 0], hdr['view']; la, lo = geo.vn2wgs(o[0] + (v[0] + v[2]) / 2, o[1] + (v[1] + v[3]) / 2)
     print(f'Tâm bản vẽ: {float(la):.5f},{float(lo):.5f}')
     legend_from_cad(lid)
     print(f'Xong lớp {lid} ({d}): chỉ mục {os.path.getsize(f"{REPO}/{d}.bin") / 1e6:.2f} MB, gói {size_mb(f"{REPO}/{d}"):.1f} MB', flush=True)
+
+
+def ovr_packs(keep):
+    """Danh sách gói ảnh tổng quan có thật theo từng zoom ("x_y" của gói): trang chỉ tải trước gói có thật, không gọi gói rỗng (404)."""
+    out = {}
+    for z, ts in keep.items():
+        g = OGZ.get(int(z), 8); out[str(z)] = sorted({f'{int(t.split("_")[0]) // g}_{int(t.split("_")[1]) // g}' for t in ts})
+    return out
 
 
 def legend_from_cad(lid):

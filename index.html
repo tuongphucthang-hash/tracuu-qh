@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tra cứu quy hoạch Hà Nội</title>
-<link rel="preload" href="data/qhtt_moi.bin" as="fetch" crossorigin="anonymous"><link rel="preload" href="data/rgpk.bin" as="fetch" crossorigin="anonymous"><link rel="preload" href="data/rgxa.bin" as="fetch" crossorigin="anonymous"><link rel="preload" href="data/cuc9.bin" as="fetch" crossorigin="anonymous">
+<link rel="preload" href="data/qhtt_moi.bin?v=n1sga5" as="fetch" crossorigin="anonymous"><link rel="preload" href="data/rgpk.bin?v=z243y8" as="fetch" crossorigin="anonymous"><link rel="preload" href="data/rgxa.bin?v=2lynw5" as="fetch" crossorigin="anonymous"><link rel="preload" href="data/cuc9.bin?v=12t2k9j" as="fetch" crossorigin="anonymous">
 <link rel="preconnect" href="https://mt0.google.com"><link rel="preconnect" href="https://mt1.google.com"><link rel="preconnect" href="https://mt2.google.com"><link rel="preconnect" href="https://mt3.google.com">
+<link rel="dns-prefetch" href="https://photon.komoot.io">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
@@ -994,6 +995,10 @@ body.nopanel #opcol{--R:12px}
 #busyT{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 @media (max-width:760px){ #busy{top:70px;padding:9px 13px;font-size:12.5px} #busy .pg{width:64px} }
 
+/* tìm kiếm: danh sách cũ mờ đi trong lúc chờ kết quả mới; điện thoại cỡ chữ 16px để Safari iPhone không tự phóng to cả trang khi bấm vào ô */
+#qres .qwait{opacity:.45;pointer-events:none}
+@media (max-width:760px){ .search input{font-size:16px} }
+
 </style>
 </head>
 <body>
@@ -1005,7 +1010,7 @@ body.nopanel #opcol{--R:12px}
     <b>Tra cứu quy hoạch</b><small>Hà Nội</small>
   </div>
   <div class="search" id="sbox">
-    <input id="q" type="text" inputmode="search" autocomplete="off" placeholder="Tìm địa điểm, địa chỉ, tọa độ hoặc dán link Google Maps" aria-label="Tìm kiếm">
+    <input id="q" type="text" inputmode="search" autocomplete="off" placeholder="Tìm địa điểm, địa chỉ hoặc tọa độ" aria-label="Tìm kiếm">
     <button class="clr" id="qclr" aria-label="Xóa tìm kiếm">✕</button>
     <div id="qres" role="listbox"></div>
   </div>
@@ -1818,10 +1823,32 @@ function loadScript(src) {
     document.head.appendChild(s);
   });
 }
+/* Mã phiên bản tệp dữ liệu theo khóa lớp (dựng lại lớp là đổi khóa → đổi mã): tệp tải về kèm ?v=…,
+   sw.js giữ lại trên máy, mở trang lần sau đọc thẳng từ máy thay vì tải lại qua mạng */
+const VER = [];
+function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
+function catalogVersions(cat) {
+  for (const c of cat.layers || []) {
+    if (c.key && c.dir) { const v = hashStr(c.key); VER.push([c.dir + '/', v], [c.dir + '.', v]); }
+    if (c.lkey && c.legend) VER.push([c.legend, hashStr(c.lkey)]);
+    if (c.legk && c.leg) VER.push([c.leg, hashStr(c.legk)]);
+  }
+  VER.sort((a, b) => b[0].length - a[0].length);
+}
+function verUrl(u) { if (!NET) return u; for (const [p, v] of VER) if (u.startsWith(p)) return u + (u.includes('?') ? '&' : '?') + 'v=' + v; return u; }
+async function cachePrune() {   // bỏ bản cũ (mã phiên bản không còn dùng) khỏi bộ nhớ đệm trên máy
+  try {
+    if (!window.caches) return; const c = await caches.open('qh-data-1');
+    for (const r of await c.keys()) { const u = new URL(r.url), i = u.pathname.indexOf('/data/'); if (i < 0) continue;
+      const w = new URL(verUrl(u.pathname.slice(i + 1)), location.href); if (w.searchParams.get('v') !== u.searchParams.get('v')) await c.delete(r); }
+  } catch (e) { }
+}
+if (NET && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1'))
+  navigator.serviceWorker.register('sw.js').catch(() => { });
 async function fetchBytes(url, label) {
-  let r = null;
+  let r = null; const fu = verUrl(url);
   for (let a = 0; ; a++) {   // thử lại 2 lần khi lỗi mạng/máy chủ (điện thoại hay rớt mạng giữa chừng)
-    try { r = await fetch(url); if (r.ok || r.status === 404 || a >= 2) break; } catch (e) { if (a >= 2) throw e; }
+    try { r = await fetch(fu); if (r.ok || r.status === 404 || a >= 2) break; } catch (e) { if (a >= 2) throw e; }
     await sleep(500 * (a + 1) * (a + 1));
   }
   if (!r.ok) throw new Error('Không tải được ' + url);
@@ -2285,6 +2312,43 @@ function ovrCheck(LY) {
   const o = LY.tile && LY.tile.ovr && LY.tile.ovr.opt; if (!o) return (LY._ovr = false);
   const h = LY.vd.hidden; const same = o.hidden.length === h.length && o.hidden.every((v, i) => !!v === !!h[i]);
   return (LY._ovr = same && (LY.hatchMode || 'cad') === o.mode && Math.abs((LY.fillA || 0) - (o.fillA || 0)) < 1e-6 && !!LY.showText === !!o.text);
+}
+/* Lúc mở trang: tải luôn các gói ảnh tổng quan của khung nhìn đầu, cùng lúc với chỉ mục lớp (trước đây phải chờ chỉ mục xong mới tải) */
+function prefetchOvr(c) {
+  const o = c.ovr; if (!o || !NET) return;
+  const st = store.get('lay:' + c.id); if (!(st && st.visible != null ? st.visible : c.visible !== false)) return;
+  const z = Math.round(map.getZoom()); if (z < o.z0 || z > o.z1) return;
+  const b = map.getPixelBounds(), g = (o.gz && o.gz[z]) || o.g || 8, seen = new Set(), has = o.packs && o.packs[z] ? new Set(o.packs[z]) : null;
+  if (!has) return;
+  for (let x = Math.floor(b.min.x / 256); x <= Math.floor(b.max.x / 256); x++)
+    for (let y = Math.floor(b.min.y / 256); y <= Math.floor(b.max.y / 256); y++) {
+      const k = Math.floor(x / g) + '_' + Math.floor(y / g); if (seen.has(k) || !has.has(k)) continue; seen.add(k);
+      getPack(`${c.dir}/o/${z}/p${k}.${o.pext || 'bin'}`);
+    }
+}
+/* Xem trước: hiện ngay ảnh tổng quan của lớp (gói đã tải trước) trong lúc chỉ mục lớp còn đang tải; lớp thật vẽ xong thì bỏ */
+const PREV = new Map();
+function previewOvr(c) {
+  const o = c.ovr; if (!o || !NET || !o.packs) return;
+  const st = store.get('lay:' + c.id); if (!(st && st.visible != null ? st.visible : c.visible !== false)) return;
+  const op = st && st.opacity != null ? st.opacity : (c.opacity != null ? c.opacity : 0.85), sets = {};
+  for (const z in o.packs) sets[z] = new Set(o.packs[z]);
+  const G = L.GridLayer.extend({ createTile(co, done) {
+    const img = document.createElement('img'); img.alt = ''; const z = co.z, g = (o.gz && o.gz[z]) || o.g || 8, pk = Math.floor(co.x / g) + '_' + Math.floor(co.y / g);
+    if (z < o.z0 || z > o.z1 || !sets[z] || !sets[z].has(pk)) { setTimeout(() => done(null, img)); return img; }
+    const pr = getPack(`${c.dir}/o/${z}/p${pk}.${o.pext || 'bin'}`);
+    const go = () => { const bl = pr.ok && pr.tiles.get(co.x + '_' + co.y); if (!bl) { done(null, img); return; }
+      img.onload = img.onerror = () => { URL.revokeObjectURL(img.src); done(null, img); }; img.src = URL.createObjectURL(bl); };
+    if (pr.ok || pr.err) go(); else pr.p.then(go);
+    return img;
+  } });
+  const gl = new G({ tileSize: 256, pane: 'plan', opacity: op, zIndex: c.z || 1, updateWhenZooming: false, keepBuffer: 1, maxZoom: 22 }).addTo(map);
+  PREV.set(c.id, gl);
+}
+function dropPreview(id, LY) {
+  const gl = PREV.get(id); if (!gl) return; PREV.delete(id);
+  const rm = () => { if (map.hasLayer(gl)) map.removeLayer(gl); };
+  if (LY && LY.gl && LY.visible) { LY.gl.once('load', () => setTimeout(rm, 60)); setTimeout(rm, 4000); } else rm();
 }
 function runOvr(LY, j, fin) {
   const t = LY.tile.ovr, { x, y, z } = j.coords, key = x + '_' + y;
@@ -3357,35 +3421,46 @@ function parseGmaps(q) {
   let m = q.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || q.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || q.match(/[?&](?:q|query|ll|center|destination)=(-?\d+\.\d+)(?:,|%2C)\s*(-?\d+\.\d+)/i);
   return m ? { lat: +m[1], lng: +m[2], k: 'link Google Maps' } : { short: true };
 }
-function gmapsUrl(q) { return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q); }
 function placeLine(p) { // địa chỉ ngắn từ kết quả tìm địa điểm
   const a = [p.housenumber && p.street ? p.housenumber + ' ' + p.street : p.street, p.locality, p.district, p.city || p.county, p.state].filter(Boolean);
   return [...new Set(a)].filter(x => x !== p.name).join(', ');
 }
+/* Tìm địa điểm (Photon/OpenStreetMap): nhớ kết quả đã tìm, hủy yêu cầu cũ khi gõ tiếp, giữ danh sách cũ trong lúc chờ */
+const QC = new Map(); let qAbort = null;
+function placeRows(fs) {
+  return fs.map(f => { const p = f.properties || {}, [lng, lat] = f.geometry.coordinates; const name = p.name || [p.housenumber, p.street].filter(Boolean).join(' ') || placeLine(p);
+    const k = qResults.push({ lat, lng, name }) - 1; return `<button data-k="${k}">${esc(name)}<span>${esc(placeLine(p))}</span></button>`; }).join('');
+}
 function doSearch(q) {
   const box = $('#qres'); q = q.trim(); $('#sbox').classList.toggle('has', !!q);
+  if (qAbort) { qAbort.abort(); qAbort = null; }
   if (!q) { box.classList.remove('on'); return; }
-  const seq = ++qSeq; qResults = []; qLast = q; let html = '';
+  const seq = ++qSeq; const prevPlaces = $('#qplace'); const keep = prevPlaces && prevPlaces.dataset.rows ? prevPlaces.innerHTML : '';
+  qResults = []; qLast = q; let html = '';
   const g = parseGmaps(q), c = g && !g.short ? g : (g ? null : parseCoord(q));
   if (c) { qResults.push({ lat: c.lat, lng: c.lng, name: 'Tọa độ' }); html += `<h4>Tọa độ</h4><button data-k="0">${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}<span>Hiểu là ${c.k}${c.k === 'VN-2000' ? ' (KTT 105°, múi 3°)' : ''}</span></button>`; }
   else if (g && g.short) html += `<div class="empty">Link rút gọn của Google Maps không đọc được tọa độ. Mở link, chép đường dẫn đầy đủ trên thanh địa chỉ rồi dán lại.</div>`;
   const online = !c && !g && q.length >= 2 && !WEB;
-  if (online) html += `<h4>Địa điểm</h4><div class="empty" id="qplace">Đang tìm…</div>`;
-  if (!c && !g) html += `<a class="qgoogle" href="${esc(gmapsUrl(q))}" target="_blank" rel="noopener">Tìm “${esc(q)}” trên Google Maps<span>Mở Google Maps; chép tọa độ hoặc link về dán vào ô này để tới đúng chỗ</span></a>`;
+  const ck = q.toLowerCase(), hit = online && QC.get(ck);
+  if (hit) html += `<h4>Địa điểm</h4>` + (hit.length ? `<div id="qplace" data-rows="1">${placeRows(hit)}</div>` : `<div class="empty" id="qplace">Không thấy địa điểm phù hợp.</div>`);
+  else if (online) html += `<h4>Địa điểm</h4><div id="qplace" class="${keep ? 'qwait' : 'empty'}">${keep || 'Đang tìm…'}</div>`;
   box.innerHTML = html; box.classList.add('on');
-  if (!online) return;
-  const C = map.getCenter();
-  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&lang=default&lat=${C.lat.toFixed(4)}&lon=${C.lng.toFixed(4)}&bbox=105.2,20.5,106.1,21.45`;
-  fetch(url).then(r => r.json()).then(js => {
-    if (seq !== qSeq) return; const el = $('#qplace'); if (!el) return;
+  if (!online || hit) return;
+  if (keep) qResults = []; // danh sách cũ chỉ để nhìn trong lúc chờ, bấm vào chưa được
+  const C = map.getCenter(); const ac = qAbort = new AbortController();
+  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&lang=default&lat=${C.lat.toFixed(3)}&lon=${C.lng.toFixed(3)}&bbox=105.2,20.5,106.1,21.45`;
+  fetch(url, { signal: ac.signal }).then(r => r.json()).then(js => {
     const fs = (js.features || []).filter(f => f.geometry && f.geometry.coordinates);
-    if (!fs.length) { el.textContent = 'Không thấy địa điểm phù hợp. Thử tìm trên Google Maps bên dưới.'; return; }
-    el.outerHTML = fs.map(f => { const p = f.properties || {}, [lng, lat] = f.geometry.coordinates; const name = p.name || [p.housenumber, p.street].filter(Boolean).join(' ') || placeLine(p);
-      const k = qResults.push({ lat, lng, name }) - 1; return `<button data-k="${k}">${esc(name)}<span>${esc(placeLine(p))}</span></button>`; }).join('');
-  }).catch(() => { if (seq !== qSeq) return; const el = $('#qplace'); if (el) el.textContent = 'Không kết nối được dịch vụ tìm địa điểm. Thử tìm trên Google Maps bên dưới.'; });
+    QC.set(ck, fs); if (QC.size > 80) QC.delete(QC.keys().next().value);
+    if (seq !== qSeq) return; const el = $('#qplace'); if (!el) return; qResults = c ? qResults : [];
+    if (!fs.length) { el.className = 'empty'; el.removeAttribute('data-rows'); el.textContent = 'Không thấy địa điểm phù hợp.'; return; }
+    el.className = ''; el.dataset.rows = '1'; el.innerHTML = placeRows(fs);
+  }).catch(e => { if (e.name === 'AbortError' || seq !== qSeq) return; const el = $('#qplace'); if (el) { el.className = 'empty'; el.textContent = 'Không kết nối được dịch vụ tìm địa điểm. Kiểm tra mạng rồi thử lại.'; } });
 }
 let qT = 0;
-$('#q').addEventListener('input', e => { clearTimeout(qT); qT = setTimeout(() => doSearch(e.target.value), 350); });
+// gõ tới đâu tìm tới đó (chờ 0,2 s sau phím cuối); mở sẵn kết nối tới dịch vụ tìm kiếm khi bấm vào ô
+$('#q').addEventListener('input', e => { clearTimeout(qT); qT = setTimeout(() => doSearch(e.target.value), 200); });
+$('#q').addEventListener('focus', () => { if (window.__qpc) return; window.__qpc = 1; const l = document.createElement('link'); l.rel = 'preconnect'; l.href = 'https://photon.komoot.io'; l.crossOrigin = 'anonymous'; document.head.appendChild(l); }, { once: true });
 $('#q').addEventListener('keydown', e => {
   if (e.key === 'Enter') { e.preventDefault(); const first = $('#qres button[data-k]'); if (first && qLast === e.target.value.trim()) first.click(); else { clearTimeout(qT); doSearch(e.target.value); } }
   if (e.key === 'Escape') { $('#qres').classList.remove('on'); e.target.blur(); }
@@ -3916,9 +3991,12 @@ async function boot() {
   busy('Đang tải các lớp quy hoạch…');
   const cat = (await loadCatalog()) || CAT0;
   if (ENC) await catalogKeys(cat);
+  catalogVersions(cat);
+  for (const c of cat.layers || []) if (c.kind === 'cad' && !c.off) { prefetchOvr(c); previewOvr(c); }
   if (cat.bases && cat.bases.length) addBases(cat.bases);
   const jobs = (cat.layers || []).filter(c => !c.off).map(c => (c.kind === 'cad' ? bootCad : c.kind === 'xyz' ? bootXyz : bootRaster)(c).catch(e => { console.error(e); toast('Không mở được lớp ' + (c.name || c.id) + ': ' + e.message, 8000); return null; }));
-  for (const p of jobs) { const LY = await p; if (LY) attachLayer(LY); }
+  const ids = (cat.layers || []).filter(c => !c.off).map(c => c.id);
+  for (let i = 0; i < jobs.length; i++) { const LY = await jobs[i]; if (LY) attachLayer(LY); dropPreview(ids[i], LY); }
   /* Lớp đã thêm trước đây */
   try {
     const recs = (await IDB.all()) || [];
@@ -3935,6 +4013,7 @@ async function boot() {
   cmpFill();
   window.__QH.ready = true;
   setTimeout(() => { for (const L of layers) if (L.visible && L.legUrl) legData(L, true); }, 4000);
+  setTimeout(cachePrune, 20000);
 }
 $('#btnPanel').onclick = () => { if (window.innerWidth <= 760) $('#panel').classList.toggle('open'); else document.body.classList.remove('nopanel'); };
 $('#panelClose').onclick = () => { if (window.innerWidth <= 760) $('#panel').classList.remove('open'); else document.body.classList.add('nopanel'); };

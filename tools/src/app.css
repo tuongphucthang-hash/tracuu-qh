@@ -319,3 +319,7 @@ body.nopanel #opcol{--R:12px}
 #busy{width:max-content;max-width:calc(100vw - 24px)}
 #busyT{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 @media (max-width:760px){ #busy{top:70px;padding:9px 13px;font-size:12.5px} #busy .pg{width:64px} }
+
+/* tìm kiếm: danh sách cũ mờ đi trong lúc chờ kết quả mới; điện thoại cỡ chữ 16px để Safari iPhone không tự phóng to cả trang khi bấm vào ô */
+#qres .qwait{opacity:.45;pointer-events:none}
+@media (max-width:760px){ .search input{font-size:16px} }
