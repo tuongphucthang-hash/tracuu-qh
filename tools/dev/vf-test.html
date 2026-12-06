@@ -50,8 +50,9 @@ function vfMain() {
     }
     return R;
   }
-  // nửa bề rộng (m) dải bỏ nhà theo cấp đường OSM; đường nhỏ, ngõ không xét để khỏi bỏ nhầm nhà thật
-  const HALF = { motorway: 12, trunk: 12, primary: 9, secondary: 7, tertiary: 5, minor: 3, rail: 3.5, transit: 3.5 };
+  // nửa bề rộng (m) dải bỏ nhà theo cấp đường OSM (đặt hẹp hơn đường thật để khỏi bỏ nhầm nhà mặt đường);
+  // đường nhỏ, ngõ không xét (nhà thật sát ngõ, ngõ trên OSM hay lệch vài mét); cầu thì xét mọi cấp, rộng thêm 3 m
+  const HALF = { motorway: 10, trunk: 10, primary: 7, secondary: 5, tertiary: 3.5, rail: 2.5, transit: 2.5 }, ERODE = 3;
   function run(vb, ob, m) {
     const tops = msg(vb, 0, vb.length), dz = m.z - m.oz, sc = 2 ** dz, qx = m.x - (m.x >> dz << dz), qy = m.y - (m.y >> dz << dz);
     let L0 = null, Li = null;
@@ -62,22 +63,28 @@ function vfMain() {
     const cv = new OffscreenCanvas(S, S), g = cv.getContext('2d');
     g.fillStyle = g.strokeStyle = '#000'; g.lineCap = g.lineJoin = 'round';
     let any = false;
-    for (const t of msg(ob, 0, ob.length)) {
-      if (t.f !== 3) continue; const li = layer(ob, t); if (li.name !== 'water' && li.name !== 'transportation') continue;
+    const OL = msg(ob, 0, ob.length).filter(t => t.f === 3).map(t => layer(ob, t));
+    OL.sort((a, b) => (a.name === 'water' ? 0 : 1) - (b.name === 'water' ? 0 : 1));   // mặt nước trước, đường sau
+    for (const li of OL) {
+      if (li.name !== 'water' && li.name !== 'transportation') continue;
       const k = sc * E / li.ext, X = v => (v * k - qx * E + B) * s, Y = v => (v * k - qy * E + B) * s;
       for (const F of li.feats) {
         const f = feat(ob, F, li, true), p = f.props; if (!f.g) continue;
-        let fill = false, w = 0;
-        if (li.name === 'water') { if (f.type !== 3 || p.class === 'swimming_pool' || p.brunnel === 'tunnel') continue; fill = true; }
+        let fill = false, w = 0, wat = false;
+        if (li.name === 'water') { if (f.type !== 3 || p.class === 'swimming_pool' || p.brunnel === 'tunnel') continue; fill = wat = true; }
         else {
           if (p.brunnel === 'tunnel') continue;
-          if (f.type === 3 && (p.class === 'bridge' || p.brunnel === 'bridge')) fill = true;
-          else if (f.type === 2 && HALF[p.class]) w = 2 * (HALF[p.class] + (p.brunnel === 'bridge' ? 3 : 0)) * upm * s;
+          const br = p.brunnel === 'bridge' && p.class !== 'path' && p.class !== 'track';
+          if (f.type === 3 && (p.class === 'bridge' || br)) fill = true;
+          else if (f.type === 2 && (HALF[p.class] || br)) w = 2 * ((HALF[p.class] || 3) + (br ? 3 : 0)) * upm * s;
           else continue;
         }
         g.beginPath();
         for (const r of rings(f.g)) { g.moveTo(X(r[0]), Y(r[1])); for (let i = 2; i < r.length; i += 2) g.lineTo(X(r[i]), Y(r[i + 1])); if (fill) g.closePath(); }
         if (fill) g.fill('evenodd'); else { g.lineWidth = Math.max(1, w); g.stroke(); }
+        if (wat) {   // co mép nước vào 3 m: nhà ven hồ, ven sông (mép nước trên OSM vẽ phóng khoáng) không bị bỏ nhầm
+          g.globalCompositeOperation = 'destination-out'; g.lineWidth = 2 * ERODE * upm * s; g.stroke(); g.globalCompositeOperation = 'source-over';
+        }
         any = true;
       }
     }
@@ -141,7 +148,6 @@ async function vidaTile(params, ac) {
   const res = await vfRun(r.data, o, z, x, y, Math.min(z, 14));
   return { data: res.out || new ArrayBuffer(0) };
 }
-
 const src = vfMain.toString(), body = src.slice(src.indexOf('{') + 1, src.lastIndexOf('}'));
 const X = new Function(body.replace('self.onmessage = ', 'const _om = ') + '\nreturn { msg, rings, layer, feat, run };')();
 const q = new URLSearchParams(location.search), c = (q.get('c') || '21.0435,105.8600').split(',').map(Number), Z = 15, N = +(q.get('n') || 3), P = Math.floor(1020 / N);
