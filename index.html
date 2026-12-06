@@ -2233,17 +2233,26 @@ function kick() { if (!qBusy && Q.length) { qBusy = true; setTimeout(pump, 0); }
 // Ô của lớp CAD được giao cho luồng phụ khi có; luồng chính chỉ ghép ảnh nên không bị khựng khi kéo/zoom
 // ô lấy từ ảnh tổng quan dựng sẵn không cần luồng phụ: không bắt nó chờ luồng phụ rảnh (trước đây phóng to phải chờ cả chục giây)
 function viaWorker(j) { const LY = j.g._qh; return LY.kind === 'vector' && vwReady(LY) && !(LY._ovr && LY.tile && LY.tile.ovr && j.coords.z <= LY.tile.ovr.z1); }
+// Đang xem 3D: ô của bản đồ phẳng (đang bị che) tạm dừng, khỏi tranh lượt với ô 3D; ô 3D gần tâm khung nhìn vẽ trước, xen đều giữa các lớp
 function pump() {
   const t0 = performance.now();
   const z = Math.round(map.getZoom()); const cp = map.project(map.getCenter(), z).divideBy(256);
+  const m3 = M3.on && M3.map; let mx = 0, my = 0;
+  if (m3) { const c = M3.map.getCenter(); mx = (c.lng + 180) / 360; my = (1 - Math.log(Math.tan(Math.PI / 4 + c.lat * Math.PI / 360)) / Math.PI) / 2; }
+  const skip = j => m3 && !j.m3;
+  const pri = j => {
+    if (!j.m3) return (j.coords.x + 0.5 - cp.x) ** 2 + (j.coords.y + 0.5 - cp.y) ** 2 + (j.coords.z === z ? 0 : 1e6);
+    if (!m3) return 1e9; const n = 2 ** j.coords.z; return ((j.coords.x + 0.5) / n - mx) ** 2 + ((j.coords.y + 0.5) / n - my) ** 2;
+  };
   let waiting = false;
   while (Q.length) {
     const free = vwFree();
     let bi = -1, bd = Infinity;
     for (let i = 0; i < Q.length; i++) {
       const j = Q[i]; if (j.dead) { Q.splice(i, 1); i--; continue; }
+      if (skip(j)) continue;
       if (!free && viaWorker(j) && !tcHas(j)) { waiting = true; continue; }
-      const dd = (j.coords.x + 0.5 - cp.x) ** 2 + (j.coords.y + 0.5 - cp.y) ** 2 + (j.coords.z === z ? 0 : 1e6);
+      const dd = pri(j);
       if (dd < bd) { bd = dd; bi = i; }
     }
     if (bi < 0) break;
@@ -2251,14 +2260,14 @@ function pump() {
     runJob(j);
     if (performance.now() - t0 > 10) break;
   }
-  const more = Q.some(j => !j.dead && (vwFree() || !viaWorker(j) || tcHas(j)));
+  const more = Q.some(j => !j.dead && !skip(j) && (vwFree() || !viaWorker(j) || tcHas(j)));
   if (more) setTimeout(pump, 0); else qBusy = false;
   void waiting;
 }
 const STATS = { n: 0, ms: 0, max: 0, wk: 0, hit: 0 };
 // Ô hiển thị bằng ImageBitmap (bitmaprenderer): trình duyệt không phải sao chép lại nội dung canvas mỗi khung hình
 const BR = typeof OffscreenCanvas !== 'undefined' && typeof ImageBitmapRenderingContext !== 'undefined' && typeof OffscreenCanvas.prototype.transferToImageBitmap === 'function';
-function showBmp(j, bmp) { if (j.dead) { bmp.close && bmp.close(); return; } try { j.t.getContext('bitmaprenderer').transferFromImageBitmap(bmp); } catch (e) { /* ô đã gỡ */ } }
+function showBmp(j, bmp) { if (j.dead) { bmp.close && bmp.close(); return; } if (j.m3) { if (j.bmp && j.bmp.close) j.bmp.close(); j.bmp = bmp; return; } try { j.t.getContext('bitmaprenderer').transferFromImageBitmap(bmp); } catch (e) { /* ô đã gỡ */ } }
 function runJob(j) {
   const LY = j.g._qh; const t0 = performance.now();
   const fin = () => { try { j.done(null, j.t); } catch (e) { /* ô đã bị gỡ */ } };
@@ -3520,7 +3529,7 @@ document.addEventListener('keydown', e => { if (e.key === '/' && document.active
    Thư viện MapLibre chỉ tải khi bấm nút 3D. Lớp quy hoạch được vẽ bằng chính bộ vẽ ô của trang (giao thức qh://),
    nên đổi lớp, độ đậm, kiểu hatch ở bảng lớp là bản 3D đổi theo. Nền 3D theo nền đang chọn:
    nền ảnh (vệ tinh, bản đồ Google…) → trải ảnh nền; "Trắng" → nền sa bàn (OpenFreeMap). */
-const M3 = { on: false, map: null, sig: '', base: '', timer: 0, spin: false, raf: 0, lbl: true, pop: null, mk: null, empty: null };
+const M3 = { on: false, map: null, src: new Map(), base: '', timer: 0, spin: false, raf: 0, lbl: true, pop: null, mk: null, empty: null };
 const CDN3 = ['https://cdn.jsdelivr.net/npm/', 'https://unpkg.com/'];
 function loadJs(paths, i = 0) {
   return new Promise((res, rej) => {
@@ -3552,11 +3561,17 @@ async function m3Tile(params, ac) {
     const bl = pr.ok && pr.tiles.get(key);
     return { data: bl ? await bl.arrayBuffer() : await m3Empty() };
   }
+  // ảnh vẽ xong đưa thẳng cho MapLibre (ImageBitmap), không nén PNG rồi giải nén lại như trước: nhanh hơn nhiều trên điện thoại
   return new Promise(res => {
-    const c = document.createElement('canvas'); c.width = c.height = 256 * Math.min(DPR, 2); let ok = false;
-    const j = { g: { _qh: LY }, t: c, coords: { x, y, z }, dead: false, done: () => {
-      if (ok) return; ok = true; if (j.dead) { m3Empty().then(d => res({ data: d })); return; }
-      c.toBlob(b => b ? b.arrayBuffer().then(d => res({ data: d })) : m3Empty().then(d => res({ data: d })), 'image/png');
+    const c = document.createElement('canvas'); c.width = c.height = 256 * DPR; let ok = false, drew = false;
+    const gc = c.getContext.bind(c); c.getContext = (t, o) => { drew = true; return gc(t, o); };   // chỉ máy không có OffscreenCanvas mới vẽ lên canvas này
+    const empty = () => m3Empty().then(d => res({ data: d }));
+    const j = { g: { _qh: LY }, t: c, coords: { x, y, z }, dead: false, m3: true, bmp: null, done: () => {
+      if (ok) return; ok = true;
+      if (j.dead) { if (j.bmp && j.bmp.close) j.bmp.close(); empty(); return; }
+      if (j.bmp) res({ data: j.bmp });
+      else if (drew) createImageBitmap(c).then(b => res({ data: b }), empty);
+      else empty();
     } };
     if (ac && ac.signal) ac.signal.addEventListener('abort', () => { j.dead = true; if (!ok) { ok = true; m3Empty().then(d => res({ data: d })); } });
     enqueue(j);
@@ -3619,30 +3634,46 @@ function m3Base() {
   m3Vis('road-lbl', !b.url && M3.lbl); m3Vis('water-lbl', !b.url && M3.lbl);
   $('#m3lbl').hidden = !!b.url;
 }
-// Đồng bộ lớp quy hoạch: lớp nào bật thì phủ lên bản 3D, đúng thứ tự, độ đậm, cách hiển thị
+// Đồng bộ lớp quy hoạch: lớp nào bật thì phủ lên bản 3D, đúng thứ tự, độ đậm, cách hiển thị.
+// Mỗi lớp một nguồn riêng: bật/tắt một lớp không làm các lớp khác tải lại; đổi cách hiển thị thì vẽ lại tại chỗ (ô cũ vẫn hiện tới khi có ô mới)
 function m3Sync() {
   if (!M3.on || !M3.map || !M3.ready) return;   // không chờ nền tải xong: mạng chặn nền thì lớp quy hoạch vẫn hiện
   m3Base();
   const want = layers.filter(L => L.visible && L.gl).map((L, i) => [L, i]).sort((a, b) => ((a[0].z || 0) - (b[0].z || 0)) || a[1] - b[1]).map(a => a[0]);
-  const sig = BG + '#' + want.map(L => [L.id, L.ver || 0, L.hatchMode || '', L.showText ? 1 : 0, L._ovr ? 1 : 0].join(':')).join('|');
-  const mp = M3.map;
-  if (sig !== M3.sig) {
-    for (const l of mp.getStyle().layers) if (l.id.startsWith('qh-')) mp.removeLayer(l.id);
-    for (const s of Object.keys(mp.getStyle().sources)) if (s.startsWith('qh-')) mp.removeSource(s);
-    const v = hashStr(sig);
-    for (const L of want) {
-      mp.addSource('qh-' + L.id, { type: 'raster', tiles: [`qh://${encodeURIComponent(L.id)}/${v}/{z}/{x}/{y}`], tileSize: 256, minzoom: 0, maxzoom: 22 });
+  const mp = M3.map, have = M3.src;
+  for (const id of [...have.keys()]) if (!want.some(L => L.id === id)) {
+    try { mp.removeLayer('qh-' + id); } catch (e) { /* chưa có */ } try { mp.removeSource('qh-' + id); } catch (e) { /* chưa có */ }
+    have.delete(id);
+  }
+  let added = false;
+  for (const L of want) {
+    const url = `qh://${encodeURIComponent(L.id)}/${hashStr([BG, L.ver || 0, L.hatchMode || '', L.showText ? 1 : 0, L._ovr ? 1 : 0].join(':'))}/{z}/{x}/{y}`;
+    const cur = have.get(L.id), src = cur && mp.getSource('qh-' + L.id);
+    if (cur === url && src) continue;
+    if (src) src.setTiles([url]);
+    else {
+      // lớp ảnh dựng sẵn theo cấp (QHTT trình) chỉ có tới cấp gốc: phóng to hơn thì phóng ảnh cấp gốc lên, không bị trống
+      const zr = L.xyz ? { minzoom: L.xyz.z0 || 0, maxzoom: L.xyz.z1 || 22 } : { minzoom: 0, maxzoom: 22 };
+      mp.addSource('qh-' + L.id, Object.assign({ type: 'raster', tiles: [url], tileSize: 256 }, zr));
       mp.addLayer({ id: 'qh-' + L.id, type: 'raster', source: 'qh-' + L.id, paint: { 'raster-opacity': L.opacity, 'raster-fade-duration': 0 } }, 'vflat');
+      added = true;
     }
-    M3.sig = sig;
+    have.set(L.id, url);
+  }
+  if (added || want.length > 1) {   // giữ đúng thứ tự chồng lớp
+    const ids = want.map(L => 'qh-' + L.id), now = mp.getLayersOrder().filter(i => i.startsWith('qh-'));
+    if (now.join() !== ids.join()) for (const id of ids) mp.moveLayer(id, 'vflat');
   }
   for (const L of want) try { mp.setPaintProperty('qh-' + L.id, 'raster-opacity', L.opacity); } catch (e) { /* đang dựng lại */ }
   const b = mp.getBearing(); $('#m3n svg').style.transform = `rotate(${-b}deg)`;
 }
 function m3Init() {
   const p = new pmtiles.Protocol(); maplibregl.addProtocol('pmtiles', p.tile); maplibregl.addProtocol('qh', m3Tile);
+  // ô lớp quy hoạch vẽ ngay trên máy, không phải tải mạng: cho gửi nhiều yêu cầu một lúc để hàng đợi của trang tự xếp ô gần trước
+  try { maplibregl.setMaxParallelImageRequests(256); } catch (e) { /* thư viện cũ */ }
   const mp = M3.map = new maplibregl.Map({ container: 'map3d', style: m3Style(), center: [105.85, 21.03], zoom: 14, pitch: 60, maxPitch: 80, maxZoom: 20,
-    attributionControl: false, fadeDuration: 150, refreshExpiredTiles: false, pixelRatio: Math.min(window.devicePixelRatio || 1, 2), canvasContextAttributes: { antialias: true } });
+    attributionControl: false, fadeDuration: 150, refreshExpiredTiles: false, maxTileCacheZoomLevels: 2,   // giữ ít ô ngoài khung nhìn: iPhone đỡ hết bộ nhớ đồ họa (hết thì cả bản 3D bị trắng)
+    pixelRatio: Math.min(window.devicePixelRatio || 1, 2), canvasContextAttributes: { antialias: true } });
   mp.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
   mp.on('style.load', () => { M3.ready = true; m3Sync(); });
   mp.on('error', e => { if (e && e.sourceId === 'basemap' && !M3.berr) { M3.berr = 1; toast('Ảnh nền không tải được ở chế độ 3D. Thử chọn nền khác, ví dụ Esri hoặc Trắng.', 6000); } });
@@ -3683,7 +3714,7 @@ async function m3Open() {
 }
 function m3Close() {
   if (M3.map && M3.on) { const c = M3.map.getCenter(); map.setView([c.lat, c.lng], Math.min(21, M3.map.getZoom() + 1), { animate: false }); }
-  M3.on = false; m3SetSpin(false); clearInterval(M3.timer);
+  M3.on = false; m3SetSpin(false); clearInterval(M3.timer); kick();   // vẽ tiếp các ô bản đồ phẳng đã tạm dừng
   if (M3.prev && CUR_BASE === 'none' && M3.prev !== 'none') setBase(M3.prev, false); M3.prev = '';
   if (M3.pop) { M3.pop.remove(); M3.pop = null; }
   $('#map3d').hidden = true; $('#m3bar').hidden = true; document.body.classList.remove('in3d'); $('#b3d').classList.remove('on'); $('#b3d').setAttribute('aria-pressed', 'false');
@@ -4255,7 +4286,7 @@ window.__QH = { map, layers, identify, STATS, qlen: () => Q.length, vw: () => VW
   // dùng khi kiểm tra tự động (tools/qh.py check)
   pending: () => { let n = 0; for (const v of PK.values()) if (!v.ok && !v.err) n++; for (const l of layers) if (l.tile) n += l.tile.pend.size; return n; },
   show: (id, v) => { const LY = layers.find(l => l.id === id); if (LY) { setVisible(LY, v !== false); renderLayerList(); } return !!LY; },
-  view: (lat, lng, z) => map.setView([lat, lng], z, { animate: false }), base: id => setBase(id) };
+  view: (lat, lng, z) => map.setView([lat, lng], z, { animate: false }), base: id => setBase(id), m3: () => M3, m3t: u => m3Tile({ url: u }) };
 // Công cụ dựng sẵn ảnh tổng quan (chỉ chạy khi build, không dùng khi xem)
 if (window.__QH_TILER) window.__QH.tiler = {
   list(id, z) { const LY = layers.find(l => l.id === id), vd = LY.vd, e = vd.extent(); const pts = [[e[0], e[1]], [e[2], e[3]], [e[0], e[3]], [e[2], e[1]]].map(([x, y]) => Geo.toWGS(LY.crs, x + vd.ox, y + vd.oy)); const P = pts.map(([la, ln]) => map.project([la, ln], z).divideBy(256));
