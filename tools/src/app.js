@@ -353,7 +353,7 @@ function bsOpen(on) {
 }
 bsBuild();
 $('#bsBtn').addEventListener('click', e => { e.stopPropagation(); bsOpen(); });
-$('#bsCard').addEventListener('click', e => { const o = e.target.closest('.bs-opt'); if (o) { if (typeof M3 !== 'undefined' && M3.on) M3.prev = ''; setBase(o.dataset.id); bsOpen(false); } });   // tự chọn nền khi đang 3D: về 2D giữ nền đã chọn
+$('#bsCard').addEventListener('click', e => { const o = e.target.closest('.bs-opt'); if (o) { setBase(o.dataset.id); bsOpen(false); } });
 document.addEventListener('pointerdown', e => { if (!e.target.closest('#bsw')) bsOpen(false); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') bsOpen(false); });
 if (WEB) { document.body.classList.add('web'); setBase('none'); }
@@ -1755,7 +1755,7 @@ function m3Style() {
   // bóng đổ giả: nền nhà dịch về Đông Bắc (nắng Tây Nam), dài 0,8 lần chiều cao
   const TR = m => { const f = z => m * 0.8 * Math.pow(2, z) / MPX, d = Math.SQRT1_2; return ['interpolate', ['exponential', 2], ['zoom'], 13, ['literal', [f(13) * d, -f(13) * d]], 22, ['literal', [f(22) * d, -f(22) * d]]]; };
   const SHC = 'rgba(30,35,40,0.22)';
-  const SH = [{ id: 'sh-v', type: 'fill', source: 'vida', 'source-layer': VL, minzoom: 14, paint: { 'fill-color': SHC, 'fill-translate': TR(11), 'fill-translate-anchor': 'map' } }];
+  const SH = [{ id: 'sh-v', type: 'fill', source: 'vida', 'source-layer': VL, minzoom: 13, paint: { 'fill-color': SHC, 'fill-translate': TR(11), 'fill-translate-anchor': 'map' } }];
   [[12, 30, 20, 1], [30, 70, 48, 2], [70, 150, 100, 3], [150, 999, 220, 4]].forEach(([a, b, rep, n], i) => {
     for (let k = 1; k <= n; k++) SH.push({ id: 'sh-' + i + '-' + k, type: 'fill', source: 'omt', 'source-layer': 'building', minzoom: 13, filter: ['all', TALL, ['>=', H, a], ['<', H, b]], paint: { 'fill-color': SHC, 'fill-translate': TR(rep * k / n), 'fill-translate-anchor': 'map' } });
   });
@@ -1776,10 +1776,11 @@ function m3Style() {
       { id: 'road-case', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ROADS, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#e7e4dd', 'line-width': RWm(['+', WID, 2]) } },
       { id: 'road', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ROADS, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['match', ['get', 'class'], ['motorway', 'trunk', 'primary'], '#80858a', ['secondary', 'tertiary'], '#8e9397', '#9ea2a5'], 'line-width': RWm(WID) } },
       { id: 'rail', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ['==', ['get', 'class'], 'rail'], paint: { 'line-color': '#8a7d6b', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1, 18, 4] } },
-      { id: 'vflat', type: 'fill', source: 'vida', 'source-layer': VL, minzoom: 12, maxzoom: 14, paint: { 'fill-color': '#efede8', 'fill-opacity': 0.9 } },
+      { id: 'vflat', type: 'fill', source: 'vida', 'source-layer': VL, minzoom: 10, maxzoom: 12, paint: { 'fill-color': '#efede8', 'fill-opacity': 0.9 } },
       ...SH,
       { id: 'v-ao', type: 'line', source: 'vida', 'source-layer': VL, minzoom: 15, paint: { 'line-color': 'rgba(25,30,35,.28)', 'line-width': 3, 'line-blur': 3 } },
-      { id: 'vw', type: 'fill-extrusion', source: 'vida', 'source-layer': VL, minzoom: 14, paint: { 'fill-extrusion-color': '#f2f1ee', 'fill-extrusion-height': VH } },
+      { id: 'vw', type: 'fill-extrusion', source: 'vida', 'source-layer': VL, minzoom: 12,   // từ cấp 12: phóng ra và phía xa khi nghiêng vẫn có khối nhà (trước từ 14 nên bị mất)
+      paint: { 'fill-extrusion-color': '#f2f1ee', 'fill-extrusion-height': VH } },
       { id: 'b3d', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 13, filter: TALL, paint: { 'fill-extrusion-color': BC, 'fill-extrusion-height': H, 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0] } },
       { id: 'road-lbl', type: 'symbol', source: 'omt', 'source-layer': 'transportation_name', minzoom: 14, layout: { 'symbol-placement': 'line', 'text-field': NAME, 'text-font': ['Noto Sans Regular'], 'text-size': 12 }, paint: LBLP },
       { id: 'water-lbl', type: 'symbol', source: 'omt', 'source-layer': 'water_name', layout: { 'text-field': NAME, 'text-font': ['Noto Sans Italic'], 'text-size': 13 }, paint: { 'text-color': '#2f5d73', 'text-halo-color': 'rgba(255,255,255,.85)', 'text-halo-width': 1.2 } }
@@ -1868,7 +1869,7 @@ async function m3Open() {
   busy('Đang mở chế độ 3D…');
   try { await m3Lib(); } catch (e) { busy(false); toast('Không tải được thư viện 3D (cần mạng). Thử lại sau.', 5000); return; }
   if (MEAS) measEnd(); if (CMP) cmpOff();
-  M3.prev = CUR_BASE; if (CUR_BASE !== 'none') setBase('none', false);   // mặc định 3D dùng nền Trắng (sa bàn)
+  if (CUR_BASE !== 'none') setBase('none', false);   // mặc định 3D dùng nền Trắng (sa bàn)
   $('#map3d').hidden = false; $('#m3bar').hidden = false; document.body.classList.add('in3d'); $('#b3d').classList.add('on'); $('#b3d').setAttribute('aria-pressed', 'true');
   try { if (!M3.map) m3Init(); } catch (e) { console.error(e); busy(false); m3Close(); toast('Máy này không hiển thị được 3D (WebGL).', 5000); return; }
   M3.on = true;
@@ -1882,7 +1883,10 @@ async function m3Open() {
 function m3Close() {
   if (M3.map && M3.on) { const c = M3.map.getCenter(); map.setView([c.lat, c.lng], Math.min(21, M3.map.getZoom() + 1), { animate: false }); }
   M3.on = false; m3SetSpin(false); clearInterval(M3.timer); kick();   // vẽ tiếp các ô bản đồ phẳng đã tạm dừng
-  if (M3.prev && CUR_BASE === 'none' && M3.prev !== 'none') setBase(M3.prev, false); M3.prev = '';
+  // về 2D: mặc định nền vệ tinh và lớp QHTT mới nhất (bật lên, chọn làm lớp đang chỉnh độ đậm); các lớp khác đang bật giữ nguyên
+  setBase('ghy');
+  const LM = layers.find(l => l.id === 'moi');
+  if (LM && LM.gl) { if (LM.visible) setAct(LM); else setVisible(LM, true); renderLayerList(); }
   if (M3.pop) { M3.pop.remove(); M3.pop = null; }
   $('#map3d').hidden = true; $('#m3bar').hidden = true; document.body.classList.remove('in3d'); $('#b3d').classList.remove('on'); $('#b3d').setAttribute('aria-pressed', 'false');
   map.invalidateSize();
