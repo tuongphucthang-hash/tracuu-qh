@@ -3598,7 +3598,7 @@ function m3Style() {
     sky: { 'sky-color': '#9cc3e6', 'horizon-color': '#e9eef1', 'fog-color': '#e6eaec', 'fog-ground-blend': 0.45, 'horizon-fog-blend': 0.8, 'sky-horizon-blend': 0.6, 'atmosphere-blend': 0 },
     sources: {
       omt: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
-      vida: { type: 'vector', url: 'pmtiles://https://data.source.coop/vida/google-microsoft-osm-open-buildings/pmtiles/goog_msft_osm.pmtiles', attribution: 'Nhà: Google-Microsoft-OSM Open Buildings (VIDA)' }
+      vida: { type: 'vector', tiles: ['vidaf://{z}/{x}/{y}'], minzoom: 0, maxzoom: 15, attribution: 'Nhà: Google-Microsoft-OSM Open Buildings (VIDA), lọc theo © OpenStreetMap' }   // qua bộ lọc nhà sai vị trí
     },
     layers: [
       { id: 'bg', type: 'background', paint: { 'background-color': '#d8d5cb' } },
@@ -3618,6 +3618,150 @@ function m3Style() {
       { id: 'road-lbl', type: 'symbol', source: 'omt', 'source-layer': 'transportation_name', minzoom: 14, layout: { 'symbol-placement': 'line', 'text-field': NAME, 'text-font': ['Noto Sans Regular'], 'text-size': 12 }, paint: LBLP },
       { id: 'water-lbl', type: 'symbol', source: 'omt', 'source-layer': 'water_name', layout: { 'text-field': NAME, 'text-font': ['Noto Sans Italic'], 'text-size': 13 }, paint: { 'text-color': '#2f5d73', 'text-halo-color': 'rgba(255,255,255,.85)', 'text-halo-width': 1.2 } }
     ] };
+}
+/* ---------- Lọc khối nhà sai vị trí (3D) ----------
+   Dữ liệu nhà (Google/Microsoft/OSM, nhận dạng từ ảnh vệ tinh) có chỗ nhận nhầm thuyền, sà lan trên sông, xe, dải phân cách,
+   mặt cầu thành nhà, hoặc còn nhà cũ đã giải tỏa làm đường. Mỗi ô nhà tải về được đối chiếu với bản đồ OSM hiện trạng cùng chỗ:
+   nhà có tâm nằm trên mặt nước, lòng đường (theo bề rộng từng cấp đường), đường sắt, cầu thì bỏ. Làm ở luồng phụ, không khựng. */
+const VIDA_URL = 'https://data.source.coop/vida/google-microsoft-osm-open-buildings/pmtiles/goog_msft_osm.pmtiles';
+const VF = { w: null, seq: 0, cb: new Map(), pm: null, ot: null, oc: new Map() };
+function vfMain() {
+  const rdV = (b, p) => { let v = 0, m = 1, c; do { c = b[p.i++]; v += (c & 127) * m; m *= 128; } while (c & 128); return v; };
+  const zz = n => (n % 2 ? -(n + 1) / 2 : n / 2);
+  const TD = new TextDecoder();
+  // các trường của một bản tin protobuf: số trường, kiểu, vị trí đầu/cuối phần dữ liệu, vị trí đầu trường (để chép nguyên)
+  function msg(b, s, e) {
+    const out = [], p = { i: s };
+    while (p.i < e) {
+      const st = p.i, k = rdV(b, p), f = Math.floor(k / 8), t = k & 7; let a = p.i, z, v = 0;
+      if (t === 0) { v = rdV(b, p); z = p.i; } else if (t === 2) { const n = rdV(b, p); a = p.i; z = a + n; p.i = z; } else if (t === 1) { p.i += 8; z = p.i; } else if (t === 5) { p.i += 4; z = p.i; } else throw new Error('pbf');
+      out.push({ f, t, a, z, st, v });
+    }
+    return out;
+  }
+  function packed(b, a, z) { const r = [], p = { i: a }; while (p.i < z) r.push(rdV(b, p)); return r; }
+  function val(b, a, z) {
+    for (const x of msg(b, a, z)) {
+      if (x.f === 1) return TD.decode(b.subarray(x.a, x.z)); if (x.f === 4 || x.f === 5) return x.v; if (x.f === 6) return zz(x.v); if (x.f === 7) return !!x.v;
+      if (x.f === 2) return new DataView(b.buffer, b.byteOffset + x.a, 4).getFloat32(0, true); if (x.f === 3) return new DataView(b.buffer, b.byteOffset + x.a, 8).getFloat64(0, true);
+    }
+    return null;
+  }
+  function layer(b, L) {
+    const fs = msg(b, L.a, L.z), o = { name: '', ext: 4096, keys: [], vals: [], feats: [], fs };
+    for (const x of fs) { if (x.f === 1) o.name = TD.decode(b.subarray(x.a, x.z)); else if (x.f === 5) o.ext = x.v; else if (x.f === 3) o.keys.push(TD.decode(b.subarray(x.a, x.z))); else if (x.f === 4) o.vals.push(val(b, x.a, x.z)); else if (x.f === 2) o.feats.push(x); }
+    return o;
+  }
+  function feat(b, F, Li, wantProps) {
+    let type = 0, g = null, tags = null;
+    for (const x of msg(b, F.a, F.z)) { if (x.f === 3) type = x.v; else if (x.f === 4) g = packed(b, x.a, x.z); else if (x.f === 2 && wantProps) tags = packed(b, x.a, x.z); }
+    const props = {}; if (tags) for (let i = 0; i + 1 < tags.length; i += 2) props[Li.keys[tags[i]]] = Li.vals[tags[i + 1]];
+    return { type, g, props };
+  }
+  function rings(c) {   // lệnh vẽ → các vòng [x,y,x,y…]
+    const R = []; let x = 0, y = 0, cur = null;
+    for (let i = 0; i < c.length;) {
+      const ci = c[i++], id = ci & 7, n = Math.floor(ci / 8);
+      if (id === 1 || id === 2) for (let k = 0; k < n; k++) { x += zz(c[i++]); y += zz(c[i++]); if (id === 1) { cur = [x, y]; R.push(cur); } else if (cur) cur.push(x, y); }
+    }
+    return R;
+  }
+  // nửa bề rộng (m) dải bỏ nhà theo cấp đường OSM (đặt hẹp hơn đường thật để khỏi bỏ nhầm nhà mặt đường);
+  // đường nhỏ, ngõ không xét (nhà thật sát ngõ, ngõ trên OSM hay lệch vài mét); cầu thì xét mọi cấp, rộng thêm 3 m
+  const HALF = { motorway: 10, trunk: 10, primary: 7, secondary: 5, tertiary: 3.5, rail: 2.5, transit: 2.5 }, ERODE = 3;
+  function run(vb, ob, m) {
+    const tops = msg(vb, 0, vb.length), dz = m.z - m.oz, sc = 2 ** dz, qx = m.x - (m.x >> dz << dz), qy = m.y - (m.y >> dz << dz);
+    let L0 = null, Li = null;
+    for (const t of tops) if (t.f === 3) { const li = layer(vb, t); if (li.feats.length && (!Li || li.feats.length > Li.feats.length)) { L0 = t; Li = li; } }
+    if (!Li) return null;
+    const E = Li.ext, B = E / 16, S = 768, s = S / (E + 2 * B);
+    const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (m.y + 0.5) / 2 ** m.z))), upm = E / (40075016.686 * Math.cos(lat) / 2 ** m.z);
+    const cv = new OffscreenCanvas(S, S), g = cv.getContext('2d');
+    g.fillStyle = g.strokeStyle = '#000'; g.lineCap = g.lineJoin = 'round';
+    let any = false;
+    const OL = msg(ob, 0, ob.length).filter(t => t.f === 3).map(t => layer(ob, t));
+    OL.sort((a, b) => (a.name === 'water' ? 0 : 1) - (b.name === 'water' ? 0 : 1));   // mặt nước trước, đường sau
+    for (const li of OL) {
+      if (li.name !== 'water' && li.name !== 'transportation') continue;
+      const k = sc * E / li.ext, X = v => (v * k - qx * E + B) * s, Y = v => (v * k - qy * E + B) * s;
+      for (const F of li.feats) {
+        const f = feat(ob, F, li, true), p = f.props; if (!f.g) continue;
+        let fill = false, w = 0, wat = false;
+        if (li.name === 'water') { if (f.type !== 3 || p.class === 'swimming_pool' || p.brunnel === 'tunnel') continue; fill = wat = true; }
+        else {
+          if (p.brunnel === 'tunnel') continue;
+          const br = p.brunnel === 'bridge' && p.class !== 'path' && p.class !== 'track';
+          if (f.type === 3 && (p.class === 'bridge' || br)) fill = true;
+          else if (f.type === 2 && (HALF[p.class] || br)) w = 2 * ((HALF[p.class] || 3) + (br ? 3 : 0)) * upm * s;
+          else continue;
+        }
+        g.beginPath();
+        for (const r of rings(f.g)) { g.moveTo(X(r[0]), Y(r[1])); for (let i = 2; i < r.length; i += 2) g.lineTo(X(r[i]), Y(r[i + 1])); if (fill) g.closePath(); }
+        if (fill) g.fill('evenodd'); else { g.lineWidth = Math.max(1, w); g.stroke(); }
+        if (wat) {   // co mép nước vào 3 m: nhà ven hồ, ven sông (mép nước trên OSM vẽ phóng khoáng) không bị bỏ nhầm
+          g.globalCompositeOperation = 'destination-out'; g.lineWidth = 2 * ERODE * upm * s; g.stroke(); g.globalCompositeOperation = 'source-over';
+        }
+        any = true;
+      }
+    }
+    if (!any) return null;
+    const im = g.getImageData(0, 0, S, S).data, drop = new Set();
+    for (const F of Li.feats) {
+      const f = feat(vb, F, Li, false); if (!f.g) continue; const r = rings(f.g)[0]; if (!r || r.length < 6) continue;
+      let cx = 0, cy = 0; const n = r.length / 2; for (let i = 0; i < r.length; i += 2) { cx += r[i]; cy += r[i + 1]; }
+      const px = Math.floor((cx / n + B) * s), py = Math.floor((cy / n + B) * s);
+      if (px >= 0 && py >= 0 && px < S && py < S && im[(py * S + px) * 4 + 3] > 127) drop.add(F);
+    }
+    if (!drop.size) return { n0: Li.feats.length, n1: Li.feats.length, buf: null };
+    // dựng lại ô: chép nguyên các trường, chỉ bỏ các nhà sai vị trí
+    const out = [], push = u => { out.push(u); }, vint = n => { const a = []; while (n > 127) { a.push((n & 127) | 128); n = Math.floor(n / 128); } a.push(n); return new Uint8Array(a); };
+    let lay = [], ll = 0; for (const x of Li.fs) { if (x.f === 2 && drop.has(x)) continue; const u = vb.subarray(x.st, x.z); lay.push(u); ll += u.length; }
+    for (const t of tops) { if (t === L0) { push(new Uint8Array([26])); push(vint(ll)); for (const u of lay) push(u); } else push(vb.subarray(t.st, t.z)); }
+    let tot = 0; for (const u of out) tot += u.length; const res = new Uint8Array(tot); let o = 0; for (const u of out) { res.set(u, o); o += u.length; }
+    return { n0: Li.feats.length, n1: Li.feats.length - drop.size, buf: res.buffer };
+  }
+  self.onmessage = e => {
+    const m = e.data; let r = null, err = null;
+    try { r = run(new Uint8Array(m.v), new Uint8Array(m.o), m); } catch (x) { err = String((x && x.message) || x); }
+    const out = r && r.buf ? r.buf : m.v;   // lỗi hoặc không có gì để bỏ: trả lại ô gốc
+    self.postMessage({ n: m.n, out, err, n0: r ? r.n0 : 0, n1: r ? r.n1 : 0 }, [out]);
+  };
+}
+function vfWorker() {
+  if (VF.w !== null) return VF.w;
+  try {
+    VF.w = new Worker(URL.createObjectURL(new Blob([`'use strict';(${vfMain.toString()})();`], { type: 'text/javascript' })));
+    VF.w.onmessage = e => { const c = VF.cb.get(e.data.n); if (c) { VF.cb.delete(e.data.n); c(e.data); } };
+    VF.w.onerror = () => { VF.w = false; for (const c of VF.cb.values()) c({}); VF.cb.clear(); };
+  } catch (e) { VF.w = false; }
+  return VF.w;
+}
+function vfRun(v, o, z, x, y, oz) { return new Promise(ok => { const n = ++VF.seq; VF.cb.set(n, ok); VF.w.postMessage({ n, v, o, z, x, y, oz }, [v]); }); }
+// ô bản đồ OSM (OpenFreeMap) cùng chỗ; 4 ô nhà cấp 15 dùng chung 1 ô OSM cấp 14
+function vfOmt(z, x, y) {
+  const k = z + '/' + x + '/' + y; let p = VF.oc.get(k);
+  if (p) return p;
+  p = (async () => {
+    if (!VF.ot) VF.ot = fetch('https://tiles.openfreemap.org/planet').then(r => r.json()).then(j => j.tiles[0]).catch(e => { VF.ot = null; throw e; });
+    const r = await fetch((await VF.ot).replace('{z}', z).replace('{x}', x).replace('{y}', y));
+    if (r.status === 204 || r.status === 404) return null; if (!r.ok) throw new Error('omt ' + r.status);
+    let u = new Uint8Array(await r.arrayBuffer()); if (u[0] === 0x1f && u[1] === 0x8b) u = await gunzip(u);
+    return u.length ? u.buffer : null;
+  })();
+  p.catch(() => VF.oc.delete(k));   // lỗi mạng: lần sau thử lại
+  VF.oc.set(k, p); if (VF.oc.size > 48) VF.oc.delete(VF.oc.keys().next().value);
+  return p;
+}
+async function vidaTile(params, ac) {
+  const m = /(\d+)\/(\d+)\/(\d+)$/.exec(params.url), z = +m[1], x = +m[2], y = +m[3];
+  if (!VF.pm) VF.pm = new pmtiles.PMTiles(VIDA_URL);
+  const r = await VF.pm.getZxy(z, x, y, ac && ac.signal);
+  if (!r || !r.data || !r.data.byteLength) return { data: new ArrayBuffer(0) };
+  if (z < 12 || !vfWorker()) return { data: r.data };   // phóng ra rất xa chỉ vẽ mặt bằng nhà thưa: không cần lọc
+  let o = null; try { const oz = Math.min(z, 14), d = z - oz; o = await vfOmt(oz, x >> d, y >> d); } catch (e) { /* không tải được bản đồ OSM: dùng ô gốc */ }
+  if (!o) return { data: r.data };
+  const res = await vfRun(r.data, o, z, x, y, Math.min(z, 14));
+  return { data: res.out || new ArrayBuffer(0) };
 }
 const M3_VEC = ['landuse', 'landcover', 'park', 'water', 'road-case', 'road', 'rail'];
 function m3Vis(id, on) { try { M3.map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); } catch (e) { /* lớp chưa có */ } }
@@ -3669,7 +3813,7 @@ function m3Sync() {
   const b = mp.getBearing(); $('#m3n svg').style.transform = `rotate(${-b}deg)`;
 }
 function m3Init() {
-  const p = new pmtiles.Protocol(); maplibregl.addProtocol('pmtiles', p.tile); maplibregl.addProtocol('qh', m3Tile);
+  const p = new pmtiles.Protocol(); maplibregl.addProtocol('pmtiles', p.tile); maplibregl.addProtocol('qh', m3Tile); maplibregl.addProtocol('vidaf', vidaTile);
   // ô lớp quy hoạch vẽ ngay trên máy, không phải tải mạng: cho gửi nhiều yêu cầu một lúc để hàng đợi của trang tự xếp ô gần trước
   try { maplibregl.setMaxParallelImageRequests(256); } catch (e) { /* thư viện cũ */ }
   const mp = M3.map = new maplibregl.Map({ container: 'map3d', style: m3Style(), center: [105.85, 21.03], zoom: 14, pitch: 60, maxPitch: 80, maxZoom: 20,
@@ -4290,7 +4434,7 @@ window.__QH = { map, layers, identify, STATS, qlen: () => Q.length, vw: () => VW
   // dùng khi kiểm tra tự động (tools/qh.py check)
   pending: () => { let n = 0; for (const v of PK.values()) if (!v.ok && !v.err) n++; for (const l of layers) if (l.tile) n += l.tile.pend.size; return n; },
   show: (id, v) => { const LY = layers.find(l => l.id === id); if (LY) { setVisible(LY, v !== false); renderLayerList(); } return !!LY; },
-  view: (lat, lng, z) => map.setView([lat, lng], z, { animate: false }), base: id => setBase(id), m3: () => M3, m3t: u => m3Tile({ url: u }) };
+  view: (lat, lng, z) => map.setView([lat, lng], z, { animate: false }), base: id => setBase(id), m3: () => M3, m3t: u => m3Tile({ url: u }), vf: (v, o, z, x, y, oz) => (vfWorker(), vfRun(v, o, z, x, y, oz)) };
 // Công cụ dựng sẵn ảnh tổng quan (chỉ chạy khi build, không dùng khi xem)
 if (window.__QH_TILER) window.__QH.tiler = {
   list(id, z) { const LY = layers.find(l => l.id === id), vd = LY.vd, e = vd.extent(); const pts = [[e[0], e[1]], [e[2], e[3]], [e[0], e[3]], [e[2], e[1]]].map(([x, y]) => Geo.toWGS(LY.crs, x + vd.ox, y + vd.oy)); const P = pts.map(([la, ln]) => map.project([la, ln], z).divideBy(256));
