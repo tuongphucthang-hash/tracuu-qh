@@ -1,7 +1,6 @@
-<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Thử lọc nhà 3D</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css">
-<style>html,body,#m{margin:0;height:100%}#i{position:absolute;left:8px;top:8px;background:#fff;padding:6px 10px;font:14px sans-serif;z-index:9;border-radius:6px}</style></head><body><div id="i">đỏ = nhà bị bỏ; xanh = nhà giữ</div><div id="m"></div>
-<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script><script src="https://cdn.jsdelivr.net/npm/pmtiles@4.5.0/dist/pmtiles.js"></script>
+<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>Thử lọc nhà 3D</title>
+<style>body{margin:0;font:13px sans-serif}#i{position:fixed;left:6px;top:6px;background:#fff;padding:4px 8px;border-radius:4px}</style></head><body><div id="i">đang tải…</div><canvas id="c"></canvas>
+<script src="https://cdn.jsdelivr.net/npm/pmtiles@4.5.0/dist/pmtiles.js"></script>
 <script>
 async function gunzip(u8) { const st = new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip')); return new Uint8Array(await new Response(st).arrayBuffer()); }
 /* ---------- Lọc khối nhà sai vị trí (3D) ----------
@@ -143,18 +142,33 @@ async function vidaTile(params, ac) {
   return { data: res.out || new ArrayBuffer(0) };
 }
 
-const q = new URLSearchParams(location.search), c = (q.get('c') || '21.0435,105.8600').split(',').map(Number), z = +(q.get('z') || 16);
-const p = new pmtiles.Protocol(); maplibregl.addProtocol('pmtiles', p.tile); maplibregl.addProtocol('vidaf', vidaTile);
-window.ST = { n0: 0, n1: 0, t: 0 }; const _run = vfRun; vfRun = async (...a) => { const r = await _run(...a); ST.n0 += r.n0 || 0; ST.n1 += r.n1 || 0; ST.t++; document.getElementById('i').textContent = 'đỏ = nhà bị bỏ; xanh = giữ · ' + ST.t + ' ô, bỏ ' + (ST.n0 - ST.n1) + '/' + ST.n0 + (r.err ? ' · lỗi ' + r.err : ''); return r; };
-const L = 'goog_msft_osm_building_footprints';
-const mp = new maplibregl.Map({ container: 'm', center: [c[1], c[0]], zoom: z, style: { version: 8, sources: {
-  omt: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
-  raw: { type: 'vector', url: 'pmtiles://' + VIDA_URL },
-  flt: { type: 'vector', tiles: ['vidaf://{z}/{x}/{y}'], minzoom: 0, maxzoom: 15 } },
-  layers: [ { id: 'bg', type: 'background', paint: { 'background-color': '#f4f2ec' } },
-    { id: 'water', type: 'fill', source: 'omt', 'source-layer': 'water', paint: { 'fill-color': '#a9cde0' } },
-    { id: 'road', type: 'line', source: 'omt', 'source-layer': 'transportation', paint: { 'line-color': '#999', 'line-width': 1.5 } },
-    { id: 'raw', type: 'fill', source: 'raw', 'source-layer': L, minzoom: 12, paint: { 'fill-color': '#e0281e' } },
-    { id: 'flt', type: 'fill', source: 'flt', 'source-layer': L, minzoom: 12, paint: { 'fill-color': '#2c5f9e' } } ] } });
-window.mp = mp;
+const src = vfMain.toString(), body = src.slice(src.indexOf('{') + 1, src.lastIndexOf('}'));
+const X = new Function(body.replace('self.onmessage = ', 'const _om = ') + '\nreturn { msg, rings, layer, feat, run };')();
+const q = new URLSearchParams(location.search), c = (q.get('c') || '21.0435,105.8600').split(',').map(Number), Z = 15, N = +(q.get('n') || 3), P = Math.floor(1020 / N);
+const tx = Math.floor((c[1] + 180) / 360 * 2 ** Z), la = c[0] * Math.PI / 180, ty = Math.floor((1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2 * 2 ** Z);
+const cv = document.getElementById('c'); cv.width = cv.height = P * N; const g = cv.getContext('2d'); g.fillStyle = '#f4f2ec'; g.fillRect(0, 0, cv.width, cv.height);
+function draw(buf, lname, ox, oy, k, qx, qy, style) {
+  const u = new Uint8Array(buf);
+  for (const t of X.msg(u, 0, u.length)) { if (t.f !== 3) continue; const li = X.layer(u, t); if (lname && !lname(li.name)) continue;
+    const sc = k * P / li.ext;
+    for (const F of li.feats) { const f = X.feat(u, F, li, true); if (!f.g) continue; const st = style(li.name, f); if (!st) continue;
+      g.beginPath(); for (const r of X.rings(f.g)) { for (let i = 0; i < r.length; i += 2) { const px = ox + r[i] * sc - qx * P, py = oy + r[i + 1] * sc - qy * P; i ? g.lineTo(px, py) : g.moveTo(px, py); } if (f.type === 3) g.closePath(); }
+      if (f.type === 3) { g.fillStyle = st; g.fill('evenodd'); } else { g.strokeStyle = st; g.lineWidth = 1; g.stroke(); } } } }
+(async () => {
+  VF.pm = new pmtiles.PMTiles(VIDA_URL); let n0 = 0, n1 = 0;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const x = tx - (N >> 1) + i, y = ty - (N >> 1) + j, ox = i * P, oy = j * P;
+    const r = await VF.pm.getZxy(Z, x, y); const o = await vfOmt(14, x >> 1, y >> 1);
+    g.save(); g.beginPath(); g.rect(ox, oy, P, P); g.clip();
+    if (o) draw(o, n => n === 'water' || n === 'transportation', ox, oy, 2, x & 1, y & 1, (n, f) => n === 'water' ? (f.type === 3 ? '#a9cde0' : null) : (f.type === 2 ? '#888' : null));
+    if (r && r.data) {
+      draw(r.data, null, ox, oy, 1, 0, 0, () => '#e0281e');
+      const m = { z: Z, x, y, oz: 14 }; const res = o ? X.run(new Uint8Array(r.data.slice(0)), new Uint8Array(o), m) : null;
+      const fb = res && res.buf ? res.buf : r.data; if (res) { n0 += res.n0; n1 += res.n1; }
+      draw(fb, null, ox, oy, 1, 0, 0, () => '#2c5f9e');
+    }
+    g.restore(); document.getElementById('i').textContent = `ô ${j * N + i + 1}/${N * N} · bỏ ${n0 - n1}/${n0} nhà (đỏ = bỏ, xanh = giữ)`;
+  }
+  document.getElementById('i').textContent += ' · XONG';
+})().catch(e => { document.getElementById('i').textContent = 'LỖI ' + e.message; });
 </script></body></html>
