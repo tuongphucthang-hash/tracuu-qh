@@ -17,6 +17,7 @@
 </head>
 <body>
 <div id="map" aria-label="Bản đồ"></div>
+<div id="map3d" hidden aria-label="Bản đồ 3D"></div>
 
 <div class="topbar">
   <div class="brand" title="Tra cứu quy hoạch — Phòng Quản lý Quy hoạch">
@@ -67,6 +68,14 @@
   <button id="opUp" class="opbtn" type="button" aria-label="Rõ hơn" title="Rõ hơn"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg></button>
   <div id="opTrack" class="optrack" role="slider" tabindex="0" aria-orientation="vertical" aria-label="Độ đậm: kéo lên rõ hơn, kéo xuống mờ đi" aria-valuemin="0" aria-valuemax="100" aria-valuenow="85" title="Kéo lên để rõ hơn, kéo xuống để mờ đi"><i class="opline"></i><i class="opfill" id="opFill"></i><b class="opknob" id="opKnob">85</b></div>
   <button id="opDn" class="opbtn" type="button" aria-label="Mờ hơn" title="Mờ hơn"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="6.6" fill="currentColor" fill-opacity=".18" stroke="currentColor" stroke-width="1.6"/></svg></button>
+  <button id="b3d" class="b3d" type="button" aria-pressed="false" title="Xem 3D: khối nhà dựng nổi trên các lớp đang bật">3D</button>
+</div>
+<div id="m3bar" hidden role="toolbar" aria-label="Điều khiển 3D">
+  <button id="m3spin" type="button" aria-pressed="false" title="Xoay quanh">Xoay</button>
+  <button id="m3tilt" type="button">Phẳng</button>
+  <button id="m3n" type="button" title="Quay về hướng Bắc" aria-label="Quay về hướng Bắc"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 2l5 12h-10z" fill="#d42b2b"/><path d="M12 22l-5-8h10z" fill="currentColor" opacity=".45"/></svg></button>
+  <button id="m3lbl" type="button" class="on" aria-pressed="true" hidden>Tên đường</button>
+  <button id="m3x" type="button" class="m3x" title="Về bản đồ phẳng">Về 2D</button>
 </div>
 <div id="mbar"><span id="mtxt">Bấm lên bản đồ để đặt điểm</span><b id="mval"></b><button id="mdone">Xong</button><button id="mcancel">Hủy</button></div>
 

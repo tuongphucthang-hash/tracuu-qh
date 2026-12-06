@@ -929,7 +929,8 @@ body.nopanel .mbtn{display:grid;place-items:center;width:44px;height:44px;border
 
 /* Cột độ đậm dọc bên phải bản đồ (giống guland): trên rõ, dưới mờ; ô trên cùng là lớp đang chỉnh */
 #opcol{--R:364px;position:absolute;top:12px;right:var(--R);z-index:1000;width:46px;box-sizing:border-box;display:none;flex-direction:column;align-items:center;gap:2px;padding:4px 0 5px;background:var(--paper);border:1px solid var(--line);border-radius:23px;box-shadow:var(--shadow);touch-action:none;user-select:none;-webkit-user-select:none}
-#opcol.on{display:flex}
+#opcol{display:flex}
+#opcol:not(.on)>:not(#b3d){display:none}
 body.nopanel #opcol{--R:12px}
 .oplay{width:40px;min-height:30px;border:0;border-radius:15px;background:var(--accent2);color:#fff;font-weight:700;font-size:10px;line-height:1.1;font-family:inherit;padding:3px 1px;cursor:pointer;word-break:break-word;margin-bottom:2px}
 .oplay.one{cursor:default}
@@ -988,7 +989,7 @@ body.nopanel #opcol{--R:12px}
   #opcol .optrack{height:clamp(64px,calc(100dvh - 524px),150px)}
   body:has(#cmpsel.on) #opcol .optrack{height:clamp(56px,calc(100dvh - 574px),150px)}
 }
-@media (max-width:760px) and (max-height:700px){ #opUp,#opDn{display:none} #opcol .optrack{height:clamp(64px,calc(100dvh - 450px),150px)} }
+@media (max-width:760px) and (max-height:700px){ #opUp,#opDn{display:none} #opcol .optrack{height:clamp(64px,calc(100dvh - 494px),150px)} }
 
 /* hộp "Đang tải": rộng theo chữ, không bị bẻ từng chữ một dòng trên điện thoại */
 #busy{width:max-content;max-width:calc(100vw - 24px)}
@@ -999,10 +1000,45 @@ body.nopanel #opcol{--R:12px}
 #qres .qwait{opacity:.45;pointer-events:none}
 @media (max-width:760px){ .search input{font-size:16px} }
 
+/* ---- Xem 3D ---- */
+#map3d{position:absolute;inset:0;z-index:500;background:#d8d5cb}
+#map3d[hidden],#m3bar[hidden]{display:none!important}
+.b3d{width:38px;min-height:30px;margin-top:4px;border:1.5px solid var(--accent2);border-radius:15px;background:var(--paper);color:var(--accent2);font:800 12.5px/1 inherit;font-family:inherit;cursor:pointer}
+#opcol:not(.on) .b3d{margin-top:0}
+.b3d.on{background:var(--accent2);color:#fff}
+#m3bar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:1000;display:flex;gap:6px;padding:6px;background:var(--paper);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);max-width:calc(100% - 24px);overflow-x:auto;scrollbar-width:none}
+#m3bar::-webkit-scrollbar{display:none}
+#m3bar button{flex:none;min-height:38px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font:600 13.5px/1 inherit;font-family:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+#m3bar button.on{background:var(--accent2);border-color:var(--accent2);color:#fff}
+#m3bar #m3n{padding:0 8px}
+#m3bar #m3n svg{transition:transform .1s}
+#m3bar .m3x{border-color:#d42b2b;color:#d42b2b}
+.m3mk{width:18px;height:18px;border-radius:50%;background:#0e5f78;border:3px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.4)}
+/* đang xem 3D: ẩn những thứ chỉ dùng cho bản đồ phẳng */
+body.in3d #status,body.in3d #cross,body.in3d .leaflet-control-zoom,body.in3d #mbar,body.in3d #cmpsel,body.in3d .tools>:not(#tLeg){display:none!important}
+body.in3d .bsw{bottom:14px}
+body.in3d .tools{bottom:72px}
+body.in3d #info{bottom:72px}
+body.in3d .leaflet-control-container{display:none}
+.maplibregl-ctrl-bottom-left{left:88px;bottom:6px}
+@media (max-width:760px){ .maplibregl-ctrl-bottom-left{left:6px;bottom:90px} }
+.maplibregl-popup-content{font:13.5px/1.45 inherit;font-family:inherit;color:var(--ink);border-radius:10px;padding:9px 12px}
+.maplibregl-popup-content b{display:block;font-size:14.5px}
+.maplibregl-popup-content span{display:block;color:var(--mute);font-size:12.5px}
+@media (max-width:760px){
+  #m3bar{left:86px;right:12px;transform:none;bottom:14px;max-width:none}
+  #m3bar button{min-height:36px;padding:0 10px;font-size:13px}
+  #m3bar .m3x{display:none}   /* điện thoại: về 2D bằng nút 3D ở cột độ đậm */
+  #opcol .optrack{height:clamp(64px,calc(100dvh - 568px),150px)}
+  body:has(#cmpsel.on) #opcol .optrack{height:clamp(56px,calc(100dvh - 618px),150px)}
+  body.in3d #opcol .optrack{height:clamp(64px,calc(100dvh - 330px),150px)}
+}
+
 </style>
 </head>
 <body>
 <div id="map" aria-label="Bản đồ"></div>
+<div id="map3d" hidden aria-label="Bản đồ 3D"></div>
 
 <div class="topbar">
   <div class="brand" title="Tra cứu quy hoạch — Phòng Quản lý Quy hoạch">
@@ -1053,6 +1089,14 @@ body.nopanel #opcol{--R:12px}
   <button id="opUp" class="opbtn" type="button" aria-label="Rõ hơn" title="Rõ hơn"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg></button>
   <div id="opTrack" class="optrack" role="slider" tabindex="0" aria-orientation="vertical" aria-label="Độ đậm: kéo lên rõ hơn, kéo xuống mờ đi" aria-valuemin="0" aria-valuemax="100" aria-valuenow="85" title="Kéo lên để rõ hơn, kéo xuống để mờ đi"><i class="opline"></i><i class="opfill" id="opFill"></i><b class="opknob" id="opKnob">85</b></div>
   <button id="opDn" class="opbtn" type="button" aria-label="Mờ hơn" title="Mờ hơn"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="6.6" fill="currentColor" fill-opacity=".18" stroke="currentColor" stroke-width="1.6"/></svg></button>
+  <button id="b3d" class="b3d" type="button" aria-pressed="false" title="Xem 3D: khối nhà dựng nổi trên các lớp đang bật">3D</button>
+</div>
+<div id="m3bar" hidden role="toolbar" aria-label="Điều khiển 3D">
+  <button id="m3spin" type="button" aria-pressed="false" title="Xoay quanh">Xoay</button>
+  <button id="m3tilt" type="button">Phẳng</button>
+  <button id="m3n" type="button" title="Quay về hướng Bắc" aria-label="Quay về hướng Bắc"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 2l5 12h-10z" fill="#d42b2b"/><path d="M12 22l-5-8h10z" fill="currentColor" opacity=".45"/></svg></button>
+  <button id="m3lbl" type="button" class="on" aria-pressed="true" hidden>Tên đường</button>
+  <button id="m3x" type="button" class="m3x" title="Về bản đồ phẳng">Về 2D</button>
 </div>
 <div id="mbar"><span id="mtxt">Bấm lên bản đồ để đặt điểm</span><b id="mval"></b><button id="mdone">Xong</button><button id="mcancel">Hủy</button></div>
 
@@ -3413,6 +3457,7 @@ function goTo(lat, lng, z, label) {
   marker = L.circleMarker([lat, lng], { radius: 8, color: '#fff', weight: 3, fillColor: '#0e5f78', fillOpacity: 1, pane: 'hl' }).addTo(map);
   if (label) marker.bindTooltip(esc(label), { permanent: true, direction: 'right', offset: [10, 0], className: 'mlabel' });
   $('#qres').classList.remove('on');
+  if (M3.on) m3Fly(lat, lng, label);
 }
 let qResults = [], qSeq = 0, qLast = '';
 // dán link Google Maps: lấy tọa độ (…/@21.03,105.85,17z, ?q=21.03,105.85, !3d21.03!4d105.85, ll=…)
@@ -3470,6 +3515,192 @@ $('#qclr').onclick = () => { $('#q').value = ''; doSearch(''); if (marker) { map
 $('#qres').addEventListener('click', e => { const b = e.target.closest('button[data-k]'); if (!b) return; const r = qResults[+b.dataset.k]; goTo(r.lat, r.lng, 16, r.name); });
 document.addEventListener('click', e => { if (!e.target.closest('#sbox')) $('#qres').classList.remove('on'); });
 document.addEventListener('keydown', e => { if (e.key === '/' && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); $('#q').focus(); } });
+
+/* ====================== Xem 3D: khối nhà dựng nổi, phủ các lớp quy hoạch đang bật ======================
+   Thư viện MapLibre chỉ tải khi bấm nút 3D. Lớp quy hoạch được vẽ bằng chính bộ vẽ ô của trang (giao thức qh://),
+   nên đổi lớp, độ đậm, kiểu hatch ở bảng lớp là bản 3D đổi theo. Nền 3D theo nền đang chọn:
+   nền ảnh (vệ tinh, bản đồ Google…) → trải ảnh nền; "Trắng" → nền sa bàn (OpenFreeMap). */
+const M3 = { on: false, map: null, sig: '', base: '', timer: 0, spin: false, raf: 0, lbl: true, pop: null, mk: null, empty: null };
+const CDN3 = ['https://cdn.jsdelivr.net/npm/', 'https://unpkg.com/'];
+function loadJs(paths, i = 0) {
+  return new Promise((res, rej) => {
+    if (i >= paths.length) return rej(new Error('cdn'));
+    const s = document.createElement('script'); s.src = paths[i]; s.crossOrigin = 'anonymous';
+    s.onload = () => res(paths[i]); s.onerror = () => { s.remove(); loadJs(paths, i + 1).then(res, rej); };
+    document.head.appendChild(s);
+  });
+}
+function loadCss(href) { return new Promise(res => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; l.onload = l.onerror = res; document.head.appendChild(l); }); }
+async function m3Lib() {
+  if (window.maplibregl && window.pmtiles) return;
+  const [ml] = await Promise.all([loadJs(CDN3.map(c => c + 'maplibre-gl@5.24.1/dist/maplibre-gl.js')), loadJs(CDN3.map(c => c + 'pmtiles@4.5.0/dist/pmtiles.js'))]);
+  if (!window.maplibregl || !window.pmtiles) throw new Error('lib');
+  await loadCss(ml.replace(/\.js$/, '.css'));
+}
+async function m3Empty() { if (!M3.empty) { const c = document.createElement('canvas'); c.width = c.height = 1; M3.empty = await new Promise(r => c.toBlob(b => b.arrayBuffer().then(r), 'image/png')); } return M3.empty.slice(0); }
+// Ô lớp quy hoạch cho bản 3D: qh://<mã lớp>/<phiên bản>/<z>/<x>/<y> (lưới ô giống Leaflet, 256 px)
+async function m3Tile(params, ac) {
+  const m = /^qh:\/\/([^/]+)\/[^/]+\/(\d+)\/(\d+)\/(\d+)/.exec(params.url);
+  const LY = m && layers.find(l => l.id === decodeURIComponent(m[1]));
+  if (!LY || !LY.gl) return { data: await m3Empty() };
+  const z = +m[2], x = +m[3], y = +m[4];
+  if (LY.kind === 'vector' && LY._ovr && LY.tile && z <= LY.tile.ovr.z1) {   // ảnh tổng quan dựng sẵn: trả thẳng ảnh trong gói
+    const t = LY.tile.ovr, key = x + '_' + y;
+    if (!t.sets[z] || !t.sets[z].has(key)) return { data: await m3Empty() };
+    const g = (t.gz && t.gz[z]) || t.g || 8, pr = getPack(`${LY.tile.base}/o/${z}/p${Math.floor(x / g)}_${Math.floor(y / g)}.${NET ? LY.tile.pext : 'js'}`);
+    if (!pr.ok && !pr.err) await pr.p;
+    const bl = pr.ok && pr.tiles.get(key);
+    return { data: bl ? await bl.arrayBuffer() : await m3Empty() };
+  }
+  return new Promise(res => {
+    const c = document.createElement('canvas'); c.width = c.height = 256 * Math.min(DPR, 2); let ok = false;
+    const j = { g: { _qh: LY }, t: c, coords: { x, y, z }, dead: false, done: () => {
+      if (ok) return; ok = true; if (j.dead) { m3Empty().then(d => res({ data: d })); return; }
+      c.toBlob(b => b ? b.arrayBuffer().then(d => res({ data: d })) : m3Empty().then(d => res({ data: d })), 'image/png');
+    } };
+    if (ac && ac.signal) ac.signal.addEventListener('abort', () => { j.dead = true; if (!ok) { ok = true; m3Empty().then(d => res({ data: d })); } });
+    enqueue(j);
+  });
+}
+function m3Style() {
+  const VL = 'goog_msft_osm_building_footprints', MPX = 73074, NAME = ['coalesce', ['get', 'name:vi'], ['get', 'name']];
+  const H = ['coalesce', ['get', 'render_height'], 5], TALL = ['all', ['!=', ['get', 'hide_3d'], true], ['>=', H, 12]];
+  const BC = ['interpolate', ['linear'], H, 12, '#f2f0eb', 40, '#e4e6e7', 80, '#c9d2da', 200, '#aebdca'];
+  const AR = ['to-number', ['coalesce', ['get', 'area_in_meters'], 0], 0], VH = ['*', 3.3, ['+', 2, ['%', ['floor', ['*', AR, 71.73]], 4]]];
+  const ROADS = ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'pedestrian']]];
+  const RWm = m => ['interpolate', ['exponential', 2], ['zoom'], 11, ['*', m, 2048 / MPX], 20, ['*', m, 1048576 / MPX]];
+  const WID = ['match', ['get', 'class'], ['motorway', 'trunk'], 22, 'primary', 16, 'secondary', 12, 'tertiary', 9, 'minor', 6.5, ['service', 'track', 'pedestrian'], 4, 0];
+  // bóng đổ giả: nền nhà dịch về Đông Bắc (nắng Tây Nam), dài 0,8 lần chiều cao
+  const TR = m => { const f = z => m * 0.8 * Math.pow(2, z) / MPX, d = Math.SQRT1_2; return ['interpolate', ['exponential', 2], ['zoom'], 13, ['literal', [f(13) * d, -f(13) * d]], 22, ['literal', [f(22) * d, -f(22) * d]]]; };
+  const SHC = 'rgba(30,35,40,0.22)';
+  const SH = [{ id: 'sh-v', type: 'fill', source: 'vida', 'source-layer': VL, minzoom: 14, paint: { 'fill-color': SHC, 'fill-translate': TR(11), 'fill-translate-anchor': 'map' } }];
+  [[12, 30, 20, 1], [30, 70, 48, 2], [70, 150, 100, 3], [150, 999, 220, 4]].forEach(([a, b, rep, n], i) => {
+    for (let k = 1; k <= n; k++) SH.push({ id: 'sh-' + i + '-' + k, type: 'fill', source: 'omt', 'source-layer': 'building', minzoom: 13, filter: ['all', TALL, ['>=', H, a], ['<', H, b]], paint: { 'fill-color': SHC, 'fill-translate': TR(rep * k / n), 'fill-translate-anchor': 'map' } });
+  });
+  const LBLP = { 'text-color': '#3d4542', 'text-halo-color': 'rgba(255,255,255,.9)', 'text-halo-width': 1.3 };
+  return { version: 8, glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+    light: { anchor: 'map', position: [1.5, 225, 38], color: '#fffdf8', intensity: 0.6 },
+    sky: { 'sky-color': '#9cc3e6', 'horizon-color': '#e9eef1', 'fog-color': '#e6eaec', 'fog-ground-blend': 0.45, 'horizon-fog-blend': 0.8, 'sky-horizon-blend': 0.6, 'atmosphere-blend': 0 },
+    sources: {
+      omt: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
+      vida: { type: 'vector', url: 'pmtiles://https://data.source.coop/vida/google-microsoft-osm-open-buildings/pmtiles/goog_msft_osm.pmtiles', attribution: 'Nhà: Google-Microsoft-OSM Open Buildings (VIDA)' }
+    },
+    layers: [
+      { id: 'bg', type: 'background', paint: { 'background-color': '#d8d5cb' } },
+      { id: 'landuse', type: 'fill', source: 'omt', 'source-layer': 'landuse', paint: { 'fill-color': ['match', ['get', 'class'], ['residential', 'suburb', 'neighbourhood', 'quarter'], '#d4d0c4', ['commercial', 'retail'], '#d9d4c9', ['industrial', 'railway'], '#cfcbc0', ['school', 'university', 'college', 'hospital'], '#d6d1c4', '#d4d0c4'] } },
+      { id: 'landcover', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: ['in', ['get', 'class'], ['literal', ['grass', 'wood', 'farmland', 'wetland', 'sand']]], paint: { 'fill-color': ['match', ['get', 'class'], 'wood', '#86a96b', 'grass', '#a9c58a', 'farmland', '#c6d3a2', 'wetland', '#a8c6a8', '#d9d0b4'], 'fill-opacity': 0.85 } },
+      { id: 'park', type: 'fill', source: 'omt', 'source-layer': 'park', paint: { 'fill-color': '#98bb76' } },
+      { id: 'water', type: 'fill', source: 'omt', 'source-layer': 'water', paint: { 'fill-color': ['match', ['get', 'class'], 'river', '#5b9ab8', '#5e94aa'] } },
+      { id: 'road-case', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ROADS, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#e7e4dd', 'line-width': RWm(['+', WID, 2]) } },
+      { id: 'road', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ROADS, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['match', ['get', 'class'], ['motorway', 'trunk', 'primary'], '#80858a', ['secondary', 'tertiary'], '#8e9397', '#9ea2a5'], 'line-width': RWm(WID) } },
+      { id: 'rail', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ['==', ['get', 'class'], 'rail'], paint: { 'line-color': '#8a7d6b', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1, 18, 4] } },
+      { id: 'vflat', type: 'fill', source: 'vida', 'source-layer': VL, minzoom: 12, maxzoom: 14, paint: { 'fill-color': '#efede8', 'fill-opacity': 0.9 } },
+      ...SH,
+      { id: 'v-ao', type: 'line', source: 'vida', 'source-layer': VL, minzoom: 15, paint: { 'line-color': 'rgba(25,30,35,.28)', 'line-width': 3, 'line-blur': 3 } },
+      { id: 'vw', type: 'fill-extrusion', source: 'vida', 'source-layer': VL, minzoom: 14, paint: { 'fill-extrusion-color': '#f2f1ee', 'fill-extrusion-height': VH } },
+      { id: 'b3d', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 13, filter: TALL, paint: { 'fill-extrusion-color': BC, 'fill-extrusion-height': H, 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0] } },
+      { id: 'road-lbl', type: 'symbol', source: 'omt', 'source-layer': 'transportation_name', minzoom: 14, layout: { 'symbol-placement': 'line', 'text-field': NAME, 'text-font': ['Noto Sans Regular'], 'text-size': 12 }, paint: LBLP },
+      { id: 'water-lbl', type: 'symbol', source: 'omt', 'source-layer': 'water_name', layout: { 'text-field': NAME, 'text-font': ['Noto Sans Italic'], 'text-size': 13 }, paint: { 'text-color': '#2f5d73', 'text-halo-color': 'rgba(255,255,255,.85)', 'text-halo-width': 1.2 } }
+    ] };
+}
+const M3_VEC = ['landuse', 'landcover', 'park', 'water', 'road-case', 'road', 'rail'];
+function m3Vis(id, on) { try { M3.map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); } catch (e) { /* lớp chưa có */ } }
+// Nền 3D theo nền đang chọn ở trang
+function m3Base() {
+  const mp = M3.map, b = BASES.find(x => x.id === store.get('base')) || BASES[0], id = b.url ? b.id : 'none';
+  if (id === M3.base) return; M3.base = id;
+  if (mp.getLayer('basemap')) mp.removeLayer('basemap'); if (mp.getSource('basemap')) mp.removeSource('basemap');
+  if (b.url) {
+    const subs = (b.sub || 'abc').split(''), tiles = subs.map(s => b.url.replace('{s}', s));
+    mp.addSource('basemap', { type: 'raster', tiles, tileSize: 256, maxzoom: b.max || 19, attribution: b.attr || '' });
+    mp.addLayer({ id: 'basemap', type: 'raster', source: 'basemap', paint: { 'raster-fade-duration': 0 } }, 'landuse');
+  }
+  M3_VEC.forEach(l => m3Vis(l, !b.url));
+  m3Vis('road-lbl', !b.url && M3.lbl); m3Vis('water-lbl', !b.url && M3.lbl);
+  $('#m3lbl').hidden = !!b.url;
+}
+// Đồng bộ lớp quy hoạch: lớp nào bật thì phủ lên bản 3D, đúng thứ tự, độ đậm, cách hiển thị
+function m3Sync() {
+  if (!M3.on || !M3.map || !M3.ready) return;   // không chờ nền tải xong: mạng chặn nền thì lớp quy hoạch vẫn hiện
+  m3Base();
+  const want = layers.filter(L => L.visible && L.gl).map((L, i) => [L, i]).sort((a, b) => ((a[0].z || 0) - (b[0].z || 0)) || a[1] - b[1]).map(a => a[0]);
+  const sig = BG + '#' + want.map(L => [L.id, L.ver || 0, L.hatchMode || '', L.showText ? 1 : 0, L._ovr ? 1 : 0].join(':')).join('|');
+  const mp = M3.map;
+  if (sig !== M3.sig) {
+    for (const l of mp.getStyle().layers) if (l.id.startsWith('qh-')) mp.removeLayer(l.id);
+    for (const s of Object.keys(mp.getStyle().sources)) if (s.startsWith('qh-')) mp.removeSource(s);
+    const v = hashStr(sig);
+    for (const L of want) {
+      mp.addSource('qh-' + L.id, { type: 'raster', tiles: [`qh://${encodeURIComponent(L.id)}/${v}/{z}/{x}/{y}`], tileSize: 256, minzoom: 0, maxzoom: 22 });
+      mp.addLayer({ id: 'qh-' + L.id, type: 'raster', source: 'qh-' + L.id, paint: { 'raster-opacity': L.opacity, 'raster-fade-duration': 0 } }, 'vflat');
+    }
+    M3.sig = sig;
+  }
+  for (const L of want) try { mp.setPaintProperty('qh-' + L.id, 'raster-opacity', L.opacity); } catch (e) { /* đang dựng lại */ }
+  const b = mp.getBearing(); $('#m3n svg').style.transform = `rotate(${-b}deg)`;
+}
+function m3Init() {
+  const p = new pmtiles.Protocol(); maplibregl.addProtocol('pmtiles', p.tile); maplibregl.addProtocol('qh', m3Tile);
+  const mp = M3.map = new maplibregl.Map({ container: 'map3d', style: m3Style(), center: [105.85, 21.03], zoom: 14, pitch: 60, maxPitch: 80, maxZoom: 20,
+    attributionControl: false, fadeDuration: 150, refreshExpiredTiles: false, pixelRatio: Math.min(window.devicePixelRatio || 1, 2), canvasContextAttributes: { antialias: true } });
+  mp.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
+  mp.on('style.load', () => { M3.ready = true; m3Sync(); });
+  mp.on('error', e => { if (e && e.sourceId === 'basemap' && !M3.berr) { M3.berr = 1; toast('Ảnh nền không tải được ở chế độ 3D. Thử chọn nền khác, ví dụ Esri hoặc Trắng.', 6000); } });
+  mp.on('rotate', () => { $('#m3n svg').style.transform = `rotate(${-mp.getBearing()}deg)`; });
+  mp.on('pitch', () => { $('#m3tilt').textContent = mp.getPitch() > 5 ? 'Phẳng' : 'Nghiêng'; });
+  mp.on('mousedown', () => m3SetSpin(false)); mp.on('touchstart', () => m3SetSpin(false));
+  mp.on('click', e => {   // bấm vào nhà: chiều cao; bấm chỗ khác: tra cứu quy hoạch tại điểm như bản đồ thường
+    const t = mp.queryRenderedFeatures(e.point, { layers: ['b3d'] })[0];
+    if (t) { const h = Number(t.properties.render_height); m3Pop(e.lngLat, '<b>' + esc(t.properties.name || 'Công trình') + '</b><span>Chiều cao: ' + (isFinite(h) ? Math.round(h) + ' m' : 'chưa có số liệu') + ' (theo OpenStreetMap)</span>'); return; }
+    const v = mp.queryRenderedFeatures(e.point, { layers: ['vw'] })[0];
+    if (v) { const a = Number(v.properties.area_in_meters); m3Pop(e.lngLat, '<b>Công trình</b><span>Chiều cao: chưa có số liệu (vẽ minh họa 2–5 tầng)</span>' + (isFinite(a) ? '<span>Diện tích nền: ' + Math.round(a) + ' m²</span>' : '')); return; }
+    if (M3.pop) { M3.pop.remove(); M3.pop = null; }
+    identify({ lat: e.lngLat.lat, lng: e.lngLat.lng });
+  });
+}
+function m3Pop(ll, html) { if (M3.pop) M3.pop.remove(); M3.pop = new maplibregl.Popup({ closeButton: true, maxWidth: '280px' }).setLngLat(ll).setHTML(html).addTo(M3.map); }
+function m3SetSpin(v) {
+  M3.spin = v; $('#m3spin').classList.toggle('on', v); $('#m3spin').setAttribute('aria-pressed', v); cancelAnimationFrame(M3.raf);
+  const tick = () => { if (!M3.spin || !M3.on) return; M3.map.setBearing(M3.map.getBearing() + 0.08); M3.raf = requestAnimationFrame(tick); };
+  if (v) M3.raf = requestAnimationFrame(tick);
+}
+async function m3Open() {
+  if (M3.on) return;
+  if (!window.WebGLRenderingContext) { toast('Trình duyệt này không hiển thị được 3D.'); return; }
+  busy('Đang mở chế độ 3D…');
+  try { await m3Lib(); } catch (e) { busy(false); toast('Không tải được thư viện 3D (cần mạng). Thử lại sau.', 5000); return; }
+  if (MEAS) measEnd(); if (CMP) cmpOff();
+  $('#map3d').hidden = false; $('#m3bar').hidden = false; document.body.classList.add('in3d'); $('#b3d').classList.add('on'); $('#b3d').setAttribute('aria-pressed', 'true');
+  try { if (!M3.map) m3Init(); } catch (e) { console.error(e); busy(false); m3Close(); toast('Máy này không hiển thị được 3D (WebGL).', 5000); return; }
+  M3.on = true;
+  const c = map.getCenter(), z = map.getZoom() - 1;   // MapLibre đếm zoom theo ô 512 px: thấp hơn Leaflet 1 bậc
+  M3.map.resize();
+  M3.map.jumpTo({ center: [c.lng, c.lat], zoom: z, pitch: 0, bearing: 0 });
+  M3.map.easeTo({ zoom: Math.max(z, 14.6), pitch: 60, bearing: -17, duration: 1400 });
+  m3Sync(); clearInterval(M3.timer); M3.timer = setInterval(m3Sync, 600);
+  busy(false);
+}
+function m3Close() {
+  if (M3.map && M3.on) { const c = M3.map.getCenter(); map.setView([c.lat, c.lng], Math.min(21, M3.map.getZoom() + 1), { animate: false }); }
+  M3.on = false; m3SetSpin(false); clearInterval(M3.timer);
+  if (M3.pop) { M3.pop.remove(); M3.pop = null; }
+  $('#map3d').hidden = true; $('#m3bar').hidden = true; document.body.classList.remove('in3d'); $('#b3d').classList.remove('on'); $('#b3d').setAttribute('aria-pressed', 'false');
+  map.invalidateSize();
+}
+// tìm kiếm khi đang ở 3D: bay tới chỗ tìm được, cắm dấu
+function m3Fly(lat, lng, label) {
+  if (!M3.on) return; m3SetSpin(false);
+  M3.map.flyTo({ center: [lng, lat], zoom: Math.max(M3.map.getZoom(), 16), pitch: 60, duration: 2000, essential: true });
+  if (M3.mk) M3.mk.remove();
+  const el = document.createElement('div'); el.className = 'm3mk'; M3.mk = new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).addTo(M3.map);
+  if (label) m3Pop([lng, lat], '<b>' + esc(label) + '</b>');
+}
+$('#b3d').addEventListener('click', () => { if (M3.on) m3Close(); else m3Open(); });
+$('#m3x').addEventListener('click', m3Close);
+$('#m3spin').addEventListener('click', () => m3SetSpin(!M3.spin));
+$('#m3tilt').addEventListener('click', () => { const flat = M3.map.getPitch() > 5; M3.map.easeTo({ pitch: flat ? 0 : 60, duration: 800 }); });
+$('#m3n').addEventListener('click', () => M3.map.easeTo({ bearing: 0, duration: 700 }));
+$('#m3lbl').addEventListener('click', () => { M3.lbl = !M3.lbl; $('#m3lbl').classList.toggle('on', M3.lbl); $('#m3lbl').setAttribute('aria-pressed', M3.lbl); m3Vis('road-lbl', M3.lbl); m3Vis('water-lbl', M3.lbl); });
 
 /* ====================== Đo khoảng cách, diện tích ====================== */
 let MEAS = null;
