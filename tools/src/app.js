@@ -314,7 +314,7 @@ const BASES = [
   { id: 'none', name: 'Nền trắng', short: 'Trắng' }
 ];
 const OLD_BASE = { carto: 'egray' }; // nền cũ đã bỏ (CARTO nay đòi khóa API) → nền thay thế
-let baseLayer = null;
+let baseLayer = null, CUR_BASE = '';
 // Màu 7 của CAD (trắng/đen) theo nền như AutoCAD: nền tối (ảnh vệ tinh) → nét trắng; nền sáng → nét đen.
 // Ký hiệu có che nền (wipeout) luôn như bản in: nền trắng, nét đen (giống QHTT trình)
 let BG = 'dark';
@@ -328,9 +328,9 @@ function bsPaint(el, b, load) {
   el.classList.toggle('bs-white', !b.url);
   if (b.url && load) el.style.backgroundImage = `url("${baseThumb(b)}")`;
 }
-function setBase(id) {
+function setBase(id, keep = true) {   // keep = false: đổi tạm, không ghi nhớ (vd nền Trắng khi mở 3D)
   id = OLD_BASE[id] || id;
-  const b = BASES.find(x => x.id === id) || BASES[0];
+  const b = BASES.find(x => x.id === id) || BASES[0]; CUR_BASE = b.id;
   const bg = b.dark ? 'dark' : 'light';
   if (bg !== BG) { BG = bg; try { for (const LY of layers) if (LY.kind === 'vector' && LY.gl) LY.gl.redraw(); } catch (e) { /* lúc khởi động chưa có lớp */ } }
   if (baseLayer) map.removeLayer(baseLayer); baseLayer = null;
@@ -339,7 +339,7 @@ function setBase(id) {
     baseLayer = L.tileLayer(b.url, { subdomains: b.sub || 'abc', maxNativeZoom: b.max, maxZoom: 21, attribution: b.attr, keepBuffer: 3, updateWhenZooming: false, className: 'base-tiles' });
     baseLayer.addTo(map); baseLayer.bringToBack();
   }
-  store.set('base', b.id);
+  if (keep) store.set('base', b.id);
   const btn = $('#bsBtn'); if (btn) { bsPaint(btn.querySelector('i'), b, true); btn.querySelector('span').textContent = b.short || b.name; btn.title = 'Bản đồ nền: ' + b.name + ' (bấm để đổi)'; }
   document.querySelectorAll('#bsCard .bs-opt').forEach(x => { const on = x.dataset.id === b.id; x.classList.toggle('on', on); x.setAttribute('aria-selected', on); });
 }
@@ -353,7 +353,7 @@ function bsOpen(on) {
 }
 bsBuild();
 $('#bsBtn').addEventListener('click', e => { e.stopPropagation(); bsOpen(); });
-$('#bsCard').addEventListener('click', e => { const o = e.target.closest('.bs-opt'); if (o) { setBase(o.dataset.id); bsOpen(false); } });
+$('#bsCard').addEventListener('click', e => { const o = e.target.closest('.bs-opt'); if (o) { if (typeof M3 !== 'undefined' && M3.on) M3.prev = ''; setBase(o.dataset.id); bsOpen(false); } });   // tự chọn nền khi đang 3D: về 2D giữ nền đã chọn
 document.addEventListener('pointerdown', e => { if (!e.target.closest('#bsw')) bsOpen(false); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') bsOpen(false); });
 if (WEB) { document.body.classList.add('web'); setBase('none'); }
@@ -1774,7 +1774,7 @@ const M3_VEC = ['landuse', 'landcover', 'park', 'water', 'road-case', 'road', 'r
 function m3Vis(id, on) { try { M3.map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); } catch (e) { /* lớp chưa có */ } }
 // Nền 3D theo nền đang chọn ở trang
 function m3Base() {
-  const mp = M3.map, b = BASES.find(x => x.id === store.get('base')) || BASES[0], id = b.url ? b.id : 'none';
+  const mp = M3.map, b = BASES.find(x => x.id === CUR_BASE) || BASES[0], id = b.url ? b.id : 'none';
   if (id === M3.base) return; M3.base = id;
   if (mp.getLayer('basemap')) mp.removeLayer('basemap'); if (mp.getSource('basemap')) mp.removeSource('basemap');
   if (b.url) {
@@ -1837,6 +1837,7 @@ async function m3Open() {
   busy('Đang mở chế độ 3D…');
   try { await m3Lib(); } catch (e) { busy(false); toast('Không tải được thư viện 3D (cần mạng). Thử lại sau.', 5000); return; }
   if (MEAS) measEnd(); if (CMP) cmpOff();
+  M3.prev = CUR_BASE; if (CUR_BASE !== 'none') setBase('none', false);   // mặc định 3D dùng nền Trắng (sa bàn)
   $('#map3d').hidden = false; $('#m3bar').hidden = false; document.body.classList.add('in3d'); $('#b3d').classList.add('on'); $('#b3d').setAttribute('aria-pressed', 'true');
   try { if (!M3.map) m3Init(); } catch (e) { console.error(e); busy(false); m3Close(); toast('Máy này không hiển thị được 3D (WebGL).', 5000); return; }
   M3.on = true;
@@ -1850,6 +1851,7 @@ async function m3Open() {
 function m3Close() {
   if (M3.map && M3.on) { const c = M3.map.getCenter(); map.setView([c.lat, c.lng], Math.min(21, M3.map.getZoom() + 1), { animate: false }); }
   M3.on = false; m3SetSpin(false); clearInterval(M3.timer);
+  if (M3.prev && CUR_BASE === 'none' && M3.prev !== 'none') setBase(M3.prev, false); M3.prev = '';
   if (M3.pop) { M3.pop.remove(); M3.pop = null; }
   $('#map3d').hidden = true; $('#m3bar').hidden = true; document.body.classList.remove('in3d'); $('#b3d').classList.remove('on'); $('#b3d').setAttribute('aria-pressed', 'false');
   map.invalidateSize();
