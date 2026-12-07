@@ -82,10 +82,11 @@ def cmd_cad(a):
         if not lay or not v[0].startswith('#'): C.die('--net phải dạng "Lớp CAD=#rrggbb,1.6[,vien][,giunet]"')
         style[lay] = {'color': v[0], **({'px': float(v[1])} if len(v) > 1 and v[1] else {}), **({'halo': next((x.split(':', 1)[1] if ':' in x else True) for x in v[2:] if x.startswith('vien'))} if any(x.startswith('vien') for x in v[2:]) else {}), **({'keep_lt': True} if 'giunet' in v[2:] else {})}
     tstyle = {}
-    for t in a.chu or []:   # "Lớp CAD=hệ số[,dam][,nhan|nhanto]"
+    for t in a.chu or []:   # "Lớp CAD=hệ số[,dam][,nhan|nhanto|vong][,mau:#rrggbb]"
         lay, _, v = t.rpartition('='); v = [x.strip() for x in v.split(',')]
         if not lay: C.die('--chu phải dạng "Lớp CAD=1.5,dam,nhan"')
-        tstyle[lay] = {**({'scale': float(v[0])} if v[0] else {}), **({'bold': True} if 'dam' in v[1:] else {}), **({'label': x for x in v[1:] if x in ('nhan', 'nhanto', 'vong')})}
+        mau = next((x.split(':', 1)[1] for x in v[1:] if x.startswith('mau:')), None)
+        tstyle[lay] = {**({'scale': float(v[0])} if v[0] else {}), **({'bold': True} if 'dam' in v[1:] else {}), **({'label': x for x in v[1:] if x in ('nhan', 'nhanto', 'vong')}), **({'color': mau} if mau else {})}
     hide = None
     if a.an_khung or a.giu_khung or a.khong_an:
         hide = {} if a.khong_an else {**({'boxes': [box(b) for b in a.an_khung]} if a.an_khung else {}), **({'keep': box(a.giu_khung)} if a.giu_khung else {})}
@@ -241,7 +242,7 @@ def main():
     q.add_argument('--khong-sua', action='store_true', help='thôi danh sách sửa chữ đã nhớ')
     q.add_argument('--chi-lop', action='append', metavar='TÊN_LỚP_CAD', help='chỉ lấy các lớp CAD này (lặp lại được); được nhớ')
     q.add_argument('--net', action='append', metavar='LỚP=#MÀU,PX[,vien]', help='đổi nét một lớp CAD cho rõ: màu, độ dày điểm ảnh, vien = viền trắng (vien:#màu = viền màu khác), giunet = giữ nét đứt CAD; được nhớ')
-    q.add_argument('--chu', action='append', metavar='LỚP=HỆ_SỐ[,dam][,nhan|nhanto|vong]', help='kiểu chữ một lớp CAD: phóng cỡ, đậm, nhãn tên (giữ cỡ dễ đọc khi phóng); được nhớ')
+    q.add_argument('--chu', action='append', metavar='LỚP=HỆ_SỐ[,dam][,nhan|nhanto|vong][,mau:#rrggbb]', help='kiểu chữ một lớp CAD: phóng cỡ, đậm, nhãn tên (giữ cỡ dễ đọc khi phóng), màu chữ; được nhớ')
     q.add_argument('--bo-nen-chu', action='store_true', help='bỏ nền trắng che dưới chữ (wipeout, text mask); được nhớ')
     q.add_argument('--khong-net', action='store_true', help='thôi các kiểu nét/kiểu chữ đã nhớ (về như CAD)')
     q.add_argument('--an-khung', action='append', metavar='X0,Y0,X1,Y1', help='ẩn khỏi bản đồ mọi thứ nằm gọn trong khung (khung tên, bảng chú giải cạnh bản đồ); lặp lại được; được nhớ')

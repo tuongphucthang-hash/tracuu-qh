@@ -196,7 +196,7 @@ def hide_items(h, A, hide):
 
 
 def restyle_texts(h, tstyle):
-    """Kiểu chữ theo lớp CAD: {lớp: {scale: hệ số cỡ chữ, bold, label: 'nhan'|'nhanto'|'vong'}}.
+    """Kiểu chữ theo lớp CAD: {lớp: {scale: hệ số cỡ chữ, bold, label: 'nhan'|'nhanto'|'vong', color: '#rrggbb'}}.
     label = nhãn tên: trang giữ cỡ chữ trong khoảng dễ đọc (nhan 12–17 px, nhanto 13–24 px) khi phóng to/thu nhỏ."""
     if not tstyle: return 0
     L = [n for n, c in h['layers']]; n = 0
@@ -208,6 +208,7 @@ def restyle_texts(h, tstyle):
         if st.get('label') == 'nhan': t[7] |= 8
         if st.get('label') == 'nhanto': t[7] |= 16
         if st.get('label') == 'vong': t[7] |= 8 | 32          # số trong vòng tròn
+        if st.get('color'): t[5] = int(str(st['color']).lstrip('#'), 16)   # đổi màu chữ (vd chữ xanh trên ô xanh → chữ trắng)
         n += 1
     print(f'  đổi kiểu {n} chữ', flush=True)
     return n
