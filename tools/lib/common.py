@@ -8,7 +8,7 @@ import os, sys, json, base64, struct, secrets
 
 TOOLS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = os.environ.get('QH_REPO') or os.path.dirname(TOOLS)
-WORK = os.environ.get('QH_WORK', '/home/claude/qhwork')
+WORK = os.environ.get('QH_WORK') or ('/home/claude/qhwork' if os.path.isdir('/home/claude') else os.path.join(os.path.expanduser('~'), 'qhwork'))  # máy Windows/Mac: thư mục người dùng
 PW_FILE = os.environ.get('QH_PW_FILE', '/tmp/qh_pw.txt')
 os.makedirs(WORK, exist_ok=True)
 P256N = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551

@@ -280,6 +280,14 @@ def prepare(vdjson, fix=None, style=None, fills=None, tstyle=None, nomask=False,
     put(pQ); put(lQ); put(pCkN.astype(np.uint16), al(nP * 2)); put(lCkN.astype(np.uint16), al(nL * 2)); put(pOrd.astype(np.uint32)); put(lOrd.astype(np.uint32))
     hdr = {k: v for k, v in h.items() if k not in ('enc', 'pre')}
     hdr['tile'] = {'v': 2, 'pre': pre, 'K': K, 'ck': ck, 'pext': 'bin'}
+    ox_, oy_ = h.get('origin') or [0, 0]; BB = pb if len(pb) else lb
+    if len(BB):   # tâm để kiểm tra: ô 1 km có nhiều diện tích tô nhất trong phạm vi Hà Nội — khung tên, chú giải không kéo lệch
+        pc = (BB[:, :2] + BB[:, 2:]) / 2; ar = np.minimum((BB[:, 2] - BB[:, 0]) * (BB[:, 3] - BB[:, 1]), 1e6) + 1
+        m = (pc[:, 0] + ox_ > 480000) & (pc[:, 0] + ox_ < 660000) & (pc[:, 1] + oy_ > 2200000) & (pc[:, 1] + oy_ < 2420000)
+        if m.any(): pc, ar = pc[m], ar[m]
+        g = np.floor(pc / 1000).astype(np.int64); ks, inv = np.unique(g, axis=0, return_inverse=True)
+        b = ks[np.bincount(inv.ravel(), weights=ar).argmax()]; sel = np.all(np.abs(g - b) <= 1, axis=1)
+        hdr['ctr'] = [round(float(x), 1) for x in np.median(pc[sel], 0)]
     print(f'{nP} vùng, {nL} đường → {K} gói tọa độ ({sum(map(len, payload)) / 1e6:.1f} MB); chỉ mục {len(gzip.compress(bio.getvalue(), 9)) / 1e6:.2f} MB nén', flush=True)
     return hdr, bio.getvalue(), payload
 
@@ -393,7 +401,9 @@ def run(src, lid, name=None, sub=None, legend=None, z=None, visible=None, opacit
         cat = catalog(); e = next(c for c in cat['layers'] if c['id'] == lid)
         if e.pop('ovr', None) is not None: save_catalog(cat)
     import geo
-    o, v = hdr.get('origin') or [0, 0], hdr['view']; la, lo = geo.vn2wgs(o[0] + (v[0] + v[2]) / 2, o[1] + (v[1] + v[3]) / 2)
+    o, v = hdr.get('origin') or [0, 0], hdr['view']
+    cx, cy = hdr.get('ctr') or ((v[0] + v[2]) / 2, (v[1] + v[3]) / 2)
+    la, lo = geo.vn2wgs(o[0] + cx, o[1] + cy)
     print(f'Tâm bản vẽ: {float(la):.5f},{float(lo):.5f}')
     legend_from_cad(lid)
     print(f'Xong lớp {lid} ({d}): chỉ mục {os.path.getsize(f"{REPO}/{d}.bin") / 1e6:.2f} MB, gói {size_mb(f"{REPO}/{d}"):.1f} MB', flush=True)

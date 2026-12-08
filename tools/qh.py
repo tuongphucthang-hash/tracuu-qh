@@ -37,7 +37,7 @@ def cmd_setup(a):
         subprocess.run([sys.executable, '-m', 'playwright', 'install', '--with-deps', 'chromium'], check=False)
     node = os.path.join(C.TOOLS, 'node')
     if not os.path.exists(os.path.join(node, 'node_modules', 'leaflet')) or not os.path.exists(os.path.join(node, 'node_modules', '@mlightcad')):
-        subprocess.run(['npm', 'install', '--no-audit', '--no-fund', '--silent'], cwd=node, check=True)
+        subprocess.run([shutil.which('npm') or 'npm', 'install', '--no-audit', '--no-fund', '--silent'], cwd=node, check=True)  # Windows: npm.cmd
     C.pub()
     print('Sẵn sàng:', C.REPO, '·', 'có mật khẩu (kiểm tra được mọi lớp)' if C.master() else 'không có mật khẩu (chỉ kiểm tra được lớp ghi trong phiên này — đủ dùng)')
 
