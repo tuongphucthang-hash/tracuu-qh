@@ -164,7 +164,9 @@ const LAND = [
   [/sinh\s*thai|sinhthai/i, 'Đất cây xanh (sinh thái, nông nghiệp đô thị)'], [/ditich|tongiao/i, 'Đất di tích, tôn giáo'], [/anninh/i, 'Đất an ninh'], [/quocphong/i, 'Đất quốc phòng'],
   [/htkhacdoingoai/i, 'Đất hạ tầng kỹ thuật ngoài đô thị'], [/nghia\s*trang|nghiatrang/i, 'Công viên nghĩa trang'], [/nongnghiep/i, 'Đất sản xuất nông nghiệp'],
   [/rung\s*dac\s*dung|rungdacdung/i, 'Đất rừng đặc dụng'], [/rungphongho/i, 'Đất rừng phòng hộ'], [/rungsanxuat/i, 'Đất rừng sản xuất'], [/thuysan|nuoitrong/i, 'Đất nuôi trồng thủy sản'],
-  [/honuoc|mat\s*nuoc/i, 'Hồ, ao, đầm'], [/songsuoi/i, 'Sông, suối, kênh rạch'], [/dutru/i, 'Khu vực dự trữ phát triển']
+  [/honuoc|mat\s*nuoc/i, 'Hồ, ao, đầm'], [/songsuoi/i, 'Sông, suối, kênh rạch'], [/dutru/i, 'Khu vực dự trữ phát triển'],
+  [/nhomnhao|nhom\s*nha\s*o/i, 'Đất nhóm nhà ở'], [/langxom|lang\s*xom/i, 'Đất làng xóm'], [/truonghoc|thcs|tieuhoc|mamnon|mau\s*giao/i, 'Đất trường học'],
+  [/cayxanhhanche/i, 'Đất cây xanh sử dụng hạn chế'], [/baidoxe|bai\s*do\s*xe/i, 'Đất bãi đỗ xe'], [/duonggt|giaothong/i, 'Đất giao thông']
 ];
 function landName(n) {
   if (!/dat|mat\s*nuoc/i.test(n)) return '';
@@ -172,7 +174,10 @@ function landName(n) {
   for (const [re, v] of LAND) if (re.test(tail) || re.test(n)) return v;
   return '';
 }
-function groupOf(n) { const m = /^(\d+_[A-Za-z]+)/.exec(n); return m ? m[1] : (/^(HT|QHDH|QHDD)_/i.test(n) ? n.split('_')[0] : 'Khác'); }
+function groupOf(n) {
+  const pk = /^(Phân khu [^·]+?) · /.exec(n); if (pk) return pk[1]; // lớp ghép nhiều phân khu: nhóm theo phân khu, bật/tắt cả phân khu
+  const m = /^(\d+_[A-Za-z]+)/.exec(n); return m ? m[1] : (/^(HT|QHDH|QHDD)_/i.test(n) ? n.split('_')[0] : 'Khác');
+}
 
 /* ====================== Chỉ mục không gian (R-tree Hilbert) ====================== */
 function hilbert(x, y) {
@@ -1360,7 +1365,7 @@ function fillCad(LY, box, q) {
     const allOn = arr.every(l => !vd.hidden[l.i]);
     const gl = /QHDD$/i.test(g) ? g + ' · đợt đầu' : /QHDH$/i.test(g) ? g + ' · dài hạn' : g;
     html += `<div class="grp"><label class="gh"><input type="checkbox" data-a="cg" data-g="${esc(g)}" ${allOn ? 'checked' : ''}>${esc(gl)} <span class="cnt">${arr.length} lớp</span></label>`;
-    html += arr.map(l => `<label class="row"><input type="checkbox" data-a="cl" data-i="${l.i}" ${vd.hidden[l.i] ? '' : 'checked'}><span class="sw" style="background:${hex(l.sw)}"></span><span class="t">${esc(l.land || l.n)}${l.land ? `<i>${esc(l.n)}</i>` : ''}<i>${[l.nP && l.nP + ' vùng', l.nL && l.nL + ' đường', l.nT && l.nT + ' chữ'].filter(Boolean).join(' · ')}</i></span></label>`).join('');
+    html += arr.map(l => `<label class="row"><input type="checkbox" data-a="cl" data-i="${l.i}" ${vd.hidden[l.i] ? '' : 'checked'}><span class="sw" style="background:${hex(l.sw)}"></span><span class="t">${esc(l.land || l.n.replace(/^Phân khu [^·]+? · /, ''))}${l.land ? `<i>${esc(l.n.replace(/^Phân khu [^·]+? · /, ''))}</i>` : ''}<i>${[l.nP && l.nP + ' vùng', l.nL && l.nL + ' đường', l.nT && l.nT + ' chữ'].filter(Boolean).join(' · ')}</i></span></label>`).join('');
     html += `</div>`;
   }
   if (!groups.size) html += `<div class="more">Không có lớp khớp “${esc(q)}”.</div>`;
