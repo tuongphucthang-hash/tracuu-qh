@@ -87,6 +87,7 @@ def tim_ranh(h, A, polys, lines, lop_ranh, chon, buf=10.0):
         cand = [Polygon(g.exterior) for g in gs if g.area > 5e5]
     if not cand: return None, idx
     cand.sort(key=lambda p: -p.area)
+    if chon == 'tat': return unary_union(cand).buffer(buf), idx   # hợp tất cả vùng ranh
     cand = cand[:4]
     if len(cand) > 1 and chon != 'lon':
         pts = [Point(c.mean(0)) for ring in (polys[i] for i in range(h['nP'])) for c in ring[:1] if len(c)]
@@ -311,7 +312,7 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(); sp = ap.add_subparsers(dest='c', required=True)
     q = sp.add_parser('them'); q.add_argument('code'); q.add_argument('label'); q.add_argument('src')
     q.add_argument('--lop-ranh', action='append', metavar='TÊN_LỚP', help='lớp CAD chứa ranh lập quy hoạch (mặc định tự tìm)')
-    q.add_argument('--chon-ranh', choices=['dan', 'lon'], default='dan', help='nhiều vùng ranh: dan = vùng chứa nhiều đối tượng nhất (mặc định), lon = vùng lớn nhất')
+    q.add_argument('--chon-ranh', choices=['dan', 'lon', 'tat'], default='dan', help='nhiều vùng ranh: dan = vùng chứa nhiều đối tượng nhất (mặc định), lon = vùng lớn nhất, tat = hợp tất cả các vùng ranh (một bản vẽ có nhiều khu liền kề)')
     q.add_argument('--khong-cat', action='store_true', help='không cắt theo ranh (giữ mọi đối tượng trong cửa sổ Hà Nội)')
     q.add_argument('--to-mau-chuan', action='store_true', help='bản chỉ có màu xám: tô lại theo màu chuẩn của cùng tên lớp ở các phân khu khác')
     q.set_defaults(f=cmd_them)

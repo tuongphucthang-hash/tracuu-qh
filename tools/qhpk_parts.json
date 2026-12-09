@@ -14,11 +14,11 @@
   {
    "code": "C4",
    "label": "C4",
-   "src": "C4.dwg",
+   "src": "C4new.dwg",
    "ranh": [
     "RG.QH"
    ],
-   "chon_ranh": "dan",
+   "chon_ranh": "tat",
    "cat": true,
    "to_mau_chuan": false
   },
