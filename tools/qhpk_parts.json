@@ -1,0 +1,146 @@
+{
+ "parts": [
+  {
+   "code": "C3",
+   "label": "C3",
+   "src": "C3.dwg",
+   "ranh": [
+    "Rg_lapquyhoach"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false
+  },
+  {
+   "code": "C4",
+   "label": "C4",
+   "src": "C4.dwg",
+   "ranh": [
+    "RG.QH"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false
+  },
+  {
+   "code": "C5",
+   "label": "C5",
+   "src": "C5.dwg",
+   "ranh": [
+    "RanhGioiKhuQH",
+    "RANHGIOI"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false
+  },
+  {
+   "code": "CM1",
+   "label": "CM-1",
+   "src": "CM1.dwg",
+   "ranh": [
+    "BV_RG_lapquyhoach"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false
+  },
+  {
+   "code": "E24",
+   "label": "E2-4",
+   "src": "E24.dwg",
+   "ranh": [
+    "Ranh QHPK"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false
+  },
+  {
+   "code": "E53",
+   "label": "E5-3",
+   "src": "E53.dwg",
+   "ranh": [
+    "RGNCQH"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false
+  },
+  {
+   "code": "HL",
+   "label": "HL",
+   "src": "HL.dwg",
+   "ranh": [
+    "QH_Ranh giới lập quy hoạch"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false
+  },
+  {
+   "code": "SH1",
+   "label": "SH-1",
+   "src": "SH1.dwg",
+   "ranh": [
+    "2-QH_Ranh giới lập quy hoạch"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false
+  },
+  {
+   "code": "ST4",
+   "label": "ST4",
+   "src": "ST4.dwg",
+   "ranh": [],
+   "chon_ranh": "dan",
+   "cat": false,
+   "to_mau_chuan": true
+  },
+  {
+   "code": "SD",
+   "label": "SĐ",
+   "src": "SD.dwg",
+   "ranh": [
+    "BV_Rg_lapquyhoach"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false
+  },
+  {
+   "code": "TD",
+   "label": "Tây Đằng",
+   "src": "TD.dwg",
+   "ranh": [
+    "BV_Rg_lapquyhoach"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false
+  },
+  {
+   "code": "XB1",
+   "label": "XB-1",
+   "src": "XB1.dwg",
+   "ranh": [
+    "Ranh QHPK"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false
+  },
+  {
+   "code": "XN",
+   "label": "XN",
+   "src": "XN.dwg",
+   "ranh": [
+    "@-RGQH"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false
+  }
+ ]
+}

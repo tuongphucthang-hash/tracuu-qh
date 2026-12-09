@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+# Ghép nhiều bản vẽ sử dụng đất QHPK (DWG/DXF) thành MỘT lớp CAD của trang tra cứu.
+# Mỗi bản vẽ: đọc → tìm ranh lập quy hoạch trong chính bản vẽ → cắt bỏ khung tên, chú giải, nền xung quanh →
+# đổi tên lớp CAD thành "Phân khu <mã> · <lớp gốc>" (trang nhóm theo phân khu, bật/tắt cả phân khu) → gộp.
+#
+#   python3 tools/ghep_qhpk.py them <MÃ> "<nhãn>" bản_vẽ.dwg [--lop-ranh "tên lớp ranh"] [--chon-ranh dan|lon] [--khong-cat] [--to-mau-chuan]
+#   python3 tools/ghep_qhpk.py bo   <MÃ>                      # bỏ một phân khu khỏi danh sách
+#   python3 tools/ghep_qhpk.py ds                             # xem danh sách các phân khu
+#   python3 tools/ghep_qhpk.py dung [--id qhpk_xyk]           # ghép tất cả rồi dựng lớp (qh.py cad)
+#
+# Bản đã cắt của từng phân khu lưu ở QH_WORK/qhpk/<MÃ>.json (KHÔNG đưa vào kho GitHub: kho công khai, bản vẽ chưa mã hóa).
+# Danh sách phân khu (mã, nhãn, tên lớp ranh, tên tệp nguồn) lưu ở tools/qhpk_parts.json (không có dữ liệu bản vẽ).
+# Muốn thêm phân khu mới vào lớp: chạy `them` với bản vẽ mới (các phân khu cũ cần có sẵn trong QH_WORK/qhpk/, nếu phiên mới
+# chưa có thì tải lại các bản vẽ từ thư mục Drive theo danh sách rồi chạy `them` cho từng bản).
+import sys, os, io, json, gzip, base64, argparse, subprocess, collections
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+WORK = os.environ.get('QH_WORK', '/home/claude/qhwork')
+PARTS = f'{WORK}/qhpk'
+MANIFEST = f'{HERE}/qhpk_parts.json'
+sys.path.insert(0, f'{HERE}/lib')
+from vdread import read  # noqa: E402
+from cad import varint_delta  # noqa: E402
+
+# cửa sổ Hà Nội (VN-2000, m): loại điểm rác ở tọa độ rất xa
+WIN = (400000, 2250000, 700000, 2400000)
+GRAY = {0x505050, 0x828282, 0xbebebe, 0x808080, 0x969696, 0xc0c0c0}
+RANH_MAC_DINH = ['lapquyhoach', 'lap quy hoach', 'ranh qhpk', 'rg.qh', 'ranh giới lập quy hoạch', 'rgnc', 'rgqh', 'ranh gioi khu', 'khu quy hoach']
+
+
+def al(n): return (n + 3) & ~3
+
+
+def die(m):
+    print('LỖI:', m); sys.exit(1)
+
+
+def manifest():
+    return json.load(open(MANIFEST)) if os.path.exists(MANIFEST) else {'parts': []}
+
+
+# ---------- đọc bản vẽ thành danh sách đối tượng tuyệt đối ----------
+def to_vd(src, out):
+    node = f'{HERE}/node'
+    r = subprocess.run(['node', '--max-old-space-size=12000', f'{node}/dwg2vd.mjs', src, out, os.path.basename(src)])
+    if r.returncode: die('không chuyển được bản vẽ ' + src)
+
+
+def objects(h, A):
+    C = A['C'].reshape(-1, 2).astype(np.float64); ox, oy = h['origin']; C = C + (ox, oy)
+    pr, ro, lo = A['pRing'], A['ringOff'], A['lOff']
+    polys = []
+    for i in range(h['nP']):
+        rings = [C[ro[r]:ro[r + 1]] for r in range(pr[i], pr[i + 1])]
+        polys.append(rings)
+    lines = [C[lo[i]:lo[i + 1]] for i in range(h['nL'])]
+    return polys, lines
+
+
+def in_win(c):
+    return bool(((c[:, 0] > WIN[0]) & (c[:, 0] < WIN[2]) & (c[:, 1] > WIN[1]) & (c[:, 1] < WIN[3])).all())
+
+
+def tim_ranh(h, A, polys, lines, lop_ranh, chon, buf=10.0):
+    """Ranh lập quy hoạch: ghép các nét của lớp ranh thành vùng khép kín. Nhiều vùng (bản sao sơ đồ) → chọn vùng chứa nhiều đối tượng nhất."""
+    import shapely
+    from shapely.geometry import LineString, Polygon, Point
+    from shapely.ops import unary_union, polygonize
+    names = [l[0] for l in h['layers']]
+    if lop_ranh: idx = [i for i, n in enumerate(names) if n in lop_ranh]
+    else: idx = [i for i, n in enumerate(names) if any(k in n.lower() for k in RANH_MAC_DINH)]
+    if not idx: return None, []
+    segs = []
+    for i in range(h['nP']):
+        if int(A['pLayer'][i]) in idx:
+            for r in polys[i]:
+                if len(r) >= 2 and in_win(r): segs.append(LineString(r))
+    for i in range(h['nL']):
+        if int(A['lLayer'][i]) in idx and len(lines[i]) >= 2 and in_win(lines[i]): segs.append(LineString(lines[i]))
+    if not segs: return None, idx
+    u = unary_union(segs)
+    cand = [p for p in polygonize(u) if p.area > 5e5]
+    if not cand:   # nét hở: nối bằng vùng đệm rồi lấp lỗ
+        b = u.buffer(25); gs = list(b.geoms) if hasattr(b, 'geoms') else [b]
+        cand = [Polygon(g.exterior) for g in gs if g.area > 5e5]
+    if not cand: return None, idx
+    cand.sort(key=lambda p: -p.area)
+    cand = cand[:4]
+    if len(cand) > 1 and chon != 'lon':
+        pts = [Point(c.mean(0)) for ring in (polys[i] for i in range(h['nP'])) for c in ring[:1] if len(c)]
+        best, bn = None, -1
+        for p in cand:
+            pp = shapely.prepared.prep(p); n = sum(1 for q in pts if pp.contains(q))
+            if n > bn: best, bn = p, n
+        R = best
+    else: R = cand[0]
+    return R.buffer(buf), idx
+
+
+def evenodd(rings):
+    import shapely
+    from shapely.geometry import Polygon
+    g = None
+    for r in rings:
+        if len(r) < 3: continue
+        q = shapely.make_valid(Polygon(r))
+        if q.geom_type not in ('Polygon', 'MultiPolygon'):
+            q = shapely.unary_union([x for x in getattr(q, 'geoms', []) if x.geom_type in ('Polygon', 'MultiPolygon')]) if hasattr(q, 'geoms') else q
+        g = q if g is None else g.symmetric_difference(q)
+    return g
+
+
+def pparts(g):
+    if g is None or g.is_empty: return []
+    if g.geom_type == 'Polygon': return [g]
+    if hasattr(g, 'geoms'): return [p for q in g.geoms for p in pparts(q)]
+    return []
+
+
+def lparts(g):
+    if g.is_empty: return []
+    if g.geom_type == 'LineString': return [g]
+    if g.geom_type == 'LinearRing': return [type(g)(g.coords)]
+    if hasattr(g, 'geoms'): return [p for q in g.geoms for p in lparts(q)]
+    return []
+
+
+def cat_ban_ve(h, A, R):
+    """Trả về dict đối tượng (tọa độ tuyệt đối) đã cắt theo R (R=None: giữ hết đối tượng trong cửa sổ Hà Nội)."""
+    import shapely
+    from shapely.geometry import LineString, Polygon, Point, box
+    from shapely.prepared import prep
+    polys, lines = objects(h, A)
+    Rp = prep(R) if R is not None else None
+    Rb = R.bounds if R is not None else WIN
+    out = {'P': [], 'L': [], 'T': []}
+    ncut = 0
+    for i in range(h['nP']):
+        pat = int(A['pPat'][i])
+        if pat == -2: continue          # ô che nền chữ (wipeout): bỏ, vì lớp phủ lên lớp khác thì nền trắng che mất bản đồ bên dưới
+        rings = [r for r in polys[i] if len(r) >= 3]
+        if not rings: continue
+        allc = np.vstack(rings)
+        if not in_win(allc): continue
+        b = (allc[:, 0].min(), allc[:, 1].min(), allc[:, 0].max(), allc[:, 1].max())
+        if b[2] < Rb[0] or b[0] > Rb[2] or b[3] < Rb[1] or b[1] > Rb[3]: continue
+        meta = (int(A['pLayer'][i]), int(A['pColor'][i]), pat)
+        if R is None or Rp.contains(box(*b)):
+            out['P'].append((meta, rings)); continue
+        g = evenodd(rings)
+        if g is None or g.is_empty: continue
+        g = g.intersection(R); ncut += 1
+        for p in pparts(g):
+            rs = [np.asarray(p.exterior.coords)] + [np.asarray(x.coords) for x in p.interiors]
+            out['P'].append((meta, rs))
+    for i in range(h['nL']):
+        c = lines[i]
+        if len(c) < 2 or not in_win(c): continue
+        b = (c[:, 0].min(), c[:, 1].min(), c[:, 0].max(), c[:, 1].max())
+        if b[2] < Rb[0] or b[0] > Rb[2] or b[3] < Rb[1] or b[1] > Rb[3]: continue
+        meta = (int(A['lLayer'][i]), int(A['lColor'][i]), int(A['lLt'][i]), float(A['lW'][i]), int(A['lZ'][i]))
+        if R is None or Rp.contains(box(*b)):
+            out['L'].append((meta, c)); continue
+        g = LineString(c).intersection(R)
+        for q in lparts(g):
+            if len(q.coords) >= 2: out['L'].append((meta, np.asarray(q.coords)))
+    ox, oy = h['origin']
+    for t in h.get('texts') or []:
+        x, y = t[0] + ox, t[1] + oy
+        if not (WIN[0] < x < WIN[2] and WIN[1] < y < WIN[3]): continue
+        if R is not None and not Rp.contains(Point(x, y)): continue
+        out['T'].append([x, y] + list(t[2:]))
+    out['layers'] = h['layers']; out['pats'] = h['pats']; out['lts'] = h['lts']
+    out['ncut'] = ncut
+    return out
+
+
+# ---------- lưu / đọc bản đã cắt ----------
+def save_part(code, label, part, src, ranh_layers):
+    os.makedirs(PARTS, exist_ok=True)
+    def enc(o):
+        if isinstance(o, np.ndarray): return o.round(3).tolist()
+        if isinstance(o, (np.integer,)): return int(o)
+        if isinstance(o, (np.floating,)): return float(o)
+        raise TypeError(type(o))
+    with gzip.open(f'{PARTS}/{code}.json.gz', 'wt', encoding='utf-8') as f:
+        json.dump({'code': code, 'label': label, 'src': src, 'ranh': ranh_layers, **part}, f, default=enc, ensure_ascii=False)
+
+
+def load_part(code):
+    p = f'{PARTS}/{code}.json.gz'
+    if not os.path.exists(p): die(f'chưa có bản cắt của {code} trong {PARTS} (chạy "them {code} …" với bản vẽ gốc)')
+    d = json.load(gzip.open(p, 'rt', encoding='utf-8'))
+    for k in ('P',):
+        d[k] = [(tuple(m), [np.asarray(r, np.float64) for r in rs]) for m, rs in d[k]]
+    d['L'] = [(tuple(m), np.asarray(c, np.float64)) for m, c in d['L']]
+    return d
+
+
+# ---------- ghép ----------
+def ghep(codes, out_json, name='QHPK đang xin ý kiến'):
+    parts = [load_part(c) for c in codes]
+    # màu chuẩn cho bản chỉ có màu xám (nền sử dụng đất không kèm màu): lấy màu theo tên lớp từ các bản khác
+    ref = collections.defaultdict(collections.Counter)
+    for d in parts:
+        if d.get('recolor'): continue
+        for (li, col, pat), rs in d['P']:
+            if col not in GRAY: ref[d['layers'][li][0]][col] += 1
+    layers, pats, lts, texts = [], [], [], []
+    P, Ln = [], []
+    minx = miny = 1e18; maxx = maxy = -1e18
+    for d in parts:
+        label = d['label']; po, lo_ = len(pats), len(lts); pats += d['pats']; lts += d['lts']
+        used = {}
+        def lay(i, recol=None):
+            if i not in used:
+                e = list(d['layers'][i]); e[0] = f"Phân khu {label} · {e[0]}"
+                used[i] = len(layers); layers.append(e)
+            return used[i]
+        nrec = 0
+        for (li, col, pat), rs in d['P']:
+            if d.get('recolor') and col in GRAY:
+                n0 = d['layers'][li][0]
+                if ref.get(n0): col = ref[n0].most_common(1)[0][0]; nrec += 1
+            P.append(((lay(li), col, pat + po if pat >= 0 else pat), rs))
+        for (li, col, lt, w, z), c in d['L']:
+            Ln.append(((lay(li), col, lt + lo_ if lt >= 0 else lt, w, z), c))
+        for t in d['T']:
+            t = list(t); t[8] = lay(int(t[8])); texts.append(t)
+        for _, rs in d['P']:
+            for r in rs: minx = min(minx, r[:, 0].min()); miny = min(miny, r[:, 1].min()); maxx = max(maxx, r[:, 0].max()); maxy = max(maxy, r[:, 1].max())
+        print(f"  {label}: {len(d['P'])} vùng, {len(d['L'])} đường, {len(d['T'])} chữ, {len(used)} lớp" + (f', tô lại {nrec} vùng theo màu chuẩn' if nrec else ''))
+    # layer màu: nếu lớp xám của bản recolor thì giữ nguyên
+    ox, oy = round((minx + maxx) / 2), round((miny + maxy) / 2)
+    nP, nL = len(P), len(Ln)
+    pLayer = np.array([m[0] for m, _ in P], np.uint16); pColor = np.array([m[1] for m, _ in P], np.uint32); pPat = np.array([m[2] for m, _ in P], np.int16)
+    pRing = np.zeros(nP + 1, np.uint32); nring = [len(rs) for _, rs in P]; pRing[1:] = np.cumsum(nring)
+    rings = [r for _, rs in P for r in rs]
+    ringOff = np.zeros(len(rings) + 1, np.uint32); ringOff[1:] = np.cumsum([len(r) for r in rings])
+    from shapely.geometry import Polygon
+    pArea = np.array([sum((1 if k == 0 else -1) * abs(Polygon(r).area) if len(r) >= 3 else 0 for k, r in enumerate(rs)) for _, rs in P], np.float32)
+    lLayer = np.array([m[0] for m, _ in Ln], np.uint16); lColor = np.array([m[1] for m, _ in Ln], np.uint32); lLt = np.array([m[2] for m, _ in Ln], np.int16)
+    lW = np.array([m[3] for m, _ in Ln], np.float32); lZ = np.array([m[4] for m, _ in Ln], np.uint8)
+    nCp = int(ringOff[-1]); lOff = np.zeros(nL + 1, np.uint32); lOff[0] = nCp; lOff[1:] = nCp + np.cumsum([len(c) for _, c in Ln])
+    coords = np.vstack([r for r in rings] + [c for _, c in Ln]) - (ox, oy)
+    for t in texts: t[0] -= ox; t[1] -= oy
+    bio = io.BytesIO()
+    def put(a, n=None):
+        b = np.ascontiguousarray(a).tobytes(); bio.write(b)
+        if n is not None and n > len(b): bio.write(b'\0' * (n - len(b)))
+    put(pLayer, al(nP * 2)); put(pColor); put(pPat, al(nP * 2)); put(pArea); put(pRing); put(ringOff)
+    put(lLayer, al(nL * 2)); put(lColor); put(lLt, al(nL * 2)); put(lW); put(lZ, al(nL)); put(lOff)
+    pre = bio.tell(); bio.write(varint_delta(coords))
+    texts_out = [[round(t[0], 2), round(t[1], 2)] + t[2:] for t in texts]
+    hdr = {'v': 1, 'origin': [ox, oy], 'view': [float(minx - ox), float(miny - oy), float(maxx - ox), float(maxy - oy)], 'layers': layers, 'pats': pats, 'lts': lts,
+           'nP': nP, 'nL': nL, 'nRings': len(rings), 'nC': int(len(coords)), 'texts': texts_out, 'name': name, 'src': 'ghep_qhpk', 'crs': 'VN2000_105', 'enc': 'vd1', 'pre': pre}
+    json.dump({'header': hdr, 'b64': base64.b64encode(gzip.compress(bio.getvalue(), 9)).decode()}, open(out_json, 'w'), ensure_ascii=False)
+    print(f'Đã ghép {len(codes)} phân khu: {nP} vùng, {nL} đường, {len(texts)} chữ, {len(layers)} lớp → {out_json}')
+    return hdr
+
+
+# ---------- lệnh ----------
+def cmd_them(a):
+    os.makedirs(PARTS, exist_ok=True); tmp = f'{PARTS}/_{a.code}.vd.json'
+    to_vd(a.src, tmp)
+    h, A = read(tmp); polys, lines = objects(h, A)
+    R = None
+    if not a.khong_cat:
+        R, idx = tim_ranh(h, A, polys, lines, a.lop_ranh, a.chon_ranh)
+        if R is None: die('không tìm thấy ranh lập quy hoạch trong bản vẽ: chỉ ra lớp ranh bằng --lop-ranh "tên lớp" (hoặc --khong-cat để giữ nguyên)')
+        print(f"  ranh lấy từ lớp: {[h['layers'][i][0] for i in idx]} · diện tích {R.area / 1e6:.1f} km2 · khung {[round(v) for v in R.bounds]}")
+    part = cat_ban_ve(h, A, R)
+    part['recolor'] = bool(a.to_mau_chuan)
+    save_part(a.code, a.label, part, os.path.basename(a.src), a.lop_ranh or [])
+    os.remove(tmp)
+    m = manifest(); m['parts'] = [p for p in m['parts'] if p['code'] != a.code]
+    m['parts'].append({'code': a.code, 'label': a.label, 'src': os.path.basename(a.src), 'ranh': a.lop_ranh or [], 'chon_ranh': a.chon_ranh, 'cat': not a.khong_cat, 'to_mau_chuan': bool(a.to_mau_chuan)})
+    m['parts'].sort(key=lambda p: p['label'])
+    json.dump(m, open(MANIFEST, 'w'), ensure_ascii=False, indent=1)
+    print(f"Đã lưu {a.code}: {len(part['P'])} vùng, {len(part['L'])} đường, {len(part['T'])} chữ (cắt {part['ncut']} vùng theo ranh)")
+
+
+def cmd_bo(a):
+    m = manifest(); m['parts'] = [p for p in m['parts'] if p['code'] != a.code]
+    json.dump(m, open(MANIFEST, 'w'), ensure_ascii=False, indent=1)
+    p = f'{PARTS}/{a.code}.json.gz'
+    if os.path.exists(p): os.remove(p)
+    print('đã bỏ', a.code)
+
+
+def cmd_ds(a):
+    for p in manifest()['parts']:
+        print(p['code'], '·', p['label'], '·', p['src'], '·', 'có bản cắt' if os.path.exists(f"{PARTS}/{p['code']}.json.gz") else 'CHƯA có bản cắt trong phiên này')
+
+
+def cmd_dung(a):
+    m = manifest(); codes = [p['code'] for p in m['parts']]
+    if not codes: die('chưa có phân khu nào')
+    os.makedirs(WORK, exist_ok=True); out = f'{WORK}/qhpk_ghep.json'
+    ghep(codes, out)
+    labels = [p['label'] for p in m['parts']]
+    sub = f"Ghép bản vẽ sử dụng đất {len(labels)} phân khu đang xin ý kiến: {', '.join(labels)} · CAD {a.thang}"
+    cmd = ['python3', f'{HERE}/qh.py', 'cad', out, '--id', a.id, '--name', a.ten, '--sub', sub, '--z', '6', '--hidden']
+    print(' '.join(cmd[:6]), '…'); r = subprocess.run(cmd)
+    sys.exit(r.returncode)
+
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser(); sp = ap.add_subparsers(dest='c', required=True)
+    q = sp.add_parser('them'); q.add_argument('code'); q.add_argument('label'); q.add_argument('src')
+    q.add_argument('--lop-ranh', action='append', metavar='TÊN_LỚP', help='lớp CAD chứa ranh lập quy hoạch (mặc định tự tìm)')
+    q.add_argument('--chon-ranh', choices=['dan', 'lon'], default='dan', help='nhiều vùng ranh: dan = vùng chứa nhiều đối tượng nhất (mặc định), lon = vùng lớn nhất')
+    q.add_argument('--khong-cat', action='store_true', help='không cắt theo ranh (giữ mọi đối tượng trong cửa sổ Hà Nội)')
+    q.add_argument('--to-mau-chuan', action='store_true', help='bản chỉ có màu xám: tô lại theo màu chuẩn của cùng tên lớp ở các phân khu khác')
+    q.set_defaults(f=cmd_them)
+    q = sp.add_parser('bo'); q.add_argument('code'); q.set_defaults(f=cmd_bo)
+    q = sp.add_parser('ds'); q.set_defaults(f=cmd_ds)
+    q = sp.add_parser('dung'); q.add_argument('--id', default='qhpk_xyk'); q.add_argument('--ten', default='QHPK đang xin ý kiến'); q.add_argument('--thang', default='12/2026'); q.set_defaults(f=cmd_dung)
+    a = ap.parse_args(); a.f(a)
