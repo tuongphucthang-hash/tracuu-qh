@@ -26,13 +26,11 @@
    "code": "C5",
    "label": "C5",
    "src": "C5.dwg",
-   "ranh": [
-    "RanhGioiKhuQH",
-    "RANHGIOI"
-   ],
+   "ranh": [],
    "chon_ranh": "dan",
    "cat": true,
-   "to_mau_chuan": false
+   "to_mau_chuan": false,
+   "theo_noi_dung": true
   },
   {
    "code": "CM1",

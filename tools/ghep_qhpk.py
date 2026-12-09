@@ -100,6 +100,20 @@ def tim_ranh(h, A, polys, lines, lop_ranh, chon, buf=10.0):
     return R.buffer(buf), idx
 
 
+def vung_noi_dung(h, A, polys, buf=300.0, min_km2=5.0):
+    """Vùng chứa phần nội dung chính: hợp các vùng tô màu (nới 300 m), bỏ các cụm nhỏ (bảng chú giải, ô mẫu), lấp lỗ."""
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    sh = []
+    for i in range(h['nP']):
+        if int(A['pPat'][i]) == -2 or not polys[i] or len(polys[i][0]) < 3 or not in_win(polys[i][0]): continue
+        q = Polygon(polys[i][0]).buffer(0)
+        if 0 < q.area < 5e6: sh.append(q.buffer(buf))
+    u = unary_union(sh); gs = list(u.geoms) if hasattr(u, 'geoms') else [u]
+    keep = [Polygon(g.exterior) for g in gs if g.area > min_km2 * 1e6]
+    return unary_union(keep).buffer(-buf + 10)
+
+
 def evenodd(rings):
     import shapely
     from shapely.geometry import Polygon
@@ -268,7 +282,9 @@ def cmd_them(a):
     to_vd(a.src, tmp)
     h, A = read(tmp); polys, lines = objects(h, A)
     R = None
-    if not a.khong_cat:
+    if a.theo_noi_dung:
+        R = vung_noi_dung(h, A, polys); print(f'  vùng nội dung chính: {R.area / 1e6:.1f} km2 · khung {[round(v) for v in R.bounds]}')
+    elif not a.khong_cat:
         R, idx = tim_ranh(h, A, polys, lines, a.lop_ranh, a.chon_ranh)
         if R is None: die('không tìm thấy ranh lập quy hoạch trong bản vẽ: chỉ ra lớp ranh bằng --lop-ranh "tên lớp" (hoặc --khong-cat để giữ nguyên)')
         print(f"  ranh lấy từ lớp: {[h['layers'][i][0] for i in idx]} · diện tích {R.area / 1e6:.1f} km2 · khung {[round(v) for v in R.bounds]}")
@@ -277,7 +293,7 @@ def cmd_them(a):
     save_part(a.code, a.label, part, os.path.basename(a.src), a.lop_ranh or [])
     os.remove(tmp)
     m = manifest(); m['parts'] = [p for p in m['parts'] if p['code'] != a.code]
-    m['parts'].append({'code': a.code, 'label': a.label, 'src': os.path.basename(a.src), 'ranh': a.lop_ranh or [], 'chon_ranh': a.chon_ranh, 'cat': not a.khong_cat, 'to_mau_chuan': bool(a.to_mau_chuan)})
+    m['parts'].append({'code': a.code, 'label': a.label, 'src': os.path.basename(a.src), 'ranh': a.lop_ranh or [], 'chon_ranh': a.chon_ranh, 'cat': not a.khong_cat, 'to_mau_chuan': bool(a.to_mau_chuan), 'theo_noi_dung': bool(a.theo_noi_dung)})
     m['parts'].sort(key=lambda p: p['label'])
     json.dump(m, open(MANIFEST, 'w'), ensure_ascii=False, indent=1)
     print(f"Đã lưu {a.code}: {len(part['P'])} vùng, {len(part['L'])} đường, {len(part['T'])} chữ (cắt {part['ncut']} vùng theo ranh)")
@@ -314,6 +330,7 @@ if __name__ == '__main__':
     q.add_argument('--lop-ranh', action='append', metavar='TÊN_LỚP', help='lớp CAD chứa ranh lập quy hoạch (mặc định tự tìm)')
     q.add_argument('--chon-ranh', choices=['dan', 'lon', 'tat'], default='dan', help='nhiều vùng ranh: dan = vùng chứa nhiều đối tượng nhất (mặc định), lon = vùng lớn nhất, tat = hợp tất cả các vùng ranh (một bản vẽ có nhiều khu liền kề)')
     q.add_argument('--khong-cat', action='store_true', help='không cắt theo ranh (giữ mọi đối tượng trong cửa sổ Hà Nội)')
+    q.add_argument('--theo-noi-dung', action='store_true', help='cắt theo vùng nội dung chính (hợp các vùng tô màu), bỏ khung tên, chú giải, nét lạc')
     q.add_argument('--to-mau-chuan', action='store_true', help='bản chỉ có màu xám: tô lại theo màu chuẩn của cùng tên lớp ở các phân khu khác')
     q.set_defaults(f=cmd_them)
     q = sp.add_parser('bo'); q.add_argument('code'); q.set_defaults(f=cmd_bo)
