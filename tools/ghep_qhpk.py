@@ -27,6 +27,9 @@ from cad import varint_delta  # noqa: E402
 # cửa sổ Hà Nội (VN-2000, m): loại điểm rác ở tọa độ rất xa
 WIN = (400000, 2250000, 700000, 2400000)
 GRAY = {0x505050, 0x828282, 0xbebebe, 0x808080, 0x969696, 0xc0c0c0}
+import re
+# lớp không in / khung bản vẽ: luôn bỏ
+LOP_BO = re.compile(r'khung|defpoint|viewport|vport|t[êe]n t[ưu] v[ấa]n', re.I)
 RANH_MAC_DINH = ['lapquyhoach', 'lap quy hoach', 'ranh qhpk', 'rg.qh', 'ranh giới lập quy hoạch', 'rgnc', 'rgqh', 'ranh gioi khu', 'khu quy hoach']
 
 
@@ -152,9 +155,11 @@ def cat_ban_ve(h, A, R):
     Rb = R.bounds if R is not None else WIN
     out = {'P': [], 'L': [], 'T': []}
     ncut = 0
+    bo = {i for i, l in enumerate(h['layers']) if LOP_BO.search(l[0])}
     for i in range(h['nP']):
         pat = int(A['pPat'][i])
         if pat == -2: continue          # ô che nền chữ (wipeout): bỏ, vì lớp phủ lên lớp khác thì nền trắng che mất bản đồ bên dưới
+        if int(A['pLayer'][i]) in bo: continue
         rings = [r for r in polys[i] if len(r) >= 3]
         if not rings: continue
         allc = np.vstack(rings)
@@ -175,10 +180,14 @@ def cat_ban_ve(h, A, R):
         if len(c) < 2 or not in_win(c): continue
         b = (c[:, 0].min(), c[:, 1].min(), c[:, 0].max(), c[:, 1].max())
         if b[2] < Rb[0] or b[0] > Rb[2] or b[3] < Rb[1] or b[1] > Rb[3]: continue
-        meta = (int(A['lLayer'][i]), int(A['lColor'][i]), int(A['lLt'][i]), float(A['lW'][i]), int(A['lZ'][i]))
+        if int(A['lLayer'][i]) in bo: continue
+        z = int(A['lZ'][i])   # lZ = nét khép kín (trang tự nối điểm cuối về điểm đầu)
+        meta = (int(A['lLayer'][i]), int(A['lColor'][i]), int(A['lLt'][i]), float(A['lW'][i]), z)
         if R is None or Rp.contains(box(*b)):
             out['L'].append((meta, c)); continue
-        g = LineString(c).intersection(R)
+        # nét khép kín bị cắt: thêm đoạn khép rồi cắt, các mảnh còn lại là nét hở (không để trang nối thành đường thẳng dài)
+        g = LineString(np.vstack([c, c[:1]]) if z else c).intersection(R)
+        meta = meta[:4] + (0,)
         for q in lparts(g):
             if len(q.coords) >= 2: out['L'].append((meta, np.asarray(q.coords)))
     ox, oy = h['origin']
@@ -186,6 +195,7 @@ def cat_ban_ve(h, A, R):
         x, y = t[0] + ox, t[1] + oy
         if not (WIN[0] < x < WIN[2] and WIN[1] < y < WIN[3]): continue
         if R is not None and not Rp.contains(Point(x, y)): continue
+        if t[8] is not None and int(t[8]) in bo: continue
         out['T'].append([x, y] + list(t[2:]))
     out['layers'] = h['layers']; out['pats'] = h['pats']; out['lts'] = h['lts']
     out['ncut'] = ncut
@@ -299,6 +309,15 @@ def cmd_them(a):
     print(f"Đã lưu {a.code}: {len(part['P'])} vùng, {len(part['L'])} đường, {len(part['T'])} chữ (cắt {part['ncut']} vùng theo ranh)")
 
 
+def cmd_lam_lai(a):
+    """Cắt lại tất cả phân khu theo danh sách (bản vẽ gốc trong --thu-muc), dùng khi sửa công cụ."""
+    for p in manifest()['parts']:
+        ns = argparse.Namespace(code=p['code'], label=p['label'], src=os.path.join(a.thu_muc, p['src']), lop_ranh=p['ranh'] or None,
+                                chon_ranh=p.get('chon_ranh', 'dan'), khong_cat=not p.get('cat', True), to_mau_chuan=p.get('to_mau_chuan', False),
+                                theo_noi_dung=p.get('theo_noi_dung', False))
+        print('==', p['label']); cmd_them(ns)
+
+
 def cmd_bo(a):
     m = manifest(); m['parts'] = [p for p in m['parts'] if p['code'] != a.code]
     json.dump(m, open(MANIFEST, 'w'), ensure_ascii=False, indent=1)
@@ -334,6 +353,7 @@ if __name__ == '__main__':
     q.add_argument('--to-mau-chuan', action='store_true', help='bản chỉ có màu xám: tô lại theo màu chuẩn của cùng tên lớp ở các phân khu khác')
     q.set_defaults(f=cmd_them)
     q = sp.add_parser('bo'); q.add_argument('code'); q.set_defaults(f=cmd_bo)
+    q = sp.add_parser('lam-lai'); q.add_argument('--thu-muc', required=True, help='thư mục chứa các bản vẽ gốc (tên tệp như trong danh sách)'); q.set_defaults(f=cmd_lam_lai)
     q = sp.add_parser('ds'); q.set_defaults(f=cmd_ds)
     q = sp.add_parser('dung'); q.add_argument('--id', default='qhpk_xyk'); q.add_argument('--ten', default='QHPK đang xin ý kiến'); q.add_argument('--thang', default='12/2026'); q.set_defaults(f=cmd_dung)
     a = ap.parse_args(); a.f(a)

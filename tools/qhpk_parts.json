@@ -9,7 +9,8 @@
    ],
    "chon_ranh": "dan",
    "cat": true,
-   "to_mau_chuan": false
+   "to_mau_chuan": false,
+   "theo_noi_dung": false
   },
   {
    "code": "C4",
@@ -20,7 +21,8 @@
    ],
    "chon_ranh": "tat",
    "cat": true,
-   "to_mau_chuan": false
+   "to_mau_chuan": false,
+   "theo_noi_dung": false
   },
   {
    "code": "C5",
@@ -41,7 +43,8 @@
    ],
    "chon_ranh": "dan",
    "cat": true,
-   "to_mau_chuan": false
+   "to_mau_chuan": false,
+   "theo_noi_dung": false
   },
   {
    "code": "E24",
@@ -52,7 +55,8 @@
    ],
    "chon_ranh": "dan",
    "cat": true,
-   "to_mau_chuan": false
+   "to_mau_chuan": false,
+   "theo_noi_dung": false
   },
   {
    "code": "E53",
@@ -63,7 +67,8 @@
    ],
    "chon_ranh": "dan",
    "cat": true,
-   "to_mau_chuan": false
+   "to_mau_chuan": false,
+   "theo_noi_dung": false
   },
   {
    "code": "HL",
@@ -74,7 +79,8 @@
    ],
    "chon_ranh": "dan",
    "cat": true,
-   "to_mau_chuan": false
+   "to_mau_chuan": false,
+   "theo_noi_dung": false
   },
   {
    "code": "SH1",
@@ -85,7 +91,8 @@
    ],
    "chon_ranh": "dan",
    "cat": true,
-   "to_mau_chuan": false
+   "to_mau_chuan": false,
+   "theo_noi_dung": false
   },
   {
    "code": "ST4",
@@ -93,8 +100,9 @@
    "src": "ST4.dwg",
    "ranh": [],
    "chon_ranh": "dan",
-   "cat": false,
-   "to_mau_chuan": true
+   "cat": true,
+   "to_mau_chuan": true,
+   "theo_noi_dung": true
   },
   {
    "code": "SD",
@@ -105,7 +113,8 @@
    ],
    "chon_ranh": "dan",
    "cat": true,
-   "to_mau_chuan": false
+   "to_mau_chuan": false,
+   "theo_noi_dung": false
   },
   {
    "code": "TD",
@@ -116,7 +125,8 @@
    ],
    "chon_ranh": "dan",
    "cat": true,
-   "to_mau_chuan": false
+   "to_mau_chuan": false,
+   "theo_noi_dung": false
   },
   {
    "code": "XB1",
@@ -127,7 +137,8 @@
    ],
    "chon_ranh": "dan",
    "cat": true,
-   "to_mau_chuan": false
+   "to_mau_chuan": false,
+   "theo_noi_dung": false
   },
   {
    "code": "XN",
@@ -138,7 +149,8 @@
    ],
    "chon_ranh": "dan",
    "cat": true,
-   "to_mau_chuan": false
+   "to_mau_chuan": false,
+   "theo_noi_dung": false
   }
  ]
 }
