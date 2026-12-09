@@ -90,7 +90,11 @@ def tim_ranh(h, A, polys, lines, lop_ranh, chon, buf=10.0):
         cand = [Polygon(g.exterior) for g in gs if g.area > 5e5]
     if not cand: return None, idx
     cand.sort(key=lambda p: -p.area)
-    if chon == 'tat': return unary_union(cand).buffer(buf), idx   # hợp tất cả vùng ranh
+    def lap(g):   # lấp lỗ: nét ranh vẽ cả quanh hồ, công viên… thì polygonize để lại lỗ, làm mất đối tượng bên trong
+        gs = list(g.geoms) if hasattr(g, 'geoms') else [g]
+        return unary_union([Polygon(x.exterior) for x in gs])
+    cand = [lap(c) for c in cand]
+    if chon == 'tat': return lap(unary_union(cand)).buffer(buf), idx   # hợp tất cả vùng ranh
     cand = cand[:4]
     if len(cand) > 1 and chon != 'lon':
         pts = [Point(c.mean(0)) for ring in (polys[i] for i in range(h['nP'])) for c in ring[:1] if len(c)]
@@ -115,6 +119,16 @@ def vung_noi_dung(h, A, polys, buf=300.0, min_km2=5.0):
     u = unary_union(sh); gs = list(u.geoms) if hasattr(u, 'geoms') else [u]
     keep = [Polygon(g.exterior) for g in gs if g.area > min_km2 * 1e6]
     return unary_union(keep).buffer(-buf + 10)
+
+
+def bo_vien_trung(rings):
+    """Bỏ đường bao lặp (hatch có 2 đường bao trùng nhau: tô chẵn-lẻ sẽ triệt tiêu thành lỗ trắng, AutoCAD vẫn tô kín)."""
+    out, keys = [], []
+    for r in rings:
+        k = np.r_[r.min(0), r.max(0)]
+        if any(np.abs(k - q).max() < 1.0 for q in keys): continue
+        keys.append(k); out.append(r)
+    return out
 
 
 def evenodd(rings):
@@ -160,7 +174,7 @@ def cat_ban_ve(h, A, R):
         pat = int(A['pPat'][i])
         if pat == -2: continue          # ô che nền chữ (wipeout): bỏ, vì lớp phủ lên lớp khác thì nền trắng che mất bản đồ bên dưới
         if int(A['pLayer'][i]) in bo: continue
-        rings = [r for r in polys[i] if len(r) >= 3]
+        rings = bo_vien_trung([r for r in polys[i] if len(r) >= 3])
         if not rings: continue
         allc = np.vstack(rings)
         if not in_win(allc): continue
@@ -265,7 +279,12 @@ def ghep(codes, out_json, name='QHPK đang xin ý kiến'):
     rings = [r for _, rs in P for r in rs]
     ringOff = np.zeros(len(rings) + 1, np.uint32); ringOff[1:] = np.cumsum([len(r) for r in rings])
     from shapely.geometry import Polygon
-    pArea = np.array([sum((1 if k == 0 else -1) * abs(Polygon(r).area) if len(r) >= 3 else 0 for k, r in enumerate(rs)) for _, rs in P], np.float32)
+    def dt(rs):   # diện tích thực (tô chẵn-lẻ), như bộ đọc gốc: trang dùng để xếp thứ tự vẽ (vùng lớn vẽ trước)
+        try:
+            g = evenodd(rs); return abs(g.area) if g is not None else 0.0
+        except Exception:
+            a = sorted((abs(Polygon(r).area) for r in rs if len(r) >= 3), reverse=True); return max(a[0] - sum(a[1:]), 0) if a else 0.0
+    pArea = np.array([dt(rs) for _, rs in P], np.float32)
     lLayer = np.array([m[0] for m, _ in Ln], np.uint16); lColor = np.array([m[1] for m, _ in Ln], np.uint32); lLt = np.array([m[2] for m, _ in Ln], np.int16)
     lW = np.array([m[3] for m, _ in Ln], np.float32); lZ = np.array([m[4] for m, _ in Ln], np.uint8)
     nCp = int(ringOff[-1]); lOff = np.zeros(nL + 1, np.uint32); lOff[0] = nCp; lOff[1:] = nCp + np.cumsum([len(c) for _, c in Ln])
