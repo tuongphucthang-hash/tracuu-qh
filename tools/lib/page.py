@@ -25,12 +25,27 @@ def build(out=None):
         if k not in tpl: die('mẫu trang thiếu chỗ chèn ' + k)
         tpl = tpl.replace(k, v)
     if '</script' in rep['/*APP_JS*/'] or '</script' in rep['/*CADCONV_JS*/']: die('mã có chuỗi </script, sẽ làm hỏng trang')
-    # tải sẵn chỉ mục các lớp CAD đang dùng ngay khi trang bắt đầu mở (song song với lúc dựng trang, mở khóa)
+    # Đoạn mã chạy ngay đầu trang (trước khi tải xong ~0,5 MB mã trang):
+    #  - tải sẵn chỉ mục các lớp CAD người xem đang BẬT (theo trạng thái lưu trong trình duyệt; lớp tắt chỉ tải khi bật — không tranh đường mạng);
+    #  - tải sẵn các ô bản đồ nền (vệ tinh…) của khung nhìn lần trước, để nền hiện ngay khi trang dựng xong.
+    # Đường dẫn phải trùng hệt đường dẫn trang gọi (chỉ mục kèm ?v= theo khóa lớp; ô nền theo mẫu trong BASES của app.js), không thì tải hai lần.
     try:
+        import json as _j
         from common import catalog
-        # đường dẫn tải trước phải trùng hệt đường dẫn trang gọi (kèm ?v= theo khóa lớp), không thì tải hai lần
-        pre = ''.join(f'<link rel="preload" href="{c["dir"]}.bin{"?v=" + ver(c["key"]) if c.get("key") else ""}" as="fetch" crossorigin="anonymous">' for c in catalog()['layers'] if c.get('kind') == 'cad' and not c.get('off'))
-    except Exception: pre = ''
+        idx = [[c['id'], f'{c["dir"]}.bin' + ('?v=' + ver(c['key']) if c.get('key') else ''), c.get('visible') is not False]
+               for c in catalog()['layers'] if c.get('kind') == 'cad' and not c.get('off')]
+        bases = {m.group(1): [m.group(2), m.group(3) or 'abc', int(m.group(4))]
+                 for m in re.finditer(r"\{ id: '(\w+)'[^\n]*?url: '([^']+)'(?:, sub: '(\w+)')?, max: (\d+)", rep['/*APP_JS*/'])}
+        js = r"""(function(P,B){var g=function(k){try{var v=localStorage.getItem('tcqh:'+k);return v==null?null:JSON.parse(v)}catch(e){return null}};
+try{P.forEach(function(p){var s=g('lay:'+p[0]);if(s&&s.visible!=null?s.visible:p[2]){var l=document.createElement('link');l.rel='preload';l.as='fetch';l.href=p[1];l.crossOrigin='anonymous';document.head.appendChild(l);}});
+var b=B[g('base')||'ghy'],vw=g('view')||{c:[21.0285,105.8542],z:11};if(!b||!vw.c)return;
+var z=Math.max(0,Math.min(b[2],Math.round(vw.z))),sc=Math.pow(2,z-vw.z),n=Math.pow(2,z),S=256*n,x=(vw.c[1]+180)/360*S,sy=Math.sin(vw.c[0]*Math.PI/180),y=(0.5-Math.log((1+sy)/(1-sy))/(4*Math.PI))*S,hx=innerWidth*sc/2,hy=innerHeight*sc/2,T=[];
+for(var i=Math.floor((x-hx)/256);i<=Math.floor((x+hx)/256);i++)for(var j=Math.max(0,Math.floor((y-hy)/256));j<=Math.min(n-1,Math.floor((y+hy)/256));j++){var ii=((i%n)+n)%n;T.push([Math.pow(i+.5-x/256,2)+Math.pow(j+.5-y/256,2),b[0].replace('{s}',b[1][Math.abs(ii+j)%b[1].length]).replace('{x}',ii).replace('{y}',j).replace('{z}',z)]);}
+if(T.length>150)return;T.sort(function(a,c){return a[0]-c[0]});window.__QH_BP=T.map(function(t){var im=new Image();im.src=t[1];return im;});}catch(e){}})(""" + _j.dumps(idx, ensure_ascii=False) + ',' + _j.dumps(bases, ensure_ascii=False) + ');'
+        if '</' in js: die('đoạn tải sẵn có chuỗi </')
+        pre = '<script>' + js + '</script>'
+    except SystemExit: raise
+    except Exception as e: print('  (không dựng được đoạn tải sẵn:', e, ')'); pre = ''
     tpl = tpl.replace('<!--PRELOAD-->', pre)
     html = tpl.replace('<title>Tra cứu quy hoạch</title>', '<title>Tra cứu quy hoạch Hà Nội</title>').replace('/*ENV*/', "window.QH_ENV='host';")
     out = out or f'{REPO}/index.html'

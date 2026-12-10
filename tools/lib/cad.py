@@ -397,9 +397,12 @@ def run(src, lid, name=None, sub=None, legend=None, z=None, visible=None, opacit
         e['ovr'] = {'z0': OZ[0], 'z1': OZ[1], 'g': 8, 'gz': {str(k): v for k, v in OGZ.items()}, 'pext': hdr['tile'].get('pext', 'bin')}
         e['ovr']['packs'] = ovr_packs(keep)
         save_catalog(cat)
+        import ovr_nho
+        ovr_nho.run(lid, key)  # bộ 256 px cho màn hình thường
     else:
         cat = catalog(); e = next(c for c in cat['layers'] if c['id'] == lid)
         if e.pop('ovr', None) is not None: save_catalog(cat)
+        shutil.rmtree(f'{REPO}/{d}/o1', ignore_errors=True)
     import geo
     o, v = hdr.get('origin') or [0, 0], hdr['view']
     cx, cy = hdr.get('ctr') or ((v[0] + v[2]) / 2, (v[1] + v[3]) / 2)

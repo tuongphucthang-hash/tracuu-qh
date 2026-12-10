@@ -451,9 +451,9 @@ function snapBackdrop(sz, wait) {
           if (!wait) continue;
           const key = x + '_' + y; if (!ov.sets[zb] || !ov.sets[zb].has(key)) continue;
           const oc = TC.m.get('o|' + tcKey(LY, { x, y, z: zb })); if (oc) { it.b = oc; it.tc = true; items.push(it); continue; }
-          const g = (ov.gz && ov.gz[zb]) || ov.g || 8, pr = getPack(`${LY.tile.base}/o/${zb}/p${Math.floor(x / g)}_${Math.floor(y / g)}.${NET ? LY.tile.pext : 'js'}`);
+          const g = (ov.gz && ov.gz[zb]) || ov.g || 8, pr = getPack(ovrUrl(LY, zb, x, y, g));
           items.push(it);
-          waits.push((pr.ok || pr.err ? Promise.resolve() : pr.p).then(() => { const bl = pr.ok && pr.tiles.get(key); return bl ? ovrDecode(bl).then(b => { it.b = b; }, () => {}) : null; }));
+          waits.push((pr.ok || pr.err ? Promise.resolve() : pr.p).then(() => { const bl = pr.ok && pr.tiles.get(key); return bl ? ovrDecode(bl, LY.tile.odir === 'o1').then(b => { it.b = b; }, () => {}) : null; }));
         } else { const b = TC.m.get(tcKey(LY, { x, y, z: zb })); if (b) { it.b = b; it.tc = true; items.push(it); } }
       }
     }
@@ -526,9 +526,50 @@ const BASES = [
 ];
 const OLD_BASE = { carto: 'egray' }; // nền cũ đã bỏ (CARTO nay đòi khóa API) → nền thay thế
 let baseLayer = null, CUR_BASE = '';
-// nền trên máy tính: lúc đứng yên tải sẵn thêm một vòng ô quanh khung nhìn, không tải trong lúc kéo (lúc kéo chỉ dời ảnh chụp)
-const BASE_PAD = 0;
-const BaseTL = L.TileLayer.extend({ _getTiledPixelBounds(center) { const b = L.TileLayer.prototype._getTiledPixelBounds.call(this, center); return BASE_PAD ? L.bounds(b.min.subtract([BASE_PAD, BASE_PAD]), b.max.add([BASE_PAD, BASE_PAD])) : b; } });
+// Ô nền chỉ gắn vào trang cho đúng khung nhìn (gắn thừa một vòng thì ô đang nhìn phải chia đường mạng, hiện chậm hơn);
+// ô quanh khung nhìn, ô của bậc zoom kề, ô nơi sắp kéo tới / sắp zoom tới được tải trước vào bộ nhớ đệm trình duyệt (xem BP bên dưới).
+// Ô nền hiện dần trong 0,08 s thay vì 0,2 s của Leaflet: ô đã có trong bộ nhớ đệm hiện gần như tức thì.
+const BaseTL = L.TileLayer.extend({ _tileReady(coords, err, tile) { L.TileLayer.prototype._tileReady.call(this, coords, err, tile); const t = this._tiles[this._tileCoordsToKey(coords)]; if (t && t.loaded) t.loaded -= 120; } });
+/* BP — tải trước ô nền (ảnh vệ tinh Google…) bằng Image(): trình duyệt giữ ô trong bộ nhớ đệm, lúc Leaflet gắn ô thì lấy ngay, khỏi chờ máy chủ.
+   Tối đa 6 ô cùng lúc; hàng đợi mới (nơi sắp kéo/zoom tới) thay hàng đợi cũ. */
+const BP = { q: [], act: 0, seen: new Set() };
+function bpList(c, z, pad) {
+  if (!baseLayer || !baseLayer._map || !c) return [];
+  const o = baseLayer.options, zt = Math.max(0, Math.min(Math.round(z), o.maxNativeZoom || o.maxZoom || 21)), sc = 2 ** (zt - z), n = 2 ** zt;
+  const sz = map.getSize(), p = map.project(c, zt), hx = sz.x * sc / 2 + pad, hy = sz.y * sc / 2 + pad;
+  const x0 = Math.floor((p.x - hx) / 256), x1 = Math.floor((p.x + hx) / 256), y0 = Math.max(0, Math.floor((p.y - hy) / 256)), y1 = Math.min(n - 1, Math.floor((p.y + hy) / 256));
+  if ((x1 - x0 + 1) * (y1 - y0 + 1) > 300) return [];
+  const out = [];
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+    const xx = ((x % n) + n) % n, co = { x: xx, y, z: zt }, u = L.Util.template(baseLayer._url, L.Util.extend({ r: '', s: baseLayer._getSubdomain(co), x: xx, y, z: zt }, o));
+    if (!BP.seen.has(u)) out.push([(x + 0.5 - p.x / 256) ** 2 + (y + 0.5 - p.y / 256) ** 2, u]);
+  }
+  return out.sort((a, b) => a[0] - b[0]).map(a => a[1]);
+}
+function bpGo(urls, front) {
+  if (!urls.length) return;
+  BP.q = front ? urls : BP.q.concat(urls);
+  if (BP.seen.size > 5000) BP.seen.clear();
+  while (BP.act < 6 && BP.q.length) {
+    const u = BP.q.shift(); if (BP.seen.has(u)) continue; BP.seen.add(u); BP.act++;
+    const im = new Image(); im.decoding = 'async';
+    im.onload = im.onerror = () => { BP.act--; bpGo([], false); }; im.src = u;
+  }
+}
+// lúc rảnh: một vòng ô quanh khung nhìn, rồi bậc zoom gần hơn (z+1), rồi xa hơn (z−1) — đợi ô nền đang nhìn tải xong mới bắt đầu
+function bpIdle(gen) {
+  if (!baseLayer || !baseLayer._map) return;
+  if (baseLayer.isLoading()) { baseLayer.once('load', () => { if (gen === WARM.gen) setTimeout(() => bpIdle(gen), 60); }); return; }
+  const c = map.getCenter(), z = map.getZoom(), pad = MOBILE ? 128 : 384;
+  bpGo(bpList(c, z, pad).concat(bpList(c, z + 1, 0), bpList(c, z - 1, 256)), true);
+}
+// Leaflet bắt đầu gắn ô nền cho khung nhìn mới: bỏ hàng đợi tải trước (ô đang tải dở vẫn chạy tiếp, trình duyệt dùng chung), nhường đường mạng
+function bpHook(l) { l.on('loading', () => { BP.q = []; }); }
+// zoom (con lăn, nút, chụm ngón): biết đích là tải ngay ô nền của đích, trong lúc hoạt cảnh zoom còn chạy
+map.on('zoomanim', e => bpGo(bpList(e.center, e.zoom, 0), true));
+// đang kéo: tải trước ô nền quanh chỗ đang tới (lúc kéo Leaflet chưa gắn ô mới)
+let bpDragT = 0;
+map.on('move', () => { if (!(map.dragging && map.dragging.moving())) return; const t = performance.now(); if (t - bpDragT < 120) return; bpDragT = t; bpGo(bpList(map.getCenter(), map.getZoom(), MOBILE ? 128 : 256), true); });
 // Màu 7 của CAD (trắng/đen) theo nền như AutoCAD: nền tối (ảnh vệ tinh) → nét trắng; nền sáng → nét đen.
 // Ký hiệu có che nền (wipeout) luôn như bản in: nền trắng, nét đen (giống QHTT trình)
 let BG = 'dark';
@@ -551,7 +592,7 @@ function setBase(id, keep = true) {   // keep = false: đổi tạm, không ghi 
   map.getContainer().style.background = b.id === 'none' ? '#ffffff' : '';
   if (b.url) {
     baseLayer = new BaseTL(b.url, { subdomains: b.sub || 'abc', maxNativeZoom: b.max, maxZoom: 21, attribution: b.attr, keepBuffer: 3, updateWhenZooming: false, updateWhenIdle: true, className: 'base-tiles' });
-    baseLayer.addTo(map); baseLayer.bringToBack();
+    bpHook(baseLayer); baseLayer.addTo(map); baseLayer.bringToBack();
   }
   if (keep) store.set('base', b.id);
   const btn = $('#bsBtn'); if (btn) { bsPaint(btn.querySelector('i'), b, true); btn.querySelector('span').textContent = b.short || b.name; btn.title = 'Bản đồ nền: ' + b.name + ' (bấm để đổi)'; }
@@ -817,7 +858,7 @@ function prefetchOvr(c) {
   for (let x = Math.floor(b.min.x / 256); x <= Math.floor(b.max.x / 256); x++)
     for (let y = Math.floor(b.min.y / 256); y <= Math.floor(b.max.y / 256); y++) {
       const k = Math.floor(x / g) + '_' + Math.floor(y / g); if (seen.has(k) || !has.has(k)) continue; seen.add(k);
-      getPack(`${c.dir}/o/${z}/p${k}.${o.pext || 'bin'}`);
+      getPack(`${c.dir}/${ovrDir(o)}/${z}/p${k}.${o.pext || 'bin'}`);
     }
 }
 /* Xem trước: hiện ngay ảnh tổng quan của lớp (gói đã tải trước) trong lúc chỉ mục lớp còn đang tải; lớp thật vẽ xong thì bỏ */
@@ -830,7 +871,7 @@ function previewOvr(c) {
   const G = L.GridLayer.extend({ createTile(co, done) {
     const img = document.createElement('img'); img.alt = ''; const z = co.z, g = (o.gz && o.gz[z]) || o.g || 8, pk = Math.floor(co.x / g) + '_' + Math.floor(co.y / g);
     if (z < o.z0 || z > o.z1 || !sets[z] || !sets[z].has(pk)) { setTimeout(() => done(null, img)); return img; }
-    const pr = getPack(`${c.dir}/o/${z}/p${pk}.${o.pext || 'bin'}`);
+    const pr = getPack(`${c.dir}/${ovrDir(o)}/${z}/p${pk}.${o.pext || 'bin'}`);
     const go = () => { const bl = pr.ok && pr.tiles.get(co.x + '_' + co.y); if (!bl) { done(null, img); return; }
       img.onload = img.onerror = () => { URL.revokeObjectURL(img.src); done(null, img); }; img.src = URL.createObjectURL(bl); };
     if (pr.ok || pr.err) go(); else pr.p.then(go);
@@ -847,17 +888,21 @@ function dropPreview(id, LY) {
 /* Ảnh tổng quan (AVIF): giải mã thẳng về đúng cỡ ô màn hình (ảnh gốc 512 px; màn hình thường chỉ cần 256 px — ô nhỏ hơn
    thì trình duyệt ghép nhẹ hơn 4 lần) và giữ bản đã giải trong bộ nhớ đệm ô: zoom ra vào lại không phải giải mã AVIF lần nữa. */
 const OVR_W = Math.round(256 * Math.min(DPR, 2));
-function ovrDecode(bl) { return OVR_W >= 512 ? createImageBitmap(bl) : createImageBitmap(bl, { resizeWidth: OVR_W, resizeHeight: OVR_W, resizeQuality: 'medium' }).catch(() => createImageBitmap(bl)); }
+// màn hình thường (tỉ lệ điểm ảnh ≤ 1,3) dùng bộ ảnh tổng quan 256 px (thư mục o1) nếu lớp có: tải ít hơn ~2,5 lần, giải mã nhanh gấp 4
+const OVR_SMALL = DPR <= 1.3;
+function ovrDir(o) { return o && o.o1 && OVR_SMALL ? 'o1' : 'o'; }
+function ovrUrl(LY, z, x, y, g) { return `${LY.tile.base}/${LY.tile.odir || 'o'}/${z}/p${Math.floor(x / g)}_${Math.floor(y / g)}.${NET ? LY.tile.pext : 'js'}`; }
+function ovrDecode(bl, small) { return OVR_W >= 512 || small ? createImageBitmap(bl) : createImageBitmap(bl, { resizeWidth: OVR_W, resizeHeight: OVR_W, resizeQuality: 'medium' }).catch(() => createImageBitmap(bl)); }
 function runOvr(LY, j, fin) {
   const t = LY.tile.ovr, { x, y, z } = j.coords, key = x + '_' + y;
   if (!t.sets[z] || !t.sets[z].has(key)) { fin(); return; }
   const ck = 'o|' + tcKey(LY, j.coords), hit = tcGet(ck);
   const show = b => { if (BR) showBmp(j, b); else if (!j.dead) { j.t.getContext('2d').drawImage(b, 0, 0, j.t.width, j.t.height); b.close && b.close(); } fin(); };
   if (hit) { STATS.ohit = (STATS.ohit || 0) + 1; createImageBitmap(hit).then(show, () => fin()); return; }
-  const g = (t.gz && t.gz[z]) || t.g || 8, pr = getPack(`${LY.tile.base}/o/${z}/p${Math.floor(x / g)}_${Math.floor(y / g)}.${NET ? LY.tile.pext : 'js'}`);
+  const g = (t.gz && t.gz[z]) || t.g || 8, pr = getPack(ovrUrl(LY, z, x, y, g));
   const go = () => {
     const bl = pr.ok && pr.tiles.get(key); if (!bl || j.dead) { fin(); return; }
-    ovrDecode(bl).then(async b => { let cp = null; try { cp = await createImageBitmap(b); } catch (e) { /* không chép được */ } if (cp) tcPut(ck, cp); show(b); }, () => fin());
+    ovrDecode(bl, LY.tile.odir === 'o1').then(async b => { let cp = null; try { cp = await createImageBitmap(b); } catch (e) { /* không chép được */ } if (cp) tcPut(ck, cp); show(b); }, () => fin());
   };
   if (pr.ok || pr.err) go(); else pr.p.then(go);
 }
@@ -897,7 +942,7 @@ function warmList() {
           if (ovr) { // ảnh tổng quan: chỉ tải trước gói ảnh
             if (!ovr.sets[z] || !ovr.sets[z].has(x + '_' + y)) continue;
             const g = (ovr.gz && ovr.gz[z]) || ovr.g || 8, co = { x, y, z }; if (TC.m.has('o|' + tcKey(LY, co))) continue;
-            out.push({ d: d * (dz > 0 ? 1 : dz === -1 ? 2 : 6), LY, co, key: x + '_' + y, pack: `${LY.tile.base}/o/${z}/p${Math.floor(x / g)}_${Math.floor(y / g)}.${NET ? LY.tile.pext : 'js'}` }); continue;
+            out.push({ d: d * (dz > 0 ? 1 : dz === -1 ? 2 : 6), LY, co, key: x + '_' + y, pack: ovrUrl(LY, z, x, y, g) }); continue;
           }
           const co = { x, y, z }; if (TC.m.has(tcKey(LY, co))) continue;
           out.push({ d: d * (dz > 0 ? 1 : dz === -1 ? 2 : 6), LY, co });
@@ -909,7 +954,8 @@ function warmList() {
 async function warmRun() {
   if (WARM.run || (M3.on && M3.map)) return;
   if (Q.some(j => !j.dead)) { warmSoon(400); return; }
-  const gen = WARM.gen, list = warmList(); if (!list.length) { setTimeout(() => bdPrebuild(), 200); return; }
+  const gen = WARM.gen, list = warmList(); bpIdle(gen);
+  if (!list.length) { setTimeout(() => bdPrebuild(), 200); return; }
   setTimeout(() => { if (gen === WARM.gen) bdPrebuild(true); }, 50);
   WARM.run = true; const seen = new Set(); let px = 0; const cap = TC.max * 0.55;
   const step = async () => {
@@ -918,7 +964,7 @@ async function warmRun() {
       if (it.pack) { // ảnh tổng quan: tải gói rồi giải mã sẵn vào bộ nhớ đệm
         const pr = getPack(it.pack); if (!pr.ok && !pr.err) await pr.p; if (gen !== WARM.gen) break;
         const bl = pr.ok && pr.tiles.get(it.key), ck = 'o|' + tcKey(it.LY, it.co);
-        if (bl && !TC.m.has(ck)) { try { const b = await ovrDecode(bl); if (gen === WARM.gen && it.LY.visible) { tcPut(ck, b); px += b.width * b.height; } else b.close && b.close(); } catch (e) { /* ảnh hỏng */ } }
+        if (bl && !TC.m.has(ck)) { try { const b = await ovrDecode(bl, it.LY.tile.odir === 'o1'); if (gen === WARM.gen && it.LY.visible) { tcPut(ck, b); px += b.width * b.height; } else b.close && b.close(); } catch (e) { /* ảnh hỏng */ } }
         continue;
       }
       const { LY, co } = it, key = tcKey(LY, co); if (TC.m.has(key) || !LY.visible) continue;
@@ -2130,7 +2176,7 @@ async function m3Tile(params, ac) {
   if (LY.kind === 'vector' && LY._ovr && LY.tile && z <= LY.tile.ovr.z1) {   // ảnh tổng quan dựng sẵn: trả thẳng ảnh trong gói
     const t = LY.tile.ovr, key = x + '_' + y;
     if (!t.sets[z] || !t.sets[z].has(key)) return { data: await m3Empty() };
-    const g = (t.gz && t.gz[z]) || t.g || 8, pr = getPack(`${LY.tile.base}/o/${z}/p${Math.floor(x / g)}_${Math.floor(y / g)}.${NET ? LY.tile.pext : 'js'}`);
+    const g = (t.gz && t.gz[z]) || t.g || 8, pr = getPack(ovrUrl(LY, z, x, y, g));
     if (!pr.ok && !pr.err) await pr.p;
     const bl = pr.ok && pr.tiles.get(key);
     return { data: bl ? await bl.arrayBuffer() : await m3Empty() };
@@ -2954,7 +3000,7 @@ async function bootCad(c) {
   }
   const meta = { id: c.id, name: c.name || c.id, sub: c.sub || '', builtIn: true, crs: c.crs || HN };
   let LY;
-  if (ex.header.tile) { const d = tiledData(ex.header, new Uint8Array(ex.buf)); LY = vectorLayer(meta, ex.header, d.buf, d); LY.tbase = dir; tiledInit(LY, ex.header, d); }
+  if (ex.header.tile) { const d = tiledData(ex.header, new Uint8Array(ex.buf)); LY = vectorLayer(meta, ex.header, d.buf, d); LY.tbase = dir; tiledInit(LY, ex.header, d); LY.tile.odir = ovrDir(c.ovr); }
   else LY = vectorLayer(meta, ex.header, ex.buf);
   LY.sub = c.sub || '';
   if (c.visible === false) LY.visible = false;
