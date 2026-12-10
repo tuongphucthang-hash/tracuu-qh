@@ -374,3 +374,6 @@ body.in3d .leaflet-control-container{display:none}
 .lay .chip.kid{min-height:28px}
 .lay .nm small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .lay.off .nm small{display:none}
+/* ô quy hoạch không mờ dần: bỏ will-change của Leaflet (mỗi ô thành một lớp ghép riêng, ô trống cũng vậy) */
+.leaflet-fade-anim .qh-tile{will-change:auto}
+.qh-empty{pointer-events:none}
