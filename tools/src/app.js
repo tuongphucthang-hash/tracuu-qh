@@ -386,25 +386,105 @@ function snapTake() {
         try { g.drawImage(el, (r.left - cr.left) * DPR, (r.top - cr.top) * DPR, r.width * DPR, r.height * DPR); } catch (e) { /* ô hỏng: bỏ qua */ }
       }
     }
-    SNAP.el = cv; SNAP.tl = map.containerPointToLatLng([0, 0]); SNAP.z0 = map.getZoom();
-    map.getPane('snap').style.zIndex = 360; map.getPane('snap').appendChild(cv); snapPos(); SNAP.live = true;
+    const wr = document.createElement('div'); wr.style.cssText = 'position:absolute;left:0;top:0;transform-origin:0 0';
+    let bk = null;
+    if (PRE.box && PRE.gen === WARM.gen && PRE.sig === bdSig()) { bk = PRE.box; PRE.box = null; } else { try { bk = snapBackdrop(sz, false); } catch (e) { bk = null; } }
+    if (bk) bdPutSnap(bk, cv);
+    SNAP.back = bk; if (bk) wr.appendChild(bk); wr.appendChild(cv); SNAP.cv = cv;
+    SNAP.el = wr; SNAP.tl = map.containerPointToLatLng([0, 0]); SNAP.z0 = map.getZoom();
+    map.getPane('snap').style.zIndex = 360; map.getPane('snap').appendChild(wr); snapPos(); SNAP.live = true;
     SNAP.panes = [map.getPane('tilePane'), map.getPane('plan')]; for (const p of SNAP.panes) p.style.visibility = 'hidden';
     STATS.snapMs = Math.round(performance.now() - t0);
   } catch (e) { console.warn(e); snapDrop(); }
 }
-function snapPos() { if (SNAP.el) L.DomUtil.setTransform(SNAP.el, map.latLngToLayerPoint(SNAP.tl), map.getZoomScale(map.getZoom(), SNAP.z0)); }
+function snapPos() { if (SNAP.el) snapXf(map.latLngToLayerPoint(SNAP.tl), map.getZoomScale(map.getZoom(), SNAP.z0)); }
+// nền rộng chỉ hiện khi thu nhỏ; thu nhỏ nhiều (ảnh chụp đã bé) thì chỉ còn nền rộng (đã chứa bản sao ảnh chụp) — mỗi khung hình chỉ ghép 1 hình
+function snapXf(p, k) { L.DomUtil.setTransform(SNAP.el, p, k); if (SNAP.back) { SNAP.back.style.display = k < 0.97 ? '' : 'none'; if (SNAP.cv) SNAP.cv.style.display = k < 0.45 ? 'none' : ''; } }
+/* Nền rộng cho lúc thu nhỏ: vùng gấp 4 khung nhìn, độ phân giải thấp, ghép từ ô bậc thấp hơn 1–2 bậc (ô quy hoạch đã vẽ sẵn trong
+   bộ nhớ đệm hoặc gói ảnh tổng quan, ô nền tải lại — thường đã có trong bộ nhớ trình duyệt) và bản sao ảnh chụp ở giữa.
+   Dựng sẵn lúc rảnh (đủ cả phần tải không đồng bộ, ghép một lần) để trong lúc cuộn không phải vẽ lại canvas lớn;
+   chưa kịp dựng sẵn thì dựng nhanh từ phần có sẵn trong bộ nhớ đệm. Thu nhỏ thì ngoài khung cũ hiện ngay bản mờ thay vì để trắng. */
+const PRE = { gen: -1, sig: '', box: null, busy: false };
+function bdSig() { return (CUR_BASE || '') + '|' + map.getSize().toString() + '|' + layers.filter(l => l.visible && l.gl).map(l => l.id + ':' + (l.ver || 0) + ':' + l.gl.options.opacity).join(','); }
+function snapBackdrop(sz, wait) {
+  const z0 = map.getZoom(), zr = Math.round(z0), c = map.getCenter(), lv = [zr - 2, zr - 1].filter(z => z >= map.getMinZoom());
+  if (!lv.length) return null;
+  const W = sz.x * 4, H = sz.y * 4, f = Math.min(DPR / 3, Math.sqrt(2.2e6 / (W * H))), pb = map.getPixelBounds(), ox = pb.min.x - sz.x * 1.5, oy = pb.min.y - sz.y * 1.5;
+  const box = document.createElement('div'); box.style.cssText = `position:absolute;left:${-sz.x * 1.5}px;top:${-sz.y * 1.5}px;width:${W}px;height:${H}px;display:none`;
+  const cv = document.createElement('canvas'); cv.width = Math.round(W * f); cv.height = Math.round(H * f); cv.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${H}px`; box.appendChild(cv);
+  const gp = cv.getContext('2d'), base = [], items = [], waits = []; gp.imageSmoothingQuality = 'high';
+  box._f = f; box._sz = sz; box._items = items;
+  const tiles = zb => { const b = map.getPixelBounds(c, zb), n = 2 ** zb, out = [];
+    for (let x = Math.floor(b.min.x / 256) - 1; x <= Math.floor(b.max.x / 256) + 1; x++) for (let y = Math.max(0, Math.floor(b.min.y / 256) - 1); y <= Math.min(n - 1, Math.floor(b.max.y / 256) + 1); y++) out.push([x, y]);
+    return out; };
+  const rect = (zb, x, y) => { const ts = 256 / map.getZoomScale(zb, z0); return [(x * ts - ox) * f, (y * ts - oy) * f, ts * f + 0.5, ts * f + 0.5]; };
+  if (wait && baseLayer && map.hasLayer(baseLayer)) {
+    const o = baseLayer.options;
+    for (const zb of lv) { if (o.maxNativeZoom && zb > o.maxNativeZoom) continue;
+      for (const [x, y] of tiles(zb)) {
+        const im = new Image(), n = 2 ** zb, xx = ((x % n) + n) % n, it = { im, z: zb, r: rect(zb, x, y), ok: false };
+        base.push(it); waits.push(new Promise(res => { im.onload = () => { it.ok = true; res(); }; im.onerror = res; }));
+        im.src = L.Util.template(baseLayer._url, L.Util.extend({ s: baseLayer._getSubdomain({ x: xx, y }), x: xx, y, z: zb, r: '' }, o));
+      } }
+  }
+  const gls = layers.filter(l => l.visible && l.gl && l.kind === 'vector').sort((a, b) => (a.gl.options.zIndex || 0) - (b.gl.options.zIndex || 0));
+  for (const LY of gls) {
+    const op = LY.gl.options.opacity == null ? 1 : LY.gl.options.opacity;
+    for (const zb of lv) {
+      const ov = LY._ovr && LY.tile && LY.tile.ovr && zb >= LY.tile.ovr.z0 && zb <= LY.tile.ovr.z1 ? LY.tile.ovr : null;
+      for (const [x, y] of tiles(zb)) {
+        const it = { op, r: rect(zb, x, y), b: null, z: zb, x, y, L: LY.id };
+        if (ov) {
+          if (!wait) continue;
+          const key = x + '_' + y; if (!ov.sets[zb] || !ov.sets[zb].has(key)) continue;
+          const g = (ov.gz && ov.gz[zb]) || ov.g || 8, pr = getPack(`${LY.tile.base}/o/${zb}/p${Math.floor(x / g)}_${Math.floor(y / g)}.${NET ? LY.tile.pext : 'js'}`);
+          items.push(it);
+          waits.push((pr.ok || pr.err ? Promise.resolve() : pr.p).then(() => { const bl = pr.ok && pr.tiles.get(key); return bl ? createImageBitmap(bl).then(b => { it.b = b; }, () => {}) : null; }));
+        } else { const b = TC.m.get(tcKey(LY, { x, y, z: zb })); if (b) { it.b = b; it.tc = true; items.push(it); } }
+      }
+    }
+  }
+  const draw = () => {
+    gp.clearRect(0, 0, cv.width, cv.height); gp.globalAlpha = 1;
+    for (const it of base.sort((a, b) => a.z - b.z)) if (it.ok) try { gp.drawImage(it.im, ...it.r); } catch (e) {}
+    // ô bậc thô chỉ vẽ ở chỗ chưa có đủ 4 ô bậc mịn (tránh hai lớp trong suốt chồng nhau làm đậm màu)
+    const fine = new Set(items.filter(it => it.b && it.z === lv[lv.length - 1]).map(it => it.L + '/' + it.x + '/' + it.y));
+    for (const it of items) if (it.b) {
+      if (lv.length > 1 && it.z === lv[0] && [0, 1].every(a => [0, 1].every(b => fine.has(it.L + '/' + (2 * it.x + a) + '/' + (2 * it.y + b))))) continue;
+      gp.globalAlpha = it.op; try { gp.drawImage(it.b, ...it.r); } catch (e) { it.b = null; } }
+    gp.globalAlpha = 1;
+  };
+  if (!wait) { draw(); return box; }
+  return Promise.race([Promise.allSettled(waits), new Promise(r => setTimeout(r, 2500))]).then(() => { draw(); return box; });
+}
+function bdPutSnap(box, snap) { // chép ảnh chụp (nét) vào giữa nền rộng
+  const f = box._f, sz = box._sz, g = box.firstChild.getContext('2d'); g.imageSmoothingQuality = 'high';
+  g.clearRect(1.5 * sz.x * f, 1.5 * sz.y * f, sz.x * f, sz.y * f); g.drawImage(snap, 1.5 * sz.x * f, 1.5 * sz.y * f, sz.x * f, sz.y * f);
+}
+function bdFree(box) { if (box && box._items) for (const it of box._items) if (it.b && !it.tc) { it.b.close && it.b.close(); it.b = null; } }
+// dựng sẵn nền rộng khi đã rảnh hẳn (vẽ sẵn xong)
+function bdPrebuild() {
+  if (PRE.busy || SNAP.el || CMP || (M3.on && M3.map)) return;
+  const gen = WARM.gen, sig = bdSig(); if (PRE.box && PRE.gen === gen && PRE.sig === sig) return;
+  bdFree(PRE.box); PRE.box = null; PRE.busy = true;
+  const p = snapBackdrop(map.getSize(), true);
+  if (!p) { PRE.busy = false; return; }
+  p.then(box => { PRE.busy = false; if (gen !== WARM.gen || sig !== bdSig()) { bdFree(box); return; } PRE.box = box; PRE.gen = gen; PRE.sig = sig; }, () => { PRE.busy = false; });
+}
 map.on('zoom viewreset', snapPos);
 // zoom có hoạt cảnh (nút +/−, nhấp đúp, bàn phím): cũng phóng ảnh chụp thay cho các lớp ô (không áp cho chụm 2 ngón trên điện thoại)
 map.on('zoomanim', e => {
   if (map._qhWheel || e.noUpdate) return;
   snapTake(); if (!SNAP.el) return; SNAP.anim = true;
   SNAP.el.getBoundingClientRect(); SNAP.el.classList.add('leaflet-zoom-animated');
-  L.DomUtil.setTransform(SNAP.el, map._latLngToNewLayerPoint(SNAP.tl, e.zoom, e.center), map.getZoomScale(e.zoom, SNAP.z0));
+  snapXf(map._latLngToNewLayerPoint(SNAP.tl, e.zoom, e.center), map.getZoomScale(e.zoom, SNAP.z0));
 });
 map.on('zoomend', () => { if (SNAP.anim) { SNAP.anim = false; snapRelease(); } });
 function snapDrop(now) {
   clearTimeout(SNAP.tm); for (const p of SNAP.panes) p.style.visibility = ''; SNAP.panes = []; SNAP.live = false;
-  const el = SNAP.el; SNAP.el = null; if (el) { if (now) el.remove(); else requestAnimationFrame(() => el.remove()); }
+  const el = SNAP.el, bk = SNAP.back; SNAP.el = null; SNAP.back = null; SNAP.cv = null;
+  bdFree(bk);
+  if (el) { if (now) el.remove(); else requestAnimationFrame(() => el.remove()); }
 }
 // dừng tay: hiện lại các lớp ô ngay (ô nào vẽ xong hiện ngay, chỗ chưa có thì Leaflet giữ ô bậc cũ phóng tạm),
 // ảnh chụp lùi xuống dưới cùng làm nền tạm cho chỗ còn trống; các lớp quy hoạch vẽ xong (tối đa 1,2 s) thì bỏ hẳn
@@ -738,7 +818,7 @@ function warmList() {
   const z0 = Math.round(map.getZoom()), c = map.getCenter(), out = [];
   for (const LY of layers) {
     if (!LY.visible || LY.kind !== 'vector' || !LY.gl || !vwReady(LY)) continue;
-    for (const dz of [1, -1]) {
+    for (const dz of [1, -1, -2]) {
       const z = z0 + dz; if (z < map.getMinZoom() || z > map.getMaxZoom()) continue;
       const b = map.getPixelBounds(c, z), cp = map.project(c, z).divideBy(256), ovr = LY._ovr && LY.tile && LY.tile.ovr && z <= LY.tile.ovr.z1 ? LY.tile.ovr : null;
       const pad = dz > 0 ? 0 : 1;
@@ -751,7 +831,7 @@ function warmList() {
             const g = (ovr.gz && ovr.gz[z]) || ovr.g || 8; out.push({ d: d - 1e3, pack: `${LY.tile.base}/o/${z}/p${Math.floor(x / g)}_${Math.floor(y / g)}.${NET ? LY.tile.pext : 'js'}` }); continue;
           }
           const co = { x, y, z }; if (TC.m.has(tcKey(LY, co))) continue;
-          out.push({ d: d * (dz > 0 ? 1 : 2), LY, co });
+          out.push({ d: d * (dz > 0 ? 1 : dz === -1 ? 2 : 6), LY, co });
         }
     }
   }
@@ -760,7 +840,7 @@ function warmList() {
 async function warmRun() {
   if (WARM.run || (M3.on && M3.map)) return;
   if (Q.some(j => !j.dead)) { warmSoon(400); return; }
-  const gen = WARM.gen, list = warmList(); if (!list.length) return;
+  const gen = WARM.gen, list = warmList(); if (!list.length) { setTimeout(bdPrebuild, 200); return; }
   WARM.run = true; const seen = new Set(); let px = 0; const cap = TC.max * 0.55;
   const step = async () => {
     while (list.length && gen === WARM.gen && !Q.some(j => !j.dead) && px < cap) {
@@ -780,7 +860,7 @@ async function warmRun() {
   };
   try { await Promise.all(VW.w.filter(W => !W.dead).map(step)); } catch (e) { console.warn(e); }
   WARM.run = false;
-  if (gen !== WARM.gen) warmSoon(450);
+  if (gen !== WARM.gen) warmSoon(450); else setTimeout(bdPrebuild, 200);
 }
 function tcDrop(id) { for (const [k, v] of TC.m) if (k.startsWith(id + '|')) { TC.m.delete(k); TC.px -= v.width * v.height; v.close && v.close(); } }
 
@@ -810,9 +890,10 @@ function vwMain() {
     }
     else if (m.t === 'job') {
       let bmp = null, err = null;
+      const t0 = performance.now();
       try { const vd = D[m.id]; if (!vd) throw new Error('chưa có dữ liệu'); const cv = new OffscreenCanvas(m.W, m.W); drawVector(cv.getContext('2d'), vd, m.T, m.o); bmp = cv.transferToImageBitmap(); }
       catch (x) { err = String((x && x.message) || x); }
-      self.postMessage({ t: 'done', n: m.n, bmp, err }, bmp ? [bmp] : []);
+      self.postMessage({ t: 'done', n: m.n, bmp, err, dt: performance.now() - t0 }, bmp ? [bmp] : []);
     }
   };
 }
@@ -882,7 +963,7 @@ function vwKill(W) {
 }
 function vwMsg(W, m) {
   if (m.t === 'ready') { W.ready.add(m.id); kick(); return; }
-  if (m.t === 'done') { const c = VW.cb.get(m.n); if (!c) return; VW.cb.delete(m.n); W.busy--; if (m.err) console.warn('Luồng phụ:', m.err); c.res(m.bmp || null); }
+  if (m.t === 'done') { const c = VW.cb.get(m.n); if (!c) return; VW.cb.delete(m.n); W.busy--; STATS.drawMs = (STATS.drawMs || 0) + (m.dt || 0); if (m.err) console.warn('Luồng phụ:', m.err); c.res(m.bmp || null); }
 }
 function vwPick(id) { let best = null; for (const W of VW.w) if (!W.dead && W.ready.has(id) && W.busy < 2 && (!best || W.busy < best.busy)) best = W; return best; }
 function vwReady(LY) { return VW.w.some(W => !W.dead && W.ready.has(LY.id)); }
@@ -2820,7 +2901,7 @@ async function boot() {
 $('#btnPanel').onclick = () => { if (window.innerWidth <= 760) $('#panel').classList.toggle('open'); else document.body.classList.remove('nopanel'); };
 $('#panelClose').onclick = () => { if (window.innerWidth <= 760) $('#panel').classList.remove('open'); else document.body.classList.add('nopanel'); };
 boot();
-window.__QH = { map, layers, identify, STATS, warm: WARM, qlen: () => Q.length, vw: () => VW.w.map(W => [W.dead ? 'x' : W.busy, [...W.ready].join('+')]),
+window.__QH = { map, layers, identify, STATS, warm: WARM, snap: SNAP, qlen: () => Q.length, vw: () => VW.w.map(W => [W.dead ? 'x' : W.busy, [...W.ready].join('+')]),
   // dùng khi kiểm tra tự động (tools/qh.py check)
   pending: () => { let n = LOADING; for (const v of PK.values()) if (!v.ok && !v.err) n++; for (const l of layers) if (l.tile) n += l.tile.pend.size; return n; },
   show: (id, v) => { const LY = layers.find(l => l.id === id); if (LY) { setVisible(LY, v !== false); renderLayerList(); } return !!LY; },
