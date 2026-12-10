@@ -2256,7 +2256,7 @@ function snapTake(how) {
     SNAP.el = wr; SNAP.tl = map.containerPointToLatLng([-m, -m]); SNAP.z0 = map.getZoom();
     map.getPane('snap').style.zIndex = 360; map.getPane('snap').appendChild(wr); snapPos(); SNAP.live = true;
     SNAP.panes = [map.getPane('tilePane'), map.getPane('plan')]; for (const p of SNAP.panes) p.style.visibility = 'hidden';
-    STATS.snapMs = Math.round(performance.now() - t0); (STATS.snapL = STATS.snapL || []).push(STATS.snapMs + (bk && bk === SNAP.back && SNAP._pre ? 'p' : ''));
+    STATS.snapMs = Math.round(performance.now() - t0);
   } catch (e) { console.warn(e); snapDrop(); }
 }
 function snapPos() { if (SNAP.el) snapXf(map.latLngToLayerPoint(SNAP.tl), map.getZoomScale(map.getZoom(), SNAP.z0)); }
