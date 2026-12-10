@@ -358,3 +358,19 @@ body.in3d .leaflet-control-container{display:none}
   body:has(#cmpsel.on) #opcol .optrack{height:clamp(56px,calc(100dvh - 618px),150px)}
   body.in3d #opcol .optrack{height:clamp(64px,calc(100dvh - 330px),150px)}
 }
+
+/* ---- nhóm lớp, lớp kèm theo (12/2026) ---- */
+.grp{margin-bottom:6px}
+.grp h4{margin:10px 2px 6px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mute)}
+.grp:first-child h4{margin-top:0}
+.grp .lay{margin-bottom:6px}
+.lay.off .nm small{display:none}
+.lay.off .hd{padding-top:7px;padding-bottom:7px}
+.lay .subl{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:0 8px 8px 52px}
+.lay.off .subl{padding-top:0}
+.lay .chip.kid{font-size:12px;padding:3px 9px}
+.lay .chip.kid::before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;border:1.5px solid currentColor;vertical-align:1px}
+.lay .chip.kid.on::before{background:currentColor}
+.lay .chip.kid{min-height:28px}
+.lay .nm small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.lay.off .nm small{display:none}

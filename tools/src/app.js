@@ -1254,6 +1254,7 @@ function opShow(v) {
 function opbarSync() {
   const col = $('#opcol'), L = actLayer(); col.classList.toggle('on', !!L);
   document.querySelectorAll('#layers .lay').forEach(c => { c.classList.toggle('act', !!L && c.dataset.id === L.id); const l = layers.find(x => x.id === c.dataset.id); c.classList.toggle('off', !!l && !l.visible); }); // lớp tắt: thẻ thu gọn
+  document.querySelectorAll('#layers [data-a=kid]').forEach(b => { const k = layers.find(x => x.id === b.dataset.k); const on = !!k && k.visible; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   if (!L) return;
   const v = visLayers(), b = $('#opLay');
   $('#opLayT').textContent = shortName(L.name); b.classList.toggle('one', v.length < 2);
@@ -1306,12 +1307,13 @@ function zoomTo(LY) {
   if (pts.some(p => !isFinite(p[0]) || !isFinite(p[1]))) return;
   map.fitBounds(pts, { padding: [30, 30] });
 }
-function renderLayerList() {
-  const el = $('#layers');
-  el.innerHTML = layers.slice().reverse().map(LY => `
+function layCard(LY) {
+  const kids = layers.filter(k => k.parent === LY.id);
+  return `
     <div class="lay${LY.visible ? '' : ' off'}" data-id="${esc(LY.id)}">
       <div class="hd"><label class="tg" title="Bật/tắt lớp"><input type="checkbox" data-a="vis" ${LY.visible ? 'checked' : ''} aria-label="Bật tắt ${esc(LY.name)}"><span></span></label>
-        <div class="nm">${esc(LY.name)}<small>${esc(LY.sub || '')}</small></div></div>
+        <div class="nm" title="${esc(LY.sub || '')}">${esc(LY.name)}<small>${esc(LY.sub || '')}</small></div></div>
+      ${kids.length ? `<div class="subl" role="group" aria-label="Lớp kèm theo">${kids.map(k => `<button class="chip kid ${k.visible ? 'on' : ''}" data-a="kid" data-k="${esc(k.id)}" aria-pressed="${k.visible}" title="${esc(k.sub || '')}">${esc(k.short || k.name)}</button>`).join('')}</div>` : ''}
       <div class="op">Độ đậm <input type="range" min="0" max="1" step="0.01" value="${LY.opacity}" data-a="op" aria-label="Độ đậm của lớp"><span>${Math.round(LY.opacity * 100)}%</span></div>
       <div class="acts">
         <button class="chip" data-a="zoom">Phóng tới</button>
@@ -1322,7 +1324,17 @@ function renderLayerList() {
       </div>
       ${LY.kind === 'vector' && LY.vd.h.pats && LY.vd.h.pats.length ? `<div class="seg" role="group" aria-label="Kiểu hiển thị hatch"><span>Hatch</span>${[['cad', 'Như CAD'], ['mix', 'Tô nhạt + nét'], ['fill', 'Tô kín']].map(([m, t]) => `<button class="chip ${(LY.hatchMode || 'cad') === m ? 'on' : ''}" data-a="hm" data-m="${m}" aria-pressed="${(LY.hatchMode || 'cad') === m}">${t}</button>`).join('')}</div>` : ''}
       ${LY.kind === 'vector' ? `<div class="cadl" data-cad></div>` : ''}
-    </div>`).join('');
+    </div>`;
+}
+/* danh sách lớp chia nhóm (trường group trong danh sách lớp); lớp có parent hiện thành nút bật/tắt trong thẻ lớp cha */
+function renderLayerList() {
+  const el = $('#layers'), ids = new Set(layers.map(l => l.id)), grp = [], by = {};
+  for (const LY of layers.slice().reverse()) {
+    if (LY.parent && ids.has(LY.parent)) continue;
+    const g = LY.group || (LY.builtIn ? 'Lớp quy hoạch' : 'Lớp đã thêm');
+    if (!by[g]) { by[g] = []; grp.push(g); } by[g].push(LY);
+  }
+  el.innerHTML = grp.map(g => `<div class="grp"><h4>${esc(g)}</h4>${by[g].map(layCard).join('')}</div>`).join('');
   opbarSync();
 }
 $('#layers').addEventListener('input', e => {
@@ -1342,6 +1354,7 @@ $('#layers').addEventListener('click', e => {
   const nm = e.target.closest('.lay .nm'); if (nm) { const L = layers.find(l => l.id === nm.closest('.lay').dataset.id); if (L && L.visible) setAct(L); }
   const btn = e.target.closest('button'); if (!btn) return;
   const card = btn.closest('.lay'); const LY = layers.find(l => l.id === card.dataset.id); const a = btn.dataset.a;
+  if (a === 'kid') { const K = layers.find(l => l.id === btn.dataset.k); if (K) setVisible(K, !K.visible); return; }
   if (a === 'zoom') zoomTo(LY);
   if (a === 'cad') { const box = card.querySelector('[data-cad]'); box.classList.toggle('on'); if (box.classList.contains('on')) { box.innerHTML = `<input type="search" data-cadsearch placeholder="Lọc theo tên lớp hoặc loại đất" aria-label="Lọc lớp CAD"><div data-list></div>`; fillCad(LY, box, ''); } }
   if (a === 'hm') { LY.hatchMode = btn.dataset.m; card.querySelectorAll('[data-a=hm]').forEach(x => { x.classList.toggle('on', x === btn); x.setAttribute('aria-pressed', x === btn); }); LY.gl.redraw(); saveLayerState(LY); }
@@ -2580,7 +2593,8 @@ async function boot() {
   if (cat.bases && cat.bases.length) addBases(cat.bases);
   const jobs = (cat.layers || []).filter(c => !c.off).map(c => (c.kind === 'cad' ? bootCad : c.kind === 'xyz' ? bootXyz : bootRaster)(c).catch(e => { console.error(e); toast('Không mở được lớp ' + (c.name || c.id) + ': ' + e.message, 8000); return null; }));
   const ids = (cat.layers || []).filter(c => !c.off).map(c => c.id);
-  for (let i = 0; i < jobs.length; i++) { const LY = await jobs[i]; if (LY) attachLayer(LY); dropPreview(ids[i], LY); }
+  const cfg = Object.fromEntries((cat.layers || []).map(c => [c.id, c]));
+  for (let i = 0; i < jobs.length; i++) { const LY = await jobs[i]; if (LY) { const c = cfg[ids[i]]; Object.assign(LY, { group: c.group, parent: c.parent, short: c.short }); attachLayer(LY); } dropPreview(ids[i], LY); }
   /* Lớp đã thêm trước đây */
   try {
     const recs = (await IDB.all()) || [];
