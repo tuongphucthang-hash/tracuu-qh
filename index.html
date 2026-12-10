@@ -2281,7 +2281,7 @@ function pump() {
     if (performance.now() - t0 > 10) break;
   }
   const more = Q.some(j => !j.dead && !skip(j) && (vwFree() || !viaWorker(j) || tcHas(j)));
-  if (more) setTimeout(pump, 0); else qBusy = false;
+  if (more) setTimeout(pump, 0); else { qBusy = false; if (!Q.some(j => !j.dead)) warmSoon(250); }
   void waiting;
 }
 const STATS = { n: 0, ms: 0, max: 0, wk: 0, hit: 0 };
@@ -2435,7 +2435,9 @@ function runOvr(LY, j, fin) {
 }
 
 /* ---------- Bộ nhớ đệm ô CAD đã vẽ (zoom ra rồi vào lại hiện ngay, không vẽ lại) ---------- */
-const TC = { m: new Map(), px: 0, max: (navigator.deviceMemory && navigator.deviceMemory <= 4 ? 6e6 : 14e6) * Math.min(DPR, 2) / 2 };
+// bộ nhớ đệm đủ chứa ô của khung nhìn hiện tại và hai bậc zoom kề (vẽ sẵn lúc rảnh); điện thoại, máy ít RAM thì nhỏ hơn
+const MOBILE = matchMedia('(pointer:coarse)').matches, MEM = navigator.deviceMemory || (MOBILE ? 4 : 8);
+const TC = { m: new Map(), px: 0, max: (MEM <= 4 ? 8e6 : MOBILE ? 14e6 : MEM < 8 ? 20e6 : 32e6) * Math.min(DPR, 2) / 2 };
 function tcKey(LY, co) { return LY.id + '|' + (LY.ver || 0) + '|' + co.z + '/' + co.x + '/' + co.y; }
 function tcHas(j) { const LY = j.g._qh; return LY.kind === 'vector' && TC.m.has(tcKey(LY, j.coords)); }
 function tcGet(k) { const v = TC.m.get(k); if (v) { TC.m.delete(k); TC.m.set(k, v); } return v; }
@@ -2443,6 +2445,62 @@ function tcPut(k, bmp) {
   const old = TC.m.get(k); if (old) { TC.m.delete(k); TC.px -= old.width * old.height; old.close && old.close(); }
   TC.m.set(k, bmp); TC.px += bmp.width * bmp.height;
   for (const [kk, v] of TC.m) { if (TC.px <= TC.max) break; TC.m.delete(kk); TC.px -= v.width * v.height; v.close && v.close(); }
+}
+/* ---------- Vẽ sẵn bậc zoom kề lúc rảnh ----------
+   Ô của bậc z+1 và z−1 quanh khung nhìn được luồng phụ vẽ trước vào bộ nhớ đệm khi không còn ô nào đang chờ,
+   nên phóng to/thu nhỏ hiện ngay thay vì trống rồi mới hiện. Mỗi luồng phụ chỉ nhận 1 ô vẽ sẵn, luôn chừa chỗ cho ô thật;
+   bản đồ vừa di chuyển là dừng (ô đang vẽ dở vẫn được giữ). */
+const WARM = { gen: 0, t: 0, run: false };
+map.on('movestart zoomstart', () => { WARM.gen++; clearTimeout(WARM.t); });
+map.on('moveend', () => warmSoon(450));
+function warmSoon(ms) { clearTimeout(WARM.t); WARM.t = setTimeout(warmRun, ms || 300); }
+function warmList() {
+  const z0 = Math.round(map.getZoom()), c = map.getCenter(), out = [];
+  for (const LY of layers) {
+    if (!LY.visible || LY.kind !== 'vector' || !LY.gl || !vwReady(LY)) continue;
+    for (const dz of [1, -1]) {
+      const z = z0 + dz; if (z < map.getMinZoom() || z > map.getMaxZoom()) continue;
+      const b = map.getPixelBounds(c, z), cp = map.project(c, z).divideBy(256), ovr = LY._ovr && LY.tile && LY.tile.ovr && z <= LY.tile.ovr.z1 ? LY.tile.ovr : null;
+      const pad = dz > 0 ? 0 : 1;
+      for (let x = Math.floor(b.min.x / 256) - pad; x <= Math.floor(b.max.x / 256) + pad; x++)
+        for (let y = Math.floor(b.min.y / 256) - pad; y <= Math.floor(b.max.y / 256) + pad; y++) {
+          if (y < 0 || y >= 2 ** z) continue;
+          const d = (x + 0.5 - cp.x) ** 2 + (y + 0.5 - cp.y) ** 2;
+          if (ovr) { // ảnh tổng quan: chỉ tải trước gói ảnh
+            if (!ovr.sets[z] || !ovr.sets[z].has(x + '_' + y)) continue;
+            const g = (ovr.gz && ovr.gz[z]) || ovr.g || 8; out.push({ d: d - 1e3, pack: `${LY.tile.base}/o/${z}/p${Math.floor(x / g)}_${Math.floor(y / g)}.${NET ? LY.tile.pext : 'js'}` }); continue;
+          }
+          const co = { x, y, z }; if (TC.m.has(tcKey(LY, co))) continue;
+          out.push({ d: d * (dz > 0 ? 1 : 2), LY, co });
+        }
+    }
+  }
+  return out.sort((a, b) => a.d - b.d);
+}
+async function warmRun() {
+  if (WARM.run || (M3.on && M3.map)) return;
+  if (Q.some(j => !j.dead)) { warmSoon(400); return; }
+  const gen = WARM.gen, list = warmList(); if (!list.length) return;
+  WARM.run = true; const seen = new Set(); let px = 0; const cap = TC.max * 0.55;
+  const step = async () => {
+    while (list.length && gen === WARM.gen && !Q.some(j => !j.dead) && px < cap) {
+      const it = list.shift();
+      if (it.pack) { if (!seen.has(it.pack)) { seen.add(it.pack); getPack(it.pack); } continue; }
+      const { LY, co } = it, key = tcKey(LY, co); if (TC.m.has(key) || !LY.visible) continue;
+      const T = tileXform(LY.crs, LY.vd.ox, LY.vd.oy, co), bb = T.bbox, vd = LY.vd;
+      if (!vd.idxP.search(bb[0], bb[1], bb[2], bb[3]).length && !vd.idxL.search(bb[0], bb[1], bb[2], bb[3]).length && !(vd.idxT && vd.idxT.search(bb[0], bb[1], bb[2], bb[3]).length)) continue; // ô trống
+      if (LY.tile) { const B = T.bbox, pd = 8 * (B[2] - B[0]) / 256, f0 = LY._ckFail || 0, p = ckNeed(LY, B[0] - pd, B[1] - pd, B[2] + pd, B[3] + pd); if (p) { await p; if ((LY._ckFail || 0) !== f0) continue; } }
+      if (gen !== WARM.gen) break;
+      // chỉ dùng luồng phụ đang rảnh hẳn (busy 0)
+      if (!VW.w.some(W => !W.dead && W.ready.has(LY.id) && W.busy === 0)) { list.unshift(it); await new Promise(r => setTimeout(r, 60)); continue; }
+      const ver = LY.ver, bmp = await vwRun(LY, T, vecOpt(LY));
+      if (bmp) { if (LY.ver === ver && LY.visible) { tcPut(key, bmp); px += bmp.width * bmp.height; } else bmp.close && bmp.close(); }
+      kick();
+    }
+  };
+  try { await Promise.all(VW.w.filter(W => !W.dead).map(step)); } catch (e) { console.warn(e); }
+  WARM.run = false;
+  if (gen !== WARM.gen) warmSoon(450);
 }
 function tcDrop(id) { for (const [k, v] of TC.m) if (k.startsWith(id + '|')) { TC.m.delete(k); TC.px -= v.width * v.height; v.close && v.close(); } }
 
@@ -2527,7 +2585,7 @@ function vwInit() {
     if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') return;
     const t = new OffscreenCanvas(2, 2).getContext('2d'); if (!t || typeof t.fillText !== 'function' || typeof OffscreenCanvas.prototype.transferToImageBitmap !== 'function') return;
     const cores = navigator.hardwareConcurrency || 2, mem = navigator.deviceMemory || 8;
-    const n = Math.max(1, Math.min(mem <= 4 ? 1 : 3, cores - 1));
+    const n = Math.max(1, Math.min(mem <= 4 ? 1 : cores >= 8 ? 4 : 3, cores - 1));
     const url = URL.createObjectURL(new Blob([vwSource()], { type: 'text/javascript' }));
     for (let i = 0; i < n; i++) {
       const W = { w: new Worker(url), busy: 0, ready: new Set(), dead: false };
@@ -4481,7 +4539,7 @@ async function boot() {
 $('#btnPanel').onclick = () => { if (window.innerWidth <= 760) $('#panel').classList.toggle('open'); else document.body.classList.remove('nopanel'); };
 $('#panelClose').onclick = () => { if (window.innerWidth <= 760) $('#panel').classList.remove('open'); else document.body.classList.add('nopanel'); };
 boot();
-window.__QH = { map, layers, identify, STATS, qlen: () => Q.length, vw: () => VW.w.map(W => [W.dead ? 'x' : W.busy, [...W.ready].join('+')]),
+window.__QH = { map, layers, identify, STATS, warm: WARM, qlen: () => Q.length, vw: () => VW.w.map(W => [W.dead ? 'x' : W.busy, [...W.ready].join('+')]),
   // dùng khi kiểm tra tự động (tools/qh.py check)
   pending: () => { let n = LOADING; for (const v of PK.values()) if (!v.ok && !v.err) n++; for (const l of layers) if (l.tile) n += l.tile.pend.size; return n; },
   show: (id, v) => { const LY = layers.find(l => l.id === id); if (LY) { setVisible(LY, v !== false); renderLayerList(); } return !!LY; },
