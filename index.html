@@ -2147,7 +2147,51 @@ class VData {
 
 /* ====================== Bản đồ ====================== */
 // zoomSnap 0,25: cuộn chuột/bàn di/chụm 2 ngón phóng to liên tục, không nhảy cả bậc như trước
-const map = L.map('map', { zoomControl: false, maxZoom: 21, minZoom: 5, zoomSnap: 0.25, zoomDelta: 1, wheelPxPerZoomLevel: 90, attributionControl: true });
+/* Cuộn chuột / bàn di trên máy tính: phóng liên tục từng khung hình như chụm 2 ngón trên điện thoại.
+   Kiểu gốc của Leaflet nhảy từng bậc có hoạt cảnh 0,25 s, nấc cuộn đến trong lúc hoạt cảnh bị bỏ → giật.
+   Trong lúc cuộn chỉ phóng ảnh các ô đang có (như chụm ngón); dừng tay thì trượt nốt về bậc 0,25 gần nhất rồi mới vẽ ô bậc mới. */
+const SmoothWheel = L.Handler.extend({
+  addHooks() { L.DomEvent.on(this._map._container, 'wheel', this._wheel, this); this._fr = this._frame.bind(this); },
+  removeHooks() { L.DomEvent.off(this._map._container, 'wheel', this._wheel, this); },
+  _wheel(e) {
+    const map = this._map; L.DomEvent.stop(e);
+    if (map._animatingZoom && !this._on) return; // đang chạy hoạt cảnh nút +/−
+    let d = e.deltaY; if (e.deltaMode === 1) d *= 33; else if (e.deltaMode === 2) d *= 600;
+    if (!d) return;
+    // chuột: 1 nấc (100) ≈ 0,55 bậc như trước; chụm 2 ngón trên bàn di (ctrl) nhạy hơn
+    const dz = Math.max(-1.2, Math.min(1.2, -d / (e.ctrlKey ? 70 : 180)));
+    if (!this._on) { map._stop(); this._on = true; this._moved = false; this._z = this._goal = map.getZoom(); }
+    this._ending = false;
+    this._goal = Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), this._goal + dz));
+    this._pos = map.mouseEventToContainerPoint(e); this._anchor = map.containerPointToLatLng(this._pos);
+    clearTimeout(this._tm); this._tm = setTimeout(() => this._end(), 160);
+    if (!this._raf) this._raf = requestAnimationFrame(this._fr);
+  },
+  _center(z) { const map = this._map, dl = this._pos.subtract(map.getSize().divideBy(2)); return map.unproject(map.project(this._anchor, z).subtract(dl), z); },
+  _frame() {
+    this._raf = 0; if (!this._on) return; const map = this._map, z0 = this._z;
+    const z = Math.abs(this._goal - z0) < 0.004 ? this._goal : z0 + (this._goal - z0) * 0.32;
+    if (z !== z0) {
+      if (!this._moved) { map._moveStart(true, false); this._moved = true; }
+      map._move(this._center(z), z, { pinch: true, round: false }); this._z = z;
+    }
+    if (this._z !== this._goal) this._raf = requestAnimationFrame(this._fr);
+    else if (this._ending) this._finish();
+  },
+  _end() { // dừng cuộn: trượt về bậc zoomSnap gần nhất
+    const zs = this._map.options.zoomSnap; this._ending = true;
+    if (zs) this._goal = Math.max(this._map.getMinZoom(), Math.min(this._map.getMaxZoom(), Math.round(this._goal / zs) * zs));
+    if (this._z === this._goal) this._finish(); else if (!this._raf) this._raf = requestAnimationFrame(this._fr);
+  },
+  _finish() {
+    const map = this._map; this._on = false; this._ending = false; cancelAnimationFrame(this._raf); this._raf = 0;
+    if (!this._moved) return;
+    // như kết thúc hoạt cảnh zoom của Leaflet: các lớp ô cập nhật bậc mới, rồi zoomend/moveend
+    map._move(this._center(this._z), this._z); map.fire('zoom'); map._moveEnd(true);
+  }
+});
+L.Map.addInitHook('addHandler', 'smoothWheel', SmoothWheel);
+const map = L.map('map', { zoomControl: false, maxZoom: 21, minZoom: 5, zoomSnap: 0.25, zoomDelta: 1, scrollWheelZoom: false, smoothWheel: true, attributionControl: true });
 map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
 const v0 = store.get('view', { c: [21.0285, 105.8542], z: 11 });
 map.setView(v0.c, v0.z);
