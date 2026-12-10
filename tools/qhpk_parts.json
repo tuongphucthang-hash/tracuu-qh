@@ -1,6 +1,18 @@
 {
  "parts": [
   {
+   "code": "C1",
+   "label": "C1",
+   "src": "C1.dwg",
+   "ranh": [
+    "BV_Rg_lapquyhoach"
+   ],
+   "chon_ranh": "lon",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false
+  },
+  {
    "code": "C3",
    "label": "C3",
    "src": "C3.dwg",
@@ -83,6 +95,18 @@
    "theo_noi_dung": false
   },
   {
+   "code": "X9",
+   "label": "Phú Diễn – Tây Mỗ",
+   "src": "X9.dwg",
+   "ranh": [
+    "Rg_lapquyhoach"
+   ],
+   "chon_ranh": "lon",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false
+  },
+  {
    "code": "SH1",
    "label": "SH-1",
    "src": "SH1.dwg",
@@ -112,6 +136,18 @@
     "BV_Rg_lapquyhoach"
    ],
    "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false
+  },
+  {
+   "code": "TL",
+   "label": "Thăng Long",
+   "src": "TL.dwg",
+   "ranh": [
+    "ND_RanhGioiPhanKhu"
+   ],
+   "chon_ranh": "lon",
    "cat": true,
    "to_mau_chuan": false,
    "theo_noi_dung": false
