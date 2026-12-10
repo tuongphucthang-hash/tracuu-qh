@@ -92,7 +92,11 @@
    "chon_ranh": "dan",
    "cat": true,
    "to_mau_chuan": false,
-   "theo_noi_dung": false
+   "theo_noi_dung": false,
+   "lop_tat": [
+    "QHDH_DAT_HTXH_Theducthethao_dvo",
+    "QHDH_DAT_HTXH_Yte_Cap Do Thi"
+   ]
   },
   {
    "code": "X9",

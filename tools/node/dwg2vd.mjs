@@ -17,6 +17,9 @@ const db = lib.convert(dwg);
 const sortKeys = CadConv.readSortKeys(lib, dwg, db), offLayers = CadConv.readLayerFlags(lib, dwg);
 lib.dwg_free(dwg);
 console.log('đọc xong', ((Date.now() - t0) / 1000).toFixed(0) + 's; bảng thứ tự vẽ: ' + (sortKeys.tables || 0) + '; lớp CAD đang tắt:', [...offLayers].join(' ; ') || '(không)');
+// QH_ON: các lớp CAD đang tắt nhưng vẫn lấy (mỗi tên một dòng; '*' = lấy tất cả lớp đang tắt)
+const on = (process.env.QH_ON || '').split('\n').map(s => s.trim()).filter(Boolean);
+if (on.length) { for (const n of [...offLayers]) if (on.includes('*') || on.includes(n)) offLayers.delete(n); console.log('lấy cả lớp đang tắt:', on.join(' ; ')); }
 // QH_SKIP: các lớp CAD bỏ theo yêu cầu (mỗi tên một dòng), coi như đang tắt
 const skip = (process.env.QH_SKIP || '').split('\n').map(s => s.trim()).filter(Boolean);
 if (skip.length) {

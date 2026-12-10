@@ -45,9 +45,10 @@ def manifest():
 
 
 # ---------- đọc bản vẽ thành danh sách đối tượng tuyệt đối ----------
-def to_vd(src, out):
+def to_vd(src, out, on=None):
     node = f'{HERE}/node'
-    r = subprocess.run(['node', '--max-old-space-size=12000', f'{node}/dwg2vd.mjs', src, out, os.path.basename(src)])
+    env = dict(os.environ, QH_ON='\n'.join(on)) if on else None
+    r = subprocess.run(['node', '--max-old-space-size=12000', f'{node}/dwg2vd.mjs', src, out, os.path.basename(src)], env=env)
     if r.returncode: die('không chuyển được bản vẽ ' + src)
 
 
@@ -308,7 +309,7 @@ def ghep(codes, out_json, name='QHPK đang xin ý kiến'):
 # ---------- lệnh ----------
 def cmd_them(a):
     os.makedirs(PARTS, exist_ok=True); tmp = f'{PARTS}/_{a.code}.vd.json'
-    to_vd(a.src, tmp)
+    to_vd(a.src, tmp, a.lop_tat)
     h, A = read(tmp); polys, lines = objects(h, A)
     R = None
     if a.theo_noi_dung:
@@ -322,7 +323,7 @@ def cmd_them(a):
     save_part(a.code, a.label, part, os.path.basename(a.src), a.lop_ranh or [])
     os.remove(tmp)
     m = manifest(); m['parts'] = [p for p in m['parts'] if p['code'] != a.code]
-    m['parts'].append({'code': a.code, 'label': a.label, 'src': os.path.basename(a.src), 'ranh': a.lop_ranh or [], 'chon_ranh': a.chon_ranh, 'cat': not a.khong_cat, 'to_mau_chuan': bool(a.to_mau_chuan), 'theo_noi_dung': bool(a.theo_noi_dung)})
+    m['parts'].append({'code': a.code, 'label': a.label, 'src': os.path.basename(a.src), 'ranh': a.lop_ranh or [], 'chon_ranh': a.chon_ranh, 'cat': not a.khong_cat, 'to_mau_chuan': bool(a.to_mau_chuan), 'theo_noi_dung': bool(a.theo_noi_dung), 'lop_tat': a.lop_tat or []})
     m['parts'].sort(key=lambda p: p['label'])
     json.dump(m, open(MANIFEST, 'w'), ensure_ascii=False, indent=1)
     print(f"Đã lưu {a.code}: {len(part['P'])} vùng, {len(part['L'])} đường, {len(part['T'])} chữ (cắt {part['ncut']} vùng theo ranh)")
@@ -333,7 +334,7 @@ def cmd_lam_lai(a):
     for p in manifest()['parts']:
         ns = argparse.Namespace(code=p['code'], label=p['label'], src=os.path.join(a.thu_muc, p['src']), lop_ranh=p['ranh'] or None,
                                 chon_ranh=p.get('chon_ranh', 'dan'), khong_cat=not p.get('cat', True), to_mau_chuan=p.get('to_mau_chuan', False),
-                                theo_noi_dung=p.get('theo_noi_dung', False))
+                                theo_noi_dung=p.get('theo_noi_dung', False), lop_tat=p.get('lop_tat') or None)
         print('==', p['label']); cmd_them(ns)
 
 
@@ -368,6 +369,7 @@ if __name__ == '__main__':
     q.add_argument('--lop-ranh', action='append', metavar='TÊN_LỚP', help='lớp CAD chứa ranh lập quy hoạch (mặc định tự tìm)')
     q.add_argument('--chon-ranh', choices=['dan', 'lon', 'tat'], default='dan', help='nhiều vùng ranh: dan = vùng chứa nhiều đối tượng nhất (mặc định), lon = vùng lớn nhất, tat = hợp tất cả các vùng ranh (một bản vẽ có nhiều khu liền kề)')
     q.add_argument('--khong-cat', action='store_true', help='không cắt theo ranh (giữ mọi đối tượng trong cửa sổ Hà Nội)')
+    q.add_argument('--lop-tat', action='append', metavar='TÊN_LỚP', help='lớp CAD đang tắt trong bản vẽ nhưng vẫn lấy (vd. hatch đất quy hoạch bị tắt nhầm)')
     q.add_argument('--theo-noi-dung', action='store_true', help='cắt theo vùng nội dung chính (hợp các vùng tô màu), bỏ khung tên, chú giải, nét lạc')
     q.add_argument('--to-mau-chuan', action='store_true', help='bản chỉ có màu xám: tô lại theo màu chuẩn của cùng tên lớp ở các phân khu khác')
     q.set_defaults(f=cmd_them)
