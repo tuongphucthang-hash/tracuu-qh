@@ -437,9 +437,10 @@ function snapBackdrop(sz, wait) {
         if (ov) {
           if (!wait) continue;
           const key = x + '_' + y; if (!ov.sets[zb] || !ov.sets[zb].has(key)) continue;
+          const oc = TC.m.get('o|' + tcKey(LY, { x, y, z: zb })); if (oc) { it.b = oc; it.tc = true; items.push(it); continue; }
           const g = (ov.gz && ov.gz[zb]) || ov.g || 8, pr = getPack(`${LY.tile.base}/o/${zb}/p${Math.floor(x / g)}_${Math.floor(y / g)}.${NET ? LY.tile.pext : 'js'}`);
           items.push(it);
-          waits.push((pr.ok || pr.err ? Promise.resolve() : pr.p).then(() => { const bl = pr.ok && pr.tiles.get(key); return bl ? createImageBitmap(bl).then(b => { it.b = b; }, () => {}) : null; }));
+          waits.push((pr.ok || pr.err ? Promise.resolve() : pr.p).then(() => { const bl = pr.ok && pr.tiles.get(key); return bl ? ovrDecode(bl).then(b => { it.b = b; }, () => {}) : null; }));
         } else { const b = TC.m.get(tcKey(LY, { x, y, z: zb })); if (b) { it.b = b; it.tc = true; items.push(it); } }
       }
     }
@@ -703,7 +704,7 @@ function tiledData(h, raw) {
 }
 function tiledInit(LY, h, d) {
   const vd = LY.vd, T = h.tile;
-  Object.assign(vd, { pCk: d.pCk, lCk: d.lCk, pRank: d.pRank, lRank: d.lRank, ckOk: new Uint8Array(T.K) });
+  Object.assign(vd, { pCk: d.pCk, lCk: d.lCk, pRank: d.pRank, lRank: d.lRank, ckOk: new Uint8Array(T.K), ckW: new Uint8Array(T.K), ckRaw: new Map(), ckWait: new Map() });
   const sets = {}; if (T.ovr) for (const z in T.ovr.tiles) sets[z] = new Set(T.ovr.tiles[z]);
   LY.tile = { ck: T.ck, pext: T.pext, base: LY.tbase || 'data/qhtt_moi', pend: new Map(), ovr: T.ovr ? Object.assign({}, T.ovr, { sets }) : null };
 }
@@ -716,16 +717,49 @@ function ckDecode(src, C) {
   }
 }
 const ckUrl = (LY, k) => `${LY.tile.base}/c/p${k}_0.${NET ? LY.tile.pext : 'js'}`;
+/* Gói tọa độ: tải về rồi gửi nguyên dạng nén varint cho các luồng phụ tự giải (song song, ngoài luồng chính).
+   Luồng chính chỉ cần tọa độ để tra cứu điểm bấm: giải lúc rảnh (hoặc ngay khi tra cứu cần), không giải trong lúc kéo/zoom.
+   ckW: luồng phụ đã có gói; ckOk: luồng chính đã giải. */
 function ckLoad(LY, k) {
-  const t = LY.tile, vd = LY.vd; if (vd.ckOk[k]) return null; let p = t.pend.get(k); if (p) return p;
+  const t = LY.tile, vd = LY.vd; if (vd.ckW[k]) return null; let p = t.pend.get(k); if (p) return p;
   p = (async () => {
     const pr = getPack(ckUrl(LY, k)); await pr.p; if (!pr.ok) throw new Error('không tải được gói ' + k);
     const u = await gunzip(new Uint8Array(await pr.tiles.get(k + '_0').arrayBuffer()));
-    const c = t.ck[k], n1 = (c[5] - c[4]) * 2, a = new Float32Array(n1 + (c[7] - c[6]) * 2); ckDecode(u, a);
-    vd.C.set(a.subarray(0, n1), c[4] * 2); vd.C.set(a.subarray(n1), c[6] * 2); vd.ckOk[k] = 1; vwChunk(LY, k, c, a);
+    const c = t.ck[k], n1 = (c[5] - c[4]) * 2, n = n1 + (c[7] - c[6]) * 2;
+    // một luồng phụ giải mã rồi chuyển giao bản đã giải cho luồng chính (không chép); luồng chính chép tiếp cho các luồng phụ còn lại.
+    // Tổng cộng chỉ giải mã 1 lần, luồng chính không phải giải (trước đây giải ở luồng chính: khựng khi kéo tới vùng mới)
+    const W0 = VW.w.find(W => !W.dead && W.sent && W.sent.has(LY.id));
+    vd.ckRaw.set(k, u);
+    if (W0) {
+      await new Promise(res => {
+        const tm = setTimeout(() => { vd.ckWait.delete(k); ckMain(LY, k); ckSpread(LY, k, null); res(); }, 8000); // luồng phụ không trả lời: tự giải
+        vd.ckWait.set(k, () => { clearTimeout(tm); res(); });
+        W0.w.postMessage({ t: 'ckz', id: LY.id, k, o1: c[4] * 2, o2: c[6] * 2, n1, n, u, back: true });
+      });
+    } else { ckMain(LY, k); vd.ckW[k] = 1; }
     STATS.ck = (STATS.ck || 0) + 1; STATS.ckB = (STATS.ckB || 0) + u.length;
   })().catch(e => { console.warn(e); ckFail(LY); }).finally(() => t.pend.delete(k));
   t.pend.set(k, p); return p;
+}
+function ckSpread(LY, k, from) { // gửi gói đã giải (từ mảng tọa độ của luồng chính) cho các luồng phụ chưa có
+  const vd = LY.vd, c = LY.tile.ck[k], n1 = (c[5] - c[4]) * 2; let a = null;
+  for (const W of VW.w) if (W !== from && !W.dead && W.sent && W.sent.has(LY.id)) {
+    if (!a) { a = new Float32Array(n1 + (c[7] - c[6]) * 2); a.set(vd.C.subarray(c[4] * 2, c[5] * 2)); a.set(vd.C.subarray(c[6] * 2, c[7] * 2), n1); }
+    W.w.postMessage({ t: 'ck', id: LY.id, k, o1: c[4] * 2, o2: c[6] * 2, n1, a });
+  }
+  vd.ckW[k] = 1;
+}
+function ckMain(LY, k) {
+  const vd = LY.vd, u = vd.ckRaw.get(k); if (!u || vd.ckOk[k]) return; vd.ckRaw.delete(k);
+  const c = LY.tile.ck[k], n1 = (c[5] - c[4]) * 2, a = new Float32Array(n1 + (c[7] - c[6]) * 2); ckDecode(u, a);
+  vd.C.set(a.subarray(0, n1), c[4] * 2); vd.C.set(a.subarray(n1), c[6] * 2); vd.ckOk[k] = 1;
+}
+function ckIdle(LY) {
+  if (LY._ckIdle) return; LY._ckIdle = 1;
+  const run = dl => { LY._ckIdle = 0; const vd = LY.vd; if (!vd || !vd.ckRaw) return;
+    for (const k of [...vd.ckRaw.keys()]) { ckMain(LY, k); if (!dl || !dl.timeRemaining || dl.timeRemaining() < 6) break; }
+    if (vd.ckRaw.size) ckIdle(LY); };
+  if (window.requestIdleCallback) requestIdleCallback(run, { timeout: 4000 }); else setTimeout(run, 300);
 }
 // gói tọa độ tải lỗi: vẽ lại lớp sau 1,5 s, 3 s, 6 s… (tối đa 6 lần) để tải lại gói thiếu, khỏi bị mất nửa lớp
 function ckFail(LY) {
@@ -733,12 +767,15 @@ function ckFail(LY) {
   const d = Math.min(15000, 1500 * 2 ** (LY._ckTry || 0)); LY._ckTry = (LY._ckTry || 0) + 1;
   LY._ckRetry = setTimeout(() => { LY._ckRetry = 0; if (LY.gl && LY.visible) LY.gl.redraw(); }, d);
 }
-// các gói còn thiếu để vẽ/tra cứu trong khung [x0,y0,x1,y1] (tọa độ tương đối của lớp)
-function ckNeed(LY, x0, y0, x1, y1) {
-  const vd = LY.vd, need = new Set(), hid = vd.hidden;
-  for (const id of vd.idxP.search(x0, y0, x1, y1)) { const k = vd.pCk[id]; if (!vd.ckOk[k] && !hid[vd.pLayer[id]]) need.add(k); }
-  for (const id of vd.idxL.search(x0, y0, x1, y1)) { const k = vd.lCk[id]; if (!vd.ckOk[k] && !hid[vd.lLayer[id]]) need.add(k); }
-  return need.size ? Promise.all([...need].map(k => ckLoad(LY, k))) : null;
+// các gói còn thiếu để vẽ (main=false: luồng phụ có là đủ) / tra cứu (main=true: luồng chính phải giải xong) trong khung [x0,y0,x1,y1]
+function ckNeed(LY, x0, y0, x1, y1, main) {
+  const vd = LY.vd, need = new Set(), hid = vd.hidden; main = main || !VW.w.length; const F = main ? vd.ckOk : vd.ckW;
+  for (const id of vd.idxP.search(x0, y0, x1, y1)) { const k = vd.pCk[id]; if (!F[k] && !hid[vd.pLayer[id]]) need.add(k); }
+  for (const id of vd.idxL.search(x0, y0, x1, y1)) { const k = vd.lCk[id]; if (!F[k] && !hid[vd.lLayer[id]]) need.add(k); }
+  if (!need.size) return null;
+  if (!main) return Promise.all([...need].map(k => ckLoad(LY, k)));
+  const ps = []; for (const k of need) { if (vd.ckW[k]) ckMain(LY, k); else ps.push((ckLoad(LY, k) || Promise.resolve()).then(() => ckMain(LY, k))); }
+  return ps.length ? Promise.all(ps) : null;
 }
 // ảnh tổng quan dựng sẵn đúng kiểu hiển thị mặc định; đổi cách hiển thị thì vẽ trực tiếp
 function ovrCheck(LY) {
@@ -783,13 +820,20 @@ function dropPreview(id, LY) {
   const rm = () => { if (map.hasLayer(gl)) map.removeLayer(gl); };
   if (LY && LY.gl && LY.visible) { LY.gl.once('load', () => setTimeout(rm, 60)); setTimeout(rm, 4000); } else rm();
 }
+/* Ảnh tổng quan (AVIF): giải mã thẳng về đúng cỡ ô màn hình (ảnh gốc 512 px; màn hình thường chỉ cần 256 px — ô nhỏ hơn
+   thì trình duyệt ghép nhẹ hơn 4 lần) và giữ bản đã giải trong bộ nhớ đệm ô: zoom ra vào lại không phải giải mã AVIF lần nữa. */
+const OVR_W = Math.round(256 * Math.min(DPR, 2));
+function ovrDecode(bl) { return OVR_W >= 512 ? createImageBitmap(bl) : createImageBitmap(bl, { resizeWidth: OVR_W, resizeHeight: OVR_W, resizeQuality: 'medium' }).catch(() => createImageBitmap(bl)); }
 function runOvr(LY, j, fin) {
   const t = LY.tile.ovr, { x, y, z } = j.coords, key = x + '_' + y;
   if (!t.sets[z] || !t.sets[z].has(key)) { fin(); return; }
+  const ck = 'o|' + tcKey(LY, j.coords), hit = tcGet(ck);
+  const show = b => { if (BR) showBmp(j, b); else if (!j.dead) { j.t.getContext('2d').drawImage(b, 0, 0, j.t.width, j.t.height); b.close && b.close(); } fin(); };
+  if (hit) { STATS.ohit = (STATS.ohit || 0) + 1; createImageBitmap(hit).then(show, () => fin()); return; }
   const g = (t.gz && t.gz[z]) || t.g || 8, pr = getPack(`${LY.tile.base}/o/${z}/p${Math.floor(x / g)}_${Math.floor(y / g)}.${NET ? LY.tile.pext : 'js'}`);
   const go = () => {
     const bl = pr.ok && pr.tiles.get(key); if (!bl || j.dead) { fin(); return; }
-    createImageBitmap(bl).then(b => { if (BR) showBmp(j, b); else if (!j.dead) { j.t.getContext('2d').drawImage(b, 0, 0, j.t.width, j.t.height); b.close && b.close(); } fin(); }, () => fin());
+    ovrDecode(bl).then(async b => { let cp = null; try { cp = await createImageBitmap(b); } catch (e) { /* không chép được */ } if (cp) tcPut(ck, cp); show(b); }, () => fin());
   };
   if (pr.ok || pr.err) go(); else pr.p.then(go);
 }
@@ -828,7 +872,8 @@ function warmList() {
           const d = (x + 0.5 - cp.x) ** 2 + (y + 0.5 - cp.y) ** 2;
           if (ovr) { // ảnh tổng quan: chỉ tải trước gói ảnh
             if (!ovr.sets[z] || !ovr.sets[z].has(x + '_' + y)) continue;
-            const g = (ovr.gz && ovr.gz[z]) || ovr.g || 8; out.push({ d: d - 1e3, pack: `${LY.tile.base}/o/${z}/p${Math.floor(x / g)}_${Math.floor(y / g)}.${NET ? LY.tile.pext : 'js'}` }); continue;
+            const g = (ovr.gz && ovr.gz[z]) || ovr.g || 8, co = { x, y, z }; if (TC.m.has('o|' + tcKey(LY, co))) continue;
+            out.push({ d: d * (dz > 0 ? 1 : dz === -1 ? 2 : 6), LY, co, key: x + '_' + y, pack: `${LY.tile.base}/o/${z}/p${Math.floor(x / g)}_${Math.floor(y / g)}.${NET ? LY.tile.pext : 'js'}` }); continue;
           }
           const co = { x, y, z }; if (TC.m.has(tcKey(LY, co))) continue;
           out.push({ d: d * (dz > 0 ? 1 : dz === -1 ? 2 : 6), LY, co });
@@ -845,7 +890,12 @@ async function warmRun() {
   const step = async () => {
     while (list.length && gen === WARM.gen && !Q.some(j => !j.dead) && px < cap) {
       const it = list.shift();
-      if (it.pack) { if (!seen.has(it.pack)) { seen.add(it.pack); getPack(it.pack); } continue; }
+      if (it.pack) { // ảnh tổng quan: tải gói rồi giải mã sẵn vào bộ nhớ đệm
+        const pr = getPack(it.pack); if (!pr.ok && !pr.err) await pr.p; if (gen !== WARM.gen) break;
+        const bl = pr.ok && pr.tiles.get(it.key), ck = 'o|' + tcKey(it.LY, it.co);
+        if (bl && !TC.m.has(ck)) { try { const b = await ovrDecode(bl); if (gen === WARM.gen && it.LY.visible) { tcPut(ck, b); px += b.width * b.height; } else b.close && b.close(); } catch (e) { /* ảnh hỏng */ } }
+        continue;
+      }
       const { LY, co } = it, key = tcKey(LY, co); if (TC.m.has(key) || !LY.visible) continue;
       const T = tileXform(LY.crs, LY.vd.ox, LY.vd.oy, co), bb = T.bbox, vd = LY.vd;
       if (!vd.idxP.search(bb[0], bb[1], bb[2], bb[3]).length && !vd.idxL.search(bb[0], bb[1], bb[2], bb[3]).length && !(vd.idxT && vd.idxT.search(bb[0], bb[1], bb[2], bb[3]).length)) continue; // ô trống
@@ -870,8 +920,9 @@ function vwMain() {
   const D = {};
   self.onmessage = e => {
     const m = e.data;
-    if (m.t === 'init') { const v = m.vd; for (const k of ['idxP', 'idxL', 'idxT']) Object.setPrototypeOf(v[k], RIndex.prototype); D[m.id] = v; self.postMessage({ t: 'ready', id: m.id }); }
+    if (m.t === 'init') { const v = m.vd; for (const k of ['idxP', 'idxL', 'idxT']) Object.setPrototypeOf(v[k], RIndex.prototype); if (!v.C) v.C = new Float32Array(v.Clen); D[m.id] = v; self.postMessage({ t: 'ready', id: m.id }); }
     else if (m.t === 'hid') { if (D[m.id]) D[m.id].hidden = m.hidden; }
+    else if (m.t === 'ckz') { const v = D[m.id]; if (v) { const a = new Float32Array(m.n); ckDecode(m.u, a); v.C.set(a.subarray(0, m.n1), m.o1); v.C.set(a.subarray(m.n1), m.o2); v.ckOk[m.k] = 1; if (m.back) self.postMessage({ t: 'ckd', id: m.id, k: m.k, a }, [a.buffer]); } }
     else if (m.t === 'ck') { const v = D[m.id]; if (v) { v.C.set(m.a.subarray(0, m.n1), m.o1); v.C.set(m.a.subarray(m.n1), m.o2); v.ckOk[m.k] = 1; } }
     else if (m.t === 'drop') delete D[m.id];
     else if (m.t === 'rinit') { D[m.id] = { R: m.R }; if (m.R.max) RB.max = m.R.max; self.postMessage({ t: 'ready', id: m.id }); }
@@ -938,7 +989,7 @@ function drawPyr(ctx, R, T, S, list, bms) {
   if (R.opaque) whiteToAlpha(ctx);
 }
 function vwSource() {
-  const fns = [hilbert, RIndex, rgba, hex, lum, canvasDash, drawVector, buildSym, patTint, famCanvas, drawPattern, drawPatternLines, drawTexts, dotOnly, rbGet, rbUnpin, rbTrim, drawPyr, whiteToAlpha];
+  const fns = [ckDecode, hilbert, RIndex, rgba, hex, lum, canvasDash, drawVector, buildSym, patTint, famCanvas, drawPattern, drawPatternLines, drawTexts, dotOnly, rbGet, rbUnpin, rbTrim, drawPyr, whiteToAlpha];
   return `'use strict';const DPR=${DPR},PAT_MIN=${PAT_MIN},PAT_LW=${PAT_LW},PATC=new Map(),SANS=${JSON.stringify(SANS)},SERIF=${JSON.stringify(SERIF)};const colCache=new Map(),RB={m:new Map(),px:0,max:16e6};\n` + fns.map(f => f.toString()).join('\n') + `\n(${vwMain.toString()})();`;
 }
 function vwInit() {
@@ -963,6 +1014,11 @@ function vwKill(W) {
 }
 function vwMsg(W, m) {
   if (m.t === 'ready') { W.ready.add(m.id); kick(); return; }
+  if (m.t === 'ckd') { // gói tọa độ luồng phụ đã giải hộ: luồng chính nhận, chép cho các luồng phụ khác
+    const LY = layers.find(l => l.id === m.id), vd = LY && LY.vd; if (!vd || !vd.ckOk) return;
+    if (!vd.ckOk[m.k]) { const c = LY.tile.ck[m.k], n1 = (c[5] - c[4]) * 2; vd.C.set(m.a.subarray(0, n1), c[4] * 2); vd.C.set(m.a.subarray(n1), c[6] * 2); vd.ckOk[m.k] = 1; vd.ckRaw.delete(m.k); }
+    ckSpread(LY, m.k, W); const r = vd.ckWait.get(m.k); if (r) { vd.ckWait.delete(m.k); r(); } return;
+  }
   if (m.t === 'done') { const c = VW.cb.get(m.n); if (!c) return; VW.cb.delete(m.n); W.busy--; STATS.drawMs = (STATS.drawMs || 0) + (m.dt || 0); if (m.err) console.warn('Luồng phụ:', m.err); c.res(m.bmp || null); }
 }
 function vwPick(id) { let best = null; for (const W of VW.w) if (!W.dead && W.ready.has(id) && W.busy < 2 && (!best || W.busy < best.busy)) best = W; return best; }
@@ -976,8 +1032,16 @@ function vwRun(LY, T, o) {
 }
 function vwAdd(LY) {
   if (!VW.w.length) return; const v = LY.vd;
-  const vd = { ox: v.ox, oy: v.oy, C: v.C, ringOff: v.ringOff, pRing: v.pRing, pLayer: v.pLayer, pColor: v.pColor, pPat: v.pPat, pBox: v.pBox, lOff: v.lOff, lBox: v.lBox, lColor: v.lColor, lW: v.lW, lLt: v.lLt, lLayer: v.lLayer, lZ: v.lZ, texts: v.texts, pats: v.pats, lts: v.lts, hidden: v.hidden, idxP: v.idxP, idxL: v.idxL, idxT: v.idxT, ckOk: v.ckOk, pCk: v.pCk, lCk: v.lCk, pRank: v.pRank, woL: v.woL, lRank: v.lRank };
-  for (const W of VW.w) if (!W.dead) { try { W.w.postMessage({ t: 'init', id: LY.id, vd }); } catch (e) { vwKill(W); } }
+  // lớp chia gói (QHTT mới nhất ~70 MB tọa độ): không chép cả mảng tọa độ sang từng luồng phụ — luồng phụ tự cấp mảng trống,
+  // nhận dần từng gói đã tải (trước đây chép 70 MB × 3–4 luồng ngay lúc mở trang: luồng chính đứng hình, tốn vài trăm MB)
+  const tiled = !!(LY.tile && v.ckW);
+  const vd = { ox: v.ox, oy: v.oy, C: tiled ? null : v.C, Clen: v.C.length, ringOff: v.ringOff, pRing: v.pRing, pLayer: v.pLayer, pColor: v.pColor, pPat: v.pPat, pBox: v.pBox, lOff: v.lOff, lBox: v.lBox, lColor: v.lColor, lW: v.lW, lLt: v.lLt, lLayer: v.lLayer, lZ: v.lZ, texts: v.texts, pats: v.pats, lts: v.lts, hidden: v.hidden, idxP: v.idxP, idxL: v.idxL, idxT: v.idxT, ckOk: tiled ? new Uint8Array(v.ckOk.length) : v.ckOk, pCk: v.pCk, lCk: v.lCk, pRank: v.pRank, woL: v.woL, lRank: v.lRank };
+  for (const W of VW.w) if (!W.dead) { try { W.w.postMessage({ t: 'init', id: LY.id, vd }); (W.sent || (W.sent = new Set())).add(LY.id); } catch (e) { vwKill(W); } }
+  if (tiled) for (let k = 0; k < v.ckW.length; k++) if (v.ckW[k]) { // gói đã tải trước đó: gửi lại
+    const c = LY.tile.ck[k], n1 = (c[5] - c[4]) * 2, u = v.ckRaw.get(k);
+    if (u && !v.ckOk[k]) ckMain(LY, k);
+    { const a = new Float32Array(n1 + (c[7] - c[6]) * 2); a.set(v.C.subarray(c[4] * 2, c[5] * 2)); a.set(v.C.subarray(c[6] * 2, c[7] * 2), n1); vwChunk(LY, k, c, a); }
+  }
 }
 function vwAddRaster(LY) {
   const P = LY.pyr; if (!VW.w.length || !P) return;
@@ -1018,7 +1082,7 @@ function rasterViaWorker(LY, j, fin) {
 }
 function vwChunk(LY, k, c, a) { const n1 = (c[5] - c[4]) * 2; for (const W of VW.w) if (!W.dead) W.w.postMessage({ t: 'ck', id: LY.id, k, o1: c[4] * 2, o2: c[6] * 2, n1, a }); }
 function vwSync(LY) { for (const W of VW.w) if (!W.dead) W.w.postMessage({ t: 'hid', id: LY.id, hidden: LY.vd.hidden }); }
-function vwDrop(LY) { for (const W of VW.w) if (!W.dead) { W.ready.delete(LY.id); W.w.postMessage({ t: 'drop', id: LY.id }); } }
+function vwDrop(LY) { for (const W of VW.w) if (!W.dead) { W.ready.delete(LY.id); if (W.sent) W.sent.delete(LY.id); W.w.postMessage({ t: 'drop', id: LY.id }); } }
 
 /* ---------- Vẽ lớp vector ---------- */
 function vecOpt(LY) { return { fillA: LY.fillA, mode: LY.hatchMode || 'cad', text: !!LY.showText, bg: BG }; }
@@ -1850,7 +1914,7 @@ function polyLatLngs(LY, id) {
 let lastPick = null;
 function identify(ll) {
   const ps = [];
-  for (const LY of layers) if (LY.visible && LY.tile) { const [X, Y] = Geo.fromWGS(LY.crs, ll.lat, ll.lng); const x = X - LY.vd.ox, y = Y - LY.vd.oy; const p = ckNeed(LY, x, y, x, y); if (p) ps.push(p); }
+  for (const LY of layers) if (LY.visible && LY.tile) { const [X, Y] = Geo.fromWGS(LY.crs, ll.lat, ll.lng); const x = X - LY.vd.ox, y = Y - LY.vd.oy; const p = ckNeed(LY, x, y, x, y, true); if (p) ps.push(p); }
   if (!ps.length) return identifyNow(ll);
   busy('Đang tải dữ liệu tại điểm bấm…'); Promise.all(ps).finally(() => { busy(false); identifyNow(ll); });
 }
@@ -2922,6 +2986,6 @@ if (window.__QH_TILER) window.__QH.tiler = {
     const a = W / (X1 - X0), d = -H / (Y1 - Y0), T = { a, b: 0, c: 0, d, e: -a * X0, f: -d * Y1, s: Math.sqrt(Math.abs(a * d)), bbox: [X0, Y0, X1, Y1], z: 18 };
     const oc = new OffscreenCanvas(Math.round(W * R), Math.round(H * R)); drawVector(oc.getContext('2d'), vd, T, Object.assign(vecOpt(LY), { bg: 'light', text: text !== false, mode: 'cad', dpr: R }));
     const b = await oc.convertToBlob({ type: 'image/png' }); const u = new Uint8Array(await b.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); },
-  async loadAll(id) { const LY = layers.find(l => l.id === id); if (!LY.tile) return 0; await Promise.all(LY.tile.ck.map((c, k) => ckLoad(LY, k))); return LY.vd.ckOk.reduce((a, b) => a + b, 0); },
+  async loadAll(id) { const LY = layers.find(l => l.id === id); if (!LY.tile) return 0; await Promise.all(LY.tile.ck.map((c, k) => (ckLoad(LY, k) || Promise.resolve()).then(() => ckMain(LY, k)))); return LY.vd.ckOk.reduce((a, b) => a + b, 0); },
 };
 }
