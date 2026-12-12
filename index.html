@@ -9,7 +9,7 @@ try{P.forEach(function(p){var s=g('lay:'+p[0]);if(s&&s.visible!=null?s.visible:p
 var b=B[g('base')||'ghy'],vw=g('view')||{c:[21.0285,105.8542],z:11};if(!b||!vw.c)return;
 var z=Math.max(0,Math.min(b[2],Math.round(vw.z))),sc=Math.pow(2,z-vw.z),n=Math.pow(2,z),S=256*n,x=(vw.c[1]+180)/360*S,sy=Math.sin(vw.c[0]*Math.PI/180),y=(0.5-Math.log((1+sy)/(1-sy))/(4*Math.PI))*S,hx=innerWidth*sc/2,hy=innerHeight*sc/2,T=[];
 for(var i=Math.floor((x-hx)/256);i<=Math.floor((x+hx)/256);i++)for(var j=Math.max(0,Math.floor((y-hy)/256));j<=Math.min(n-1,Math.floor((y+hy)/256));j++){var ii=((i%n)+n)%n;T.push([Math.pow(i+.5-x/256,2)+Math.pow(j+.5-y/256,2),b[0].replace('{s}',b[1][Math.abs(ii+j)%b[1].length]).replace('{x}',ii).replace('{y}',j).replace('{z}',z)]);}
-if(T.length>150)return;T.sort(function(a,c){return a[0]-c[0]});window.__QH_BP=T.map(function(t){var im=new Image();im.src=t[1];return im;});}catch(e){}})([["moi", "data/qhtt_moi.bin?v=n1sga5", true], ["qhtt_gt", "data/qhtt_gt.bin?v=11z2hwr", false], ["qhtt_de", "data/qhtt_de.bin?v=7l7bqt", false], ["qhtt_dsdt", "data/qhtt_dsdt.bin?v=dol4su", false], ["rgpk", "data/rgpk.bin?v=ur4ioe", false], ["rgxa", "data/rgxa.bin?v=2lynw5", false], ["cuc9", "data/cuc9.bin?v=12t2k9j", false], ["xa_ba_vi", "data/xa_ba_vi.bin?v=1js71o7", false], ["xa_bat_bat", "data/xa_bat_bat.bin?v=4qj93", false], ["xa_co_do", "data/xa_co_do.bin?v=1wrbvrn", false], ["xa_hat_mon", "data/xa_hat_mon.bin?v=ln58wa", false], ["xa_phuc_loc", "data/xa_phuc_loc.bin?v=2u8sh5", false], ["xa_quang_oai", "data/xa_quang_oai.bin?v=17ndcif", false], ["xa_suoi_hai", "data/xa_suoi_hai.bin?v=1ux25gm", false], ["xa_vat_lai", "data/xa_vat_lai.bin?v=fj21st", false], ["xa_yen_bai", "data/xa_yen_bai.bin?v=18qoe9x", false], ["xa_doai_phuong", "data/xa_doai_phuong.bin?v=13axeie", false], ["pk_c1", "data/pk_c1.bin?v=kbxk2b", false], ["pk_c3", "data/pk_c3.bin?v=1ci8jry", false], ["pk_c4", "data/pk_c4.bin?v=kf0l7n", false], ["pk_c5", "data/pk_c5.bin?v=h2nntm", false], ["pk_cm1", "data/pk_cm1.bin?v=d8yskj", false], ["pk_e24", "data/pk_e24.bin?v=192oaft", false], ["pk_e53", "data/pk_e53.bin?v=1i1ve0b", false], ["pk_hl", "data/pk_hl.bin?v=1s0hrbv", false], ["pk_x9", "data/pk_x9.bin?v=1qd7okz", false], ["pk_sd", "data/pk_sd.bin?v=b3e2d7", false], ["pk_sh1", "data/pk_sh1.bin?v=igb77t", false], ["pk_st4", "data/pk_st4.bin?v=qhpw92", false], ["pk_td", "data/pk_td.bin?v=7ijb8j", false], ["pk_tl", "data/pk_tl.bin?v=1e7ia9k", false], ["pk_xb1", "data/pk_xb1.bin?v=19to9r", false], ["pk_xn", "data/pk_xn.bin?v=1hl41o2", false]],{"ghy": ["https://mt{s}.google.com/vt/lyrs=y&hl=vi&x={x}&y={y}&z={z}", "0123", 21], "gsat": ["https://mt{s}.google.com/vt/lyrs=s&hl=vi&x={x}&y={y}&z={z}", "0123", 21], "gmap": ["https://mt{s}.google.com/vt/lyrs=m&hl=vi&x={x}&y={y}&z={z}", "0123", 21], "esri": ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", "abc", 19], "egray": ["https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", "abc", 16]});</script>
+if(T.length>150)return;T.sort(function(a,c){return a[0]-c[0]});window.__QH_BP=T.map(function(t){var im=new Image();im.src=t[1];return im;});}catch(e){}})([["moi", "data/qhtt_moi.bin?v=n1sga5", true], ["qhtt_gt", "data/qhtt_gt.bin?v=11z2hwr", false], ["qhtt_de", "data/qhtt_de.bin?v=7l7bqt", false], ["qhtt_dsdt", "data/qhtt_dsdt.bin?v=dol4su", false], ["rgpk", "data/rgpk.bin?v=ur4ioe", false], ["rgxa", "data/rgxa.bin?v=2lynw5", false], ["cuc9", "data/cuc9.bin?v=12t2k9j", false], ["xa_ba_vi", "data/xa_ba_vi.bin?v=129r5rx", false], ["xa_bat_bat", "data/xa_bat_bat.bin?v=1h0ki0d", false], ["xa_co_do", "data/xa_co_do.bin?v=34hhz7", false], ["xa_hat_mon", "data/xa_hat_mon.bin?v=7j7ia3", false], ["xa_phuc_loc", "data/xa_phuc_loc.bin?v=9bship", false], ["xa_quang_oai", "data/xa_quang_oai.bin?v=11yr8oi", false], ["xa_suoi_hai", "data/xa_suoi_hai.bin?v=1ge9trk", false], ["xa_vat_lai", "data/xa_vat_lai.bin?v=183avza", false], ["xa_yen_bai", "data/xa_yen_bai.bin?v=ohppss", false], ["xa_doai_phuong", "data/xa_doai_phuong.bin?v=drr2kd", false], ["pk_c1", "data/pk_c1.bin?v=1wm1axm", false], ["pk_c3", "data/pk_c3.bin?v=1067u93", false], ["pk_c4", "data/pk_c4.bin?v=18fmpb8", false], ["pk_c5", "data/pk_c5.bin?v=14508wr", false], ["pk_cm1", "data/pk_cm1.bin?v=1q0fz9q", false], ["pk_e24", "data/pk_e24.bin?v=j4892z", false], ["pk_e53", "data/pk_e53.bin?v=14b7p79", false], ["pk_hl", "data/pk_hl.bin?v=2rqhlb", false], ["pk_x9", "data/pk_x9.bin?v=v5wn6g", false], ["pk_sd", "data/pk_sd.bin?v=e7er4b", false], ["pk_sh1", "data/pk_sh1.bin?v=cbsx1t", false], ["pk_st4", "data/pk_st4.bin?v=16dqfyg", false], ["pk_td", "data/pk_td.bin?v=17rphp6", false], ["pk_tl", "data/pk_tl.bin?v=1mirhg5", false], ["pk_xb1", "data/pk_xb1.bin?v=17s12du", false], ["pk_xn", "data/pk_xn.bin?v=a7iely", false]],{"ghy": ["https://mt{s}.google.com/vt/lyrs=y&hl=vi&x={x}&y={y}&z={z}", "0123", 21], "gsat": ["https://mt{s}.google.com/vt/lyrs=s&hl=vi&x={x}&y={y}&z={z}", "0123", 21], "gmap": ["https://mt{s}.google.com/vt/lyrs=m&hl=vi&x={x}&y={y}&z={z}", "0123", 21], "esri": ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", "abc", 19], "egray": ["https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", "abc", 16]});</script>
 <link rel="preconnect" href="https://mt0.google.com"><link rel="preconnect" href="https://mt1.google.com"><link rel="preconnect" href="https://mt2.google.com"><link rel="preconnect" href="https://mt3.google.com">
 <link rel="dns-prefetch" href="https://photon.komoot.io">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1453,6 +1453,8 @@ body.in3d .leaflet-control-container{display:none}
     const polys = []; // {l,c,p,rings:[Float64Array...], area}
     const lines = []; // {l,c,t,w,closed,pts}
     const texts = [];
+    // số thứ tự khối (INSERT) cấp ngoài cùng chứa đối tượng (0 = không nằm trong khối): công cụ tách triện dùng để lấy trọn một khối ký hiệu
+    let curG = 0, nG = 0;
     /* Lọc theo vùng (tọa độ bản vẽ gốc): zone.drop = bỏ đối tượng nằm gọn trong các khung; zone.keep = chỉ giữ đối tượng nằm
        gọn trong khung, trừ các khung zone.out và khung viền (rộng gần bằng cả khung giữ). zone.shift = dời cả lớp (ma trận gốc). */
     const Z = opt.zone || null, ZS = Z && Z.shift ? Z.shift : [0, 0];
@@ -1475,7 +1477,7 @@ body.in3d .leaflet-control-container{display:none}
     function addLine(li, c, lt, w, closed, pts, m) {
       if (pts.length < 4) return;
       tf(m, pts); if (!zoneOk(pts)) return;
-      lines.push({ l: li, c, t: lt, w, z: closed ? 1 : 0, pts });
+      lines.push({ l: li, c, t: lt, w, z: closed ? 1 : 0, pts, g: curG });
     }
     function ocsX(e, pts) { if (e.extrusionDirection && e.extrusionDirection.z < 0) for (let i = 0; i < pts.length; i += 2) pts[i] = -pts[i]; return pts; }
 
@@ -1599,12 +1601,12 @@ body.in3d .leaflet-control-container{display:none}
           let area = 0;
           rings.forEach((r, i) => { const a = Math.abs(ringArea(r)); area += kd[i] % 2 ? -a : a; });
           if (!zoneOk(...rings)) return;
-          polys.push({ l: li, c, p: patId(e, m), rings, area: Math.abs(area), h: e.handle });
+          polys.push({ l: li, c, p: patId(e, m), rings, area: Math.abs(area), h: e.handle, g: curG });
           break;
         }
         case 'SOLID': case 'TRACE': {
           const P = [e.corner1 || e.points?.[0], e.corner2 || e.points?.[1], e.corner4 || e.points?.[3], e.corner3 || e.points?.[2]].filter(Boolean);
-          if (P.length >= 3) { const r = []; for (const p of P) r.push(p.x, p.y); tf(m, r); if (zoneOk(r)) polys.push({ l: li, c, p: -1, rings: [r], area: Math.abs(ringArea(r)) }); }
+          if (P.length >= 3) { const r = []; for (const p of P) r.push(p.x, p.y); tf(m, r); if (zoneOk(r)) polys.push({ l: li, c, p: -1, rings: [r], area: Math.abs(ringArea(r)), g: curG }); }
           break;
         }
         case 'WIPEOUT': {
@@ -1617,7 +1619,7 @@ body.in3d .leaflet-control-container{display:none}
           if (cp.length === 2) { const A = cp[0], Bq = cp[1]; cp = [{ x: A.x, y: A.y }, { x: Bq.x, y: A.y }, { x: Bq.x, y: Bq.y }, { x: A.x, y: Bq.y }]; }
           const r = [];
           for (const q of cp) { const px = q.x + 0.5, py = sz.y - q.y - 0.5; r.push(P0.x + u.x * px + v.x * py, P0.y + u.y * px + v.y * py); }
-          if (r.length >= 6) { tf(m, r); if (zoneOk(r)) polys.push({ l: li, c, p: -2, rings: [r], area: 0, wl: lines.length }); }
+          if (r.length >= 6) { tf(m, r); if (zoneOk(r)) polys.push({ l: li, c, p: -2, rings: [r], area: 0, wl: lines.length, g: curG }); }
           break;
         }
         case 'LWPOLYLINE': {
@@ -1658,7 +1660,7 @@ body.in3d .leaflet-control-container{display:none}
           rot += mRot(m);
           const vmap = va === 3 ? 0 : va === 2 ? 1 : va === 1 ? 3 : 2; // 0 top,1 middle,2 baseline,3 bottom
           if (!zoneOk(pp)) return;
-          texts.push([pp[0], pp[1], (t.textHeight || 1) * s, rot, ha === 4 ? 4 : textHAlignTEXT(ha) + vmap * 3, c, str, fontFlags(styleFont.get(t.styleName), t.styleName), li, 1]);
+          texts.push([pp[0], pp[1], (t.textHeight || 1) * s, rot, ha === 4 ? 4 : textHAlignTEXT(ha) + vmap * 3, c, str, fontFlags(styleFont.get(t.styleName), t.styleName), li, 1, curG]);
           break;
         }
         case 'MTEXT': {
@@ -1668,7 +1670,7 @@ body.in3d .leaflet-control-container{display:none}
           rot += mRot(m);
           const ap = (e.attachmentPoint || 1) - 1; const hA = ap % 3, vA = Math.floor(ap / 3); // v: 0 top 1 mid 2 bottom
           if (!zoneOk(pp)) return;
-          texts.push([pp[0], pp[1], (e.textHeight || 1) * s, rot, hA + (vA === 0 ? 0 : vA === 1 ? 1 : 3) * 3, c, str, fontFlags(styleFont.get(e.styleName), e.styleName), li, e.lineSpacing || 1]);
+          texts.push([pp[0], pp[1], (e.textHeight || 1) * s, rot, hA + (vA === 0 ? 0 : vA === 1 ? 1 : 3) * 3, c, str, fontFlags(styleFont.get(e.styleName), e.styleName), li, e.lineSpacing || 1, curG]);
           break;
         }
         case 'INSERT': {
@@ -1679,6 +1681,7 @@ body.in3d .leaflet-control-container{display:none}
           const rot = e.rotation || 0, xs = e.xScale || 1, ys = e.yScale || 1;
           const sgn = (e.extrusionDirection && e.extrusionDirection.z < 0) ? -1 : 1;
           const nctx = { layer: lname, color: c, lt: e.lineType || ctx.lt };
+          const saveG = curG; if (!depth) curG = ++nG;
           for (let r = 0; r < rows; r++) for (let k = 0; k < cols; k++) {
             const ox = k * (e.columnSpacing || 0), oy = r * (e.rowSpacing || 0);
             const ca = Math.cos(rot), sa = Math.sin(rot);
@@ -1693,6 +1696,7 @@ body.in3d .leaflet-control-container{display:none}
             for (let q = p0; q < polys.length; q++) { const P = polys[q]; if (P.p === -2 && (P.we === undefined || small)) { P.we = polys.length; P.le = lines.length; } }
           }
           if (e.attribs) for (const a of e.attribs) emit(a, m, ctx, depth + 1);
+          curG = saveG;
           break;
         }
         default: break;
@@ -1763,7 +1767,7 @@ body.in3d .leaflet-control-container{display:none}
     lOff[nL] = ci;
     const wo = []; polys.forEach((p, i) => { if (p.p === -2) wo.push([i, p.wl, p.we === undefined ? i + 1 : p.we, p.le === undefined ? p.wl : p.le]); });
     const header = Object.assign({ v: 1, origin: [ox, oy], view: [view[0] - ox, view[1] - oy, view[2] - ox, view[3] - oy], layers: res.layers.map(l => [l.n, l.c]), pats: res.pats, lts: res.lts, nP, nL, nRings, nC,
-      texts: texts.map(t => [+(t[0] - ox).toFixed(2), +(t[1] - oy).toFixed(2), +t[2].toFixed(3), +t[3].toFixed(4), t[4], t[5], t[6], t[7], t[8], t[9]]) }, wo.length ? { wo } : {}, meta || {});
+      texts: texts.map(t => [+(t[0] - ox).toFixed(2), +(t[1] - oy).toFixed(2), +t[2].toFixed(3), +t[3].toFixed(4), t[4], t[5], t[6], t[7], t[8], t[9]].concat(meta && meta.grp ? [t[10] || 0] : [])) }, wo.length ? { wo } : {}, meta && meta.grp ? { pG: polys.map(p => p.g || 0), lG: lines.map(l => l.g || 0) } : {}, meta || {});
     return { header, buf };
   }
   function unpack(h, buf) {

@@ -311,6 +311,8 @@ def render_overview(lid):
         # lớp mặc định ẩn chỉ là "lớp chờ" (chưa tải): bật lên cho trang tải chỉ mục
         pg.evaluate(f'() => window.__QH.show({lid!r}, true)')
         pg.wait_for_function(f'() => {{ const l = window.__QH.layers.find(l => l.id === {lid!r}); return l && l.kind !== "stub" && l.tile; }}', timeout=120000)
+        # ảnh tổng quan không vẽ triện (ký hiệu ô đất): nút Triện bật hay tắt thì zoom xa vẫn dùng chung bộ ảnh này
+        pg.evaluate(f'() => {{ const v = window.__QH.layers.find(l => l.id === {lid!r}).vd; for (const l of v.layers) if (l.n.startsWith("Triện · ")) v.hidden[l.i] = 1; }}')
         K = pg.evaluate(f'() => window.__QH.layers.find(l => l.id === {lid!r}).tile.ck.length')
         got = pg.evaluate(f'() => window.__QH.tiler.loadAll({lid!r})')
         if got != K: die(f'chỉ nạp được {got}/{K} gói tọa độ khi dựng ảnh tổng quan')

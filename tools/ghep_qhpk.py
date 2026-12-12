@@ -198,7 +198,8 @@ def cat_ban_ve(h, A, R):
     polys, lines = objects(h, A)
     Rp = prep(R) if R is not None else None
     Rb = R.bounds if R is not None else WIN
-    out = {'P': [], 'L': [], 'T': []}
+    out = {'P': [], 'L': [], 'T': [], 'Pg': [], 'Lg': []}   # Pg, Lg: số khối (INSERT) chứa đối tượng, để tách trọn khối triện
+    pG, lG = h.get('pG') or [0] * h['nP'], h.get('lG') or [0] * h['nL']
     ncut = 0
     bo = {i for i, l in enumerate(h['layers']) if LOP_BO.search(l[0])}
     for i in range(h['nP']):
@@ -213,13 +214,13 @@ def cat_ban_ve(h, A, R):
         if b[2] < Rb[0] or b[0] > Rb[2] or b[3] < Rb[1] or b[1] > Rb[3]: continue
         meta = (int(A['pLayer'][i]), int(A['pColor'][i]), pat)
         if R is None or Rp.contains(box(*b)):
-            out['P'].append((meta, rings)); continue
+            out['P'].append((meta, rings)); out['Pg'].append(pG[i]); continue
         g = evenodd(rings)
         if g is None or g.is_empty: continue
         g = g.intersection(R); ncut += 1
         for p in pparts(g):
             rs = [np.asarray(p.exterior.coords)] + [np.asarray(x.coords) for x in p.interiors]
-            out['P'].append((meta, rs))
+            out['P'].append((meta, rs)); out['Pg'].append(pG[i])
     for i in range(h['nL']):
         c = lines[i]
         if len(c) < 2 or not in_win(c): continue
@@ -229,12 +230,12 @@ def cat_ban_ve(h, A, R):
         z = int(A['lZ'][i])   # lZ = nét khép kín (trang tự nối điểm cuối về điểm đầu)
         meta = (int(A['lLayer'][i]), int(A['lColor'][i]), int(A['lLt'][i]), float(A['lW'][i]), z)
         if R is None or Rp.contains(box(*b)):
-            out['L'].append((meta, c)); continue
+            out['L'].append((meta, c)); out['Lg'].append(lG[i]); continue
         # nét khép kín bị cắt: thêm đoạn khép rồi cắt, các mảnh còn lại là nét hở (không để trang nối thành đường thẳng dài)
         g = LineString(np.vstack([c, c[:1]]) if z else c).intersection(R)
         meta = meta[:4] + (0,)
         for q in lparts(g):
-            if len(q.coords) >= 2: out['L'].append((meta, np.asarray(q.coords)))
+            if len(q.coords) >= 2: out['L'].append((meta, np.asarray(q.coords))); out['Lg'].append(lG[i])
     ox, oy = h['origin']
     for t in h.get('texts') or []:
         x, y = t[0] + ox, t[1] + oy
@@ -304,7 +305,7 @@ def ghep(codes, out_json, name='QHPK đang xin ý kiến', tien_to=True, cfg=Non
         for (li, col, lt, w, z), c in d['L']:
             Ln.append(((lay(li), col, lt + lo_ if lt >= 0 else lt, w, z), c))
         for t in d['T']:
-            t = list(t); t[8] = lay(int(t[8])); texts.append(t)
+            t = list(t)[:10]; t[8] = lay(int(t[8])); texts.append(t)   # bỏ số khối (chỉ dùng lúc tách triện)
         for _, rs in d['P']:
             for r in rs: minx = min(minx, r[:, 0].min()); miny = min(miny, r[:, 1].min()); maxx = max(maxx, r[:, 0].max()); maxy = max(maxy, r[:, 1].max())
         print(f"  {label}: {len(d['P'])} vùng, {len(d['L'])} đường, {len(d['T'])} chữ, {len(used)} lớp" + (f', tô lại {nrec} vùng theo màu chuẩn' if nrec else ''))

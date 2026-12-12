@@ -41,7 +41,8 @@ const res = CadConv.convert(db, { diag, sortKeys, offLayers, dxf: isDxf, zone })
 if (zone) console.log('lọc theo vùng: bỏ', res.zoneDropped, 'đối tượng' + (zone.shift ? `; dời lớp ${zone.shift[0]}, ${zone.shift[1]} m` : ''));
 console.log('che nền (wipeout)', res.polys.filter(p => p.p === -2).length, '· vùng', res.polys.length, '· đường', res.lines.length, '· chữ', res.texts.length, '· lớp CAD', res.layers.length);
 if (diag.badHatch && diag.badHatch.length) console.log('hatch lỗi', JSON.stringify(diag.badHatch).slice(0, 500));
-const { header, buf } = CadConv.pack(res, { name: name || path.basename(inp), src: path.basename(inp), crs: 'VN2000_105' });
+const { header, buf } = CadConv.pack(res, { name: name || path.basename(inp), src: path.basename(inp), crs: 'VN2000_105', grp: 1 });   // grp: kèm số khối (INSERT) của từng đối tượng
+delete header.grp;
 if (!header.nP && !header.nL) { console.error('Bản vẽ không có đối tượng nào ở Model'); process.exit(1); }
 const o = header.origin || [0, 0];
 if (o[0] < 100000 || o[0] > 900000 || o[1] < 900000 || o[1] > 2700000) console.log('CẢNH BÁO: tọa độ không giống VN-2000 tại Việt Nam:', o);

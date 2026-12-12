@@ -239,6 +239,8 @@
     const polys = []; // {l,c,p,rings:[Float64Array...], area}
     const lines = []; // {l,c,t,w,closed,pts}
     const texts = [];
+    // số thứ tự khối (INSERT) cấp ngoài cùng chứa đối tượng (0 = không nằm trong khối): công cụ tách triện dùng để lấy trọn một khối ký hiệu
+    let curG = 0, nG = 0;
     /* Lọc theo vùng (tọa độ bản vẽ gốc): zone.drop = bỏ đối tượng nằm gọn trong các khung; zone.keep = chỉ giữ đối tượng nằm
        gọn trong khung, trừ các khung zone.out và khung viền (rộng gần bằng cả khung giữ). zone.shift = dời cả lớp (ma trận gốc). */
     const Z = opt.zone || null, ZS = Z && Z.shift ? Z.shift : [0, 0];
@@ -261,7 +263,7 @@
     function addLine(li, c, lt, w, closed, pts, m) {
       if (pts.length < 4) return;
       tf(m, pts); if (!zoneOk(pts)) return;
-      lines.push({ l: li, c, t: lt, w, z: closed ? 1 : 0, pts });
+      lines.push({ l: li, c, t: lt, w, z: closed ? 1 : 0, pts, g: curG });
     }
     function ocsX(e, pts) { if (e.extrusionDirection && e.extrusionDirection.z < 0) for (let i = 0; i < pts.length; i += 2) pts[i] = -pts[i]; return pts; }
 
@@ -385,12 +387,12 @@
           let area = 0;
           rings.forEach((r, i) => { const a = Math.abs(ringArea(r)); area += kd[i] % 2 ? -a : a; });
           if (!zoneOk(...rings)) return;
-          polys.push({ l: li, c, p: patId(e, m), rings, area: Math.abs(area), h: e.handle });
+          polys.push({ l: li, c, p: patId(e, m), rings, area: Math.abs(area), h: e.handle, g: curG });
           break;
         }
         case 'SOLID': case 'TRACE': {
           const P = [e.corner1 || e.points?.[0], e.corner2 || e.points?.[1], e.corner4 || e.points?.[3], e.corner3 || e.points?.[2]].filter(Boolean);
-          if (P.length >= 3) { const r = []; for (const p of P) r.push(p.x, p.y); tf(m, r); if (zoneOk(r)) polys.push({ l: li, c, p: -1, rings: [r], area: Math.abs(ringArea(r)) }); }
+          if (P.length >= 3) { const r = []; for (const p of P) r.push(p.x, p.y); tf(m, r); if (zoneOk(r)) polys.push({ l: li, c, p: -1, rings: [r], area: Math.abs(ringArea(r)), g: curG }); }
           break;
         }
         case 'WIPEOUT': {
@@ -403,7 +405,7 @@
           if (cp.length === 2) { const A = cp[0], Bq = cp[1]; cp = [{ x: A.x, y: A.y }, { x: Bq.x, y: A.y }, { x: Bq.x, y: Bq.y }, { x: A.x, y: Bq.y }]; }
           const r = [];
           for (const q of cp) { const px = q.x + 0.5, py = sz.y - q.y - 0.5; r.push(P0.x + u.x * px + v.x * py, P0.y + u.y * px + v.y * py); }
-          if (r.length >= 6) { tf(m, r); if (zoneOk(r)) polys.push({ l: li, c, p: -2, rings: [r], area: 0, wl: lines.length }); }
+          if (r.length >= 6) { tf(m, r); if (zoneOk(r)) polys.push({ l: li, c, p: -2, rings: [r], area: 0, wl: lines.length, g: curG }); }
           break;
         }
         case 'LWPOLYLINE': {
@@ -444,7 +446,7 @@
           rot += mRot(m);
           const vmap = va === 3 ? 0 : va === 2 ? 1 : va === 1 ? 3 : 2; // 0 top,1 middle,2 baseline,3 bottom
           if (!zoneOk(pp)) return;
-          texts.push([pp[0], pp[1], (t.textHeight || 1) * s, rot, ha === 4 ? 4 : textHAlignTEXT(ha) + vmap * 3, c, str, fontFlags(styleFont.get(t.styleName), t.styleName), li, 1]);
+          texts.push([pp[0], pp[1], (t.textHeight || 1) * s, rot, ha === 4 ? 4 : textHAlignTEXT(ha) + vmap * 3, c, str, fontFlags(styleFont.get(t.styleName), t.styleName), li, 1, curG]);
           break;
         }
         case 'MTEXT': {
@@ -454,7 +456,7 @@
           rot += mRot(m);
           const ap = (e.attachmentPoint || 1) - 1; const hA = ap % 3, vA = Math.floor(ap / 3); // v: 0 top 1 mid 2 bottom
           if (!zoneOk(pp)) return;
-          texts.push([pp[0], pp[1], (e.textHeight || 1) * s, rot, hA + (vA === 0 ? 0 : vA === 1 ? 1 : 3) * 3, c, str, fontFlags(styleFont.get(e.styleName), e.styleName), li, e.lineSpacing || 1]);
+          texts.push([pp[0], pp[1], (e.textHeight || 1) * s, rot, hA + (vA === 0 ? 0 : vA === 1 ? 1 : 3) * 3, c, str, fontFlags(styleFont.get(e.styleName), e.styleName), li, e.lineSpacing || 1, curG]);
           break;
         }
         case 'INSERT': {
@@ -465,6 +467,7 @@
           const rot = e.rotation || 0, xs = e.xScale || 1, ys = e.yScale || 1;
           const sgn = (e.extrusionDirection && e.extrusionDirection.z < 0) ? -1 : 1;
           const nctx = { layer: lname, color: c, lt: e.lineType || ctx.lt };
+          const saveG = curG; if (!depth) curG = ++nG;
           for (let r = 0; r < rows; r++) for (let k = 0; k < cols; k++) {
             const ox = k * (e.columnSpacing || 0), oy = r * (e.rowSpacing || 0);
             const ca = Math.cos(rot), sa = Math.sin(rot);
@@ -479,6 +482,7 @@
             for (let q = p0; q < polys.length; q++) { const P = polys[q]; if (P.p === -2 && (P.we === undefined || small)) { P.we = polys.length; P.le = lines.length; } }
           }
           if (e.attribs) for (const a of e.attribs) emit(a, m, ctx, depth + 1);
+          curG = saveG;
           break;
         }
         default: break;
@@ -549,7 +553,7 @@
     lOff[nL] = ci;
     const wo = []; polys.forEach((p, i) => { if (p.p === -2) wo.push([i, p.wl, p.we === undefined ? i + 1 : p.we, p.le === undefined ? p.wl : p.le]); });
     const header = Object.assign({ v: 1, origin: [ox, oy], view: [view[0] - ox, view[1] - oy, view[2] - ox, view[3] - oy], layers: res.layers.map(l => [l.n, l.c]), pats: res.pats, lts: res.lts, nP, nL, nRings, nC,
-      texts: texts.map(t => [+(t[0] - ox).toFixed(2), +(t[1] - oy).toFixed(2), +t[2].toFixed(3), +t[3].toFixed(4), t[4], t[5], t[6], t[7], t[8], t[9]]) }, wo.length ? { wo } : {}, meta || {});
+      texts: texts.map(t => [+(t[0] - ox).toFixed(2), +(t[1] - oy).toFixed(2), +t[2].toFixed(3), +t[3].toFixed(4), t[4], t[5], t[6], t[7], t[8], t[9]].concat(meta && meta.grp ? [t[10] || 0] : [])) }, wo.length ? { wo } : {}, meta && meta.grp ? { pG: polys.map(p => p.g || 0), lG: lines.map(l => l.g || 0) } : {}, meta || {});
     return { header, buf };
   }
   function unpack(h, buf) {
