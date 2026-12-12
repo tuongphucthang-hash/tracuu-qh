@@ -308,6 +308,9 @@ def render_overview(lid):
     out = f'{WORK}/{lid}/ovr_png'; shutil.rmtree(out, ignore_errors=True); os.makedirs(out)
     with serve() as url, page(url, tiler=True, viewport=(800, 600), dpr=2) as (pg, errors):
         if not pg.evaluate(f'() => window.__QH.layers.some(l => l.id === {lid!r})'): die('trang không nạp được lớp ' + lid + ': ' + '; '.join(errors[:3]))
+        # lớp mặc định ẩn chỉ là "lớp chờ" (chưa tải): bật lên cho trang tải chỉ mục
+        pg.evaluate(f'() => window.__QH.show({lid!r}, true)')
+        pg.wait_for_function(f'() => {{ const l = window.__QH.layers.find(l => l.id === {lid!r}); return l && l.kind !== "stub" && l.tile; }}', timeout=120000)
         K = pg.evaluate(f'() => window.__QH.layers.find(l => l.id === {lid!r}).tile.ck.length')
         got = pg.evaluate(f'() => window.__QH.tiler.loadAll({lid!r})')
         if got != K: die(f'chỉ nạp được {got}/{K} gói tọa độ khi dựng ảnh tổng quan')

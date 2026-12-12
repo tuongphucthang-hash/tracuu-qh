@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-# Ghép nhiều bản vẽ sử dụng đất QHPK (DWG/DXF) thành MỘT lớp CAD của trang tra cứu.
+# Bộ lớp quy hoạch gồm nhiều bản vẽ (QHPK đang xin ý kiến, QHC xã Tây Bắc…): MỖI bản vẽ một lớp CAD riêng, trang gộp
+# các lớp cùng bộ vào MỘT thẻ (bật/tắt cả bộ hoặc từng phân khu/xã, nút "Triện" bật/tắt ký hiệu ô đất của cả bộ).
+# Thêm/bớt một bản vẽ chỉ dựng lại đúng lớp đó, các lớp khác giữ nguyên.
 # Mỗi bản vẽ: đọc → tìm ranh lập quy hoạch trong chính bản vẽ → cắt bỏ khung tên, chú giải, nền xung quanh →
-# đổi tên lớp CAD thành "Phân khu <mã> · <lớp gốc>" (trang nhóm theo phân khu, bật/tắt cả phân khu) → gộp.
+# tách triện (ký hiệu ô đất) sang lớp CAD "Triện · <lớp gốc>" (tools/lib/trien.py) → dựng lớp (qh.py cad).
 #
-#   python3 tools/ghep_qhpk.py them <MÃ> "<nhãn>" bản_vẽ.dwg [--lop-ranh "tên lớp ranh"] [--chon-ranh dan|lon] [--khong-cat] [--to-mau-chuan]
-#   python3 tools/ghep_qhpk.py bo   <MÃ>                      # bỏ một phân khu khỏi danh sách
-#   python3 tools/ghep_qhpk.py ds                             # xem danh sách các phân khu
-#   python3 tools/ghep_qhpk.py dung [--id qhpk_xyk]           # ghép tất cả rồi dựng lớp (qh.py cad)
+#   python3 tools/ghep_qhpk.py [--bo qhpk|qhc_tb] them <MÃ> "<nhãn>" bản_vẽ.dwg [--lop-ranh "tên lớp ranh"] [--chon-ranh dan|lon|tat] [--khong-cat]
+#   python3 tools/ghep_qhpk.py [--bo …] dung [--chi MÃ]      # dựng lớp cho từng bản vẽ (mặc định tất cả; --chi để dựng riêng bản vừa thêm/sửa)
+#   python3 tools/ghep_qhpk.py [--bo …] bo <MÃ>              # bỏ một bản vẽ khỏi bộ (gỡ luôn lớp của nó)
+#   python3 tools/ghep_qhpk.py [--bo …] ds                   # xem danh sách
+#   python3 tools/ghep_qhpk.py [--bo …] bo-tao <MÃ_BỘ> "<tên bộ>" --nhom "<nhóm trên trang>" --don-vi "Xã" --tien-to xa   # tạo bộ mới
 #
-# Bản đã cắt của từng phân khu lưu ở QH_WORK/qhpk/<MÃ>.json (KHÔNG đưa vào kho GitHub: kho công khai, bản vẽ chưa mã hóa).
-# Danh sách phân khu (mã, nhãn, tên lớp ranh, tên tệp nguồn) lưu ở tools/qhpk_parts.json (không có dữ liệu bản vẽ).
-# Muốn thêm phân khu mới vào lớp: chạy `them` với bản vẽ mới (các phân khu cũ cần có sẵn trong QH_WORK/qhpk/, nếu phiên mới
-# chưa có thì tải lại các bản vẽ từ thư mục Drive theo danh sách rồi chạy `them` cho từng bản).
+# Bộ mặc định `qhpk` (QHPK đang xin ý kiến): danh sách tools/qhpk_parts.json, bản cắt QH_WORK/qhpk/<MÃ>.json.gz.
+# Bộ khác `<bo>`: tools/<bo>_parts.json, QH_WORK/<bo>/. Bản cắt KHÔNG đưa vào kho GitHub (kho công khai, bản vẽ chưa mã hóa);
+# phiên mới chưa có bản cắt thì tải lại các bản vẽ từ thư mục Drive rồi chạy `lam-lai --thu-muc …`.
+# Danh sách mỗi bản vẽ có thể ghi thêm "trien": [lớp CAD ép là triện], "khong_trien": [lớp CAD không phải triện].
 import sys, os, io, json, gzip, base64, argparse, subprocess, collections
 import numpy as np
 
@@ -20,6 +23,16 @@ REPO = os.path.dirname(HERE)
 WORK = os.environ.get('QH_WORK', '/home/claude/qhwork')
 PARTS = f'{WORK}/qhpk'
 MANIFEST = f'{HERE}/qhpk_parts.json'
+BO = 'qhpk'
+# cấu hình mặc định của bộ QHPK (danh sách cũ chưa có trường "set")
+SET_QHPK = {'id': 'qhpk_xyk', 'name': 'QHPK đang xin ý kiến', 'group': 'Quy hoạch phân khu', 'unit': 'Phân khu', 'prefix': 'pk', 'z': 6,
+            'legend': 'data/legend/qhtt_trinh.jpg', 'thang': '12/2026'}
+
+
+def chon_bo(bo):
+    global PARTS, MANIFEST, BO
+    BO = bo
+    PARTS, MANIFEST = (f'{WORK}/qhpk', f'{HERE}/qhpk_parts.json') if bo == 'qhpk' else (f'{WORK}/{bo}', f'{HERE}/{bo}_parts.json')
 sys.path.insert(0, f'{HERE}/lib')
 from vdread import read  # noqa: E402
 from cad import varint_delta  # noqa: E402
@@ -29,7 +42,7 @@ WIN = (400000, 2250000, 700000, 2400000)
 GRAY = {0x505050, 0x828282, 0xbebebe, 0x808080, 0x969696, 0xc0c0c0}
 import re
 # lớp không in / khung bản vẽ: luôn bỏ
-LOP_BO = re.compile(r'khung|defpoint|viewport|vport|t[êe]n t[ưu] v[ấa]n', re.I)
+LOP_BO = re.compile(r'khung|defpoint|viewport|vport|t[êe]n t[ưu] v[ấa]n|^ten_hatch$', re.I)
 RANH_MAC_DINH = ['lapquyhoach', 'lap quy hoach', 'ranh qhpk', 'rg.qh', 'ranh giới lập quy hoạch', 'rgnc', 'rgqh', 'ranh gioi khu', 'khu quy hoach']
 
 
@@ -41,7 +54,24 @@ def die(m):
 
 
 def manifest():
-    return json.load(open(MANIFEST)) if os.path.exists(MANIFEST) else {'parts': []}
+    m = json.load(open(MANIFEST)) if os.path.exists(MANIFEST) else {'parts': []}
+    if 'set' not in m and BO == 'qhpk': m['set'] = dict(SET_QHPK)
+    return m
+
+
+def thu_tu(s):
+    """Khóa xếp theo vần tiếng Việt (Đ sau D, bỏ dấu thanh khi so)."""
+    import unicodedata
+    s = s.replace('Đ', 'D\uffff').replace('đ', 'd\uffff')
+    return ''.join(c for c in unicodedata.normalize('NFD', s) if not unicodedata.combining(c)).lower()
+
+
+def save_manifest(m):
+    json.dump(m, open(MANIFEST, 'w'), ensure_ascii=False, indent=1)
+
+
+def lop_id(st, code):
+    return st['prefix'] + '_' + re.sub(r'[^a-z0-9]+', '_', code.lower()).strip('_')
 
 
 # ---------- đọc bản vẽ thành danh sách đối tượng tuyệt đối ----------
@@ -240,8 +270,13 @@ def load_part(code):
 
 
 # ---------- ghép ----------
-def ghep(codes, out_json, name='QHPK đang xin ý kiến'):
+def ghep(codes, out_json, name='QHPK đang xin ý kiến', tien_to=True, cfg=None):
+    import trien
     parts = [load_part(c) for c in codes]
+    for d in parts:   # triện (ký hiệu ô đất) sang lớp riêng "Triện · …"
+        pc = (cfg or {}).get(d['code'], {})
+        r = trien.tach(d, pc.get('trien') or (), pc.get('khong_trien') or ())
+        print(f"  {d['label']} · triện: " + ('; '.join(f'{n} ({c}, {k} chữ, {g} nét/vùng)' for n, c, k, g in r) or 'không thấy'))
     # màu chuẩn cho bản chỉ có màu xám (nền sử dụng đất không kèm màu): lấy màu theo tên lớp từ các bản khác
     ref = collections.defaultdict(collections.Counter)
     for d in parts:
@@ -256,7 +291,8 @@ def ghep(codes, out_json, name='QHPK đang xin ý kiến'):
         used = {}
         def lay(i, recol=None):
             if i not in used:
-                e = list(d['layers'][i]); e[0] = f"Phân khu {label} · {e[0]}"
+                e = list(d['layers'][i])
+                if tien_to: e[0] = f"Phân khu {label} · {e[0]}"
                 used[i] = len(layers); layers.append(e)
             return used[i]
         nrec = 0
@@ -322,10 +358,11 @@ def cmd_them(a):
     part['recolor'] = bool(a.to_mau_chuan)
     save_part(a.code, a.label, part, os.path.basename(a.src), a.lop_ranh or [])
     os.remove(tmp)
-    m = manifest(); m['parts'] = [p for p in m['parts'] if p['code'] != a.code]
-    m['parts'].append({'code': a.code, 'label': a.label, 'src': os.path.basename(a.src), 'ranh': a.lop_ranh or [], 'chon_ranh': a.chon_ranh, 'cat': not a.khong_cat, 'to_mau_chuan': bool(a.to_mau_chuan), 'theo_noi_dung': bool(a.theo_noi_dung), 'lop_tat': a.lop_tat or []})
-    m['parts'].sort(key=lambda p: p['label'])
-    json.dump(m, open(MANIFEST, 'w'), ensure_ascii=False, indent=1)
+    m = manifest(); old = next((p for p in m['parts'] if p['code'] == a.code), {}); m['parts'] = [p for p in m['parts'] if p['code'] != a.code]
+    m['parts'].append({'code': a.code, 'label': a.label, 'src': os.path.basename(a.src), 'ranh': a.lop_ranh or [], 'chon_ranh': a.chon_ranh, 'cat': not a.khong_cat, 'to_mau_chuan': bool(a.to_mau_chuan), 'theo_noi_dung': bool(a.theo_noi_dung), 'lop_tat': a.lop_tat or [],
+                       **{k: old[k] for k in ('trien', 'khong_trien') if k in old}})
+    m['parts'].sort(key=lambda p: thu_tu(p['label']))
+    save_manifest(m)
     print(f"Đã lưu {a.code}: {len(part['P'])} vùng, {len(part['L'])} đường, {len(part['T'])} chữ (cắt {part['ncut']} vùng theo ranh)")
 
 
@@ -340,10 +377,20 @@ def cmd_lam_lai(a):
 
 def cmd_bo(a):
     m = manifest(); m['parts'] = [p for p in m['parts'] if p['code'] != a.code]
-    json.dump(m, open(MANIFEST, 'w'), ensure_ascii=False, indent=1)
+    save_manifest(m)
     p = f'{PARTS}/{a.code}.json.gz'
     if os.path.exists(p): os.remove(p)
+    lid = lop_id(m['set'], a.code)
+    from common import catalog
+    if any(c['id'] == lid for c in catalog()['layers']):
+        subprocess.run(['python3', f'{HERE}/qh.py', 'remove', '--id', lid])
     print('đã bỏ', a.code)
+
+
+def cmd_bo_tao(a):
+    m = manifest()
+    m['set'] = {'id': a.ma, 'name': a.ten, 'group': a.nhom, 'unit': a.don_vi, 'prefix': a.tien_to, 'z': a.z, 'legend': a.legend, 'thang': a.thang}
+    save_manifest(m); print('đã tạo bộ', a.ma, '→', MANIFEST)
 
 
 def cmd_ds(a):
@@ -352,19 +399,36 @@ def cmd_ds(a):
 
 
 def cmd_dung(a):
-    m = manifest(); codes = [p['code'] for p in m['parts']]
-    if not codes: die('chưa có phân khu nào')
-    os.makedirs(WORK, exist_ok=True); out = f'{WORK}/qhpk_ghep.json'
-    ghep(codes, out)
-    labels = [p['label'] for p in m['parts']]
-    sub = f"Ghép bản vẽ sử dụng đất {len(labels)} phân khu đang xin ý kiến: {', '.join(labels)} · CAD {a.thang}"
-    cmd = ['python3', f'{HERE}/qh.py', 'cad', out, '--id', a.id, '--name', a.ten, '--sub', sub, '--z', '6', '--hidden']
-    print(' '.join(cmd[:6]), '…'); r = subprocess.run(cmd)
-    sys.exit(r.returncode)
+    """Dựng mỗi bản vẽ một lớp CAD (id <tiền tố>_<mã>), ghi bộ vào danh sách lớp để trang gộp thành một thẻ."""
+    from common import catalog, save_catalog
+    m = manifest(); st = m['set']; parts = m['parts']
+    if not parts: die('chưa có bản vẽ nào')
+    if a.chi: parts = [p for p in parts if p['code'] in a.chi] or die('không có mã ' + ', '.join(a.chi))
+    cfg = {p['code']: p for p in m['parts']}
+    os.makedirs(WORK, exist_ok=True)
+    for p in parts:
+        print('==', p['label'])
+        out = f"{WORK}/{BO}_{p['code']}.json"; lid = lop_id(st, p['code'])
+        ghep([p['code']], out, name=f"{st['name']} · {p['label']}", tien_to=False, cfg=cfg)
+        sub = f"{st['unit']} {p['label']} · {p['src']} · CAD {st.get('thang', '')}".rstrip(' ·')
+        cmd = ['python3', f'{HERE}/qh.py', 'cad', out, '--id', lid, '--name', f"{st['name']} · {p['label']}", '--sub', sub, '--z', str(st.get('z', 6)), '--hidden', '--ovr']   # luôn có ảnh tổng quan: bật cả bộ ở zoom xa vẫn nhanh
+        if st.get('legend'): cmd += ['--legend', st['legend']]
+        r = subprocess.run(cmd)
+        if r.returncode: die('không dựng được lớp ' + lid)
+        os.remove(out)
+        cat = catalog(); c = next(x for x in cat['layers'] if x['id'] == lid)
+        c.update({'set': st['id'], 'short': p['label'], 'group': st['group']}); save_catalog(cat)
+    # bộ: tên, nhóm, thứ tự các lớp thành viên theo danh sách
+    cat = catalog(); sets = [s for s in cat.get('sets', []) if s['id'] != st['id']]
+    sets.append({'id': st['id'], 'name': st['name'], 'group': st['group'], 'unit': st['unit'], 'sub': st.get('sub') or f"{len(m['parts'])} {st['unit'].lower()} · CAD {st.get('thang', '')}".rstrip(' ·'),
+                 'members': [lop_id(st, p['code']) for p in m['parts']]})
+    cat['sets'] = sets; save_catalog(cat)
+    print(f"Xong bộ {st['id']}: {len(m['parts'])} lớp")
 
 
 if __name__ == '__main__':
-    ap = argparse.ArgumentParser(); sp = ap.add_subparsers(dest='c', required=True)
+    ap = argparse.ArgumentParser(); ap.add_argument('--bo', default='qhpk', help='bộ lớp: qhpk (mặc định) hoặc mã bộ khác, vd qhc_tb')
+    sp = ap.add_subparsers(dest='c', required=True)
     q = sp.add_parser('them'); q.add_argument('code'); q.add_argument('label'); q.add_argument('src')
     q.add_argument('--lop-ranh', action='append', metavar='TÊN_LỚP', help='lớp CAD chứa ranh lập quy hoạch (mặc định tự tìm)')
     q.add_argument('--chon-ranh', choices=['dan', 'lon', 'tat'], default='dan', help='nhiều vùng ranh: dan = vùng chứa nhiều đối tượng nhất (mặc định), lon = vùng lớn nhất, tat = hợp tất cả các vùng ranh (một bản vẽ có nhiều khu liền kề)')
@@ -376,5 +440,8 @@ if __name__ == '__main__':
     q = sp.add_parser('bo'); q.add_argument('code'); q.set_defaults(f=cmd_bo)
     q = sp.add_parser('lam-lai'); q.add_argument('--thu-muc', required=True, help='thư mục chứa các bản vẽ gốc (tên tệp như trong danh sách)'); q.set_defaults(f=cmd_lam_lai)
     q = sp.add_parser('ds'); q.set_defaults(f=cmd_ds)
-    q = sp.add_parser('dung'); q.add_argument('--id', default='qhpk_xyk'); q.add_argument('--ten', default='QHPK đang xin ý kiến'); q.add_argument('--thang', default='12/2026'); q.set_defaults(f=cmd_dung)
-    a = ap.parse_args(); a.f(a)
+    q = sp.add_parser('dung'); q.add_argument('--chi', action='append', metavar='MÃ', help='chỉ dựng lại các bản vẽ này'); q.set_defaults(f=cmd_dung)
+    q = sp.add_parser('bo-tao'); q.add_argument('ma'); q.add_argument('ten'); q.add_argument('--nhom', required=True); q.add_argument('--don-vi', default='Xã')
+    q.add_argument('--tien-to', required=True); q.add_argument('--z', type=int, default=6); q.add_argument('--legend', default='data/legend/qhtt_trinh.jpg'); q.add_argument('--thang', default='')
+    q.set_defaults(f=cmd_bo_tao)
+    a = ap.parse_args(); chon_bo(a.bo); a.f(a)

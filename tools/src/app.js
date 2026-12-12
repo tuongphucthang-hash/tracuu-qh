@@ -845,7 +845,9 @@ function ckNeed(LY, x0, y0, x1, y1, main) {
 // ảnh tổng quan dựng sẵn đúng kiểu hiển thị mặc định; đổi cách hiển thị thì vẽ trực tiếp
 function ovrCheck(LY) {
   const o = LY.tile && LY.tile.ovr && LY.tile.ovr.opt; if (!o) return (LY._ovr = false);
-  const h = LY.vd.hidden; const same = o.hidden.length === h.length && o.hidden.every((v, i) => !!v === !!h[i]);
+  // lớp triện (ký hiệu ô đất) ở zoom ảnh tổng quan (≤ 14) chỉ là chấm nhỏ: bật/tắt triện vẫn dùng ảnh tổng quan cho nhanh
+  const h = LY.vd.hidden, tr = LY._trI || (LY._trI = new Set(LY.vd.layers.filter(l => l.n.startsWith('Triện · ')).map(l => l.i)));
+  const same = o.hidden.length === h.length && o.hidden.every((v, i) => !!v === !!h[i] || tr.has(i));
   return (LY._ovr = same && (LY.hatchMode || 'cad') === o.mode && Math.abs((LY.fillA || 0) - (o.fillA || 0)) < 1e-6 && !!LY.showText === !!o.text);
 }
 /* Lúc mở trang: tải luôn các gói ảnh tổng quan của khung nhìn đầu, cùng lúc với chỉ mục lớp (trước đây phải chờ chỉ mục xong mới tải) */
@@ -1060,7 +1062,7 @@ function drawPyr(ctx, R, T, S, list, bms) {
   if (R.opaque) whiteToAlpha(ctx);
 }
 function vwSource() {
-  const fns = [ckDecode, hilbert, RIndex, rgba, hex, lum, canvasDash, drawVector, buildSym, patTint, famCanvas, drawPattern, drawPatternLines, drawTexts, dotOnly, rbGet, rbUnpin, rbTrim, drawPyr, whiteToAlpha];
+  const fns = [ckDecode, hilbert, RIndex, rgba, hex, lum, canvasDash, drawVector, buildSym, patTint, famCanvas, drawPattern, drawPatternLines, lblPick, drawTexts, dotOnly, rbGet, rbUnpin, rbTrim, drawPyr, whiteToAlpha];
   return `'use strict';const DPR=${DPR},PAT_MIN=${PAT_MIN},PAT_LW=${PAT_LW},PATC=new Map(),SANS=${JSON.stringify(SANS)},SERIF=${JSON.stringify(SERIF)};const colCache=new Map(),RB={m:new Map(),px:0,max:16e6};\n` + fns.map(f => f.toString()).join('\n') + `\n(${vwMain.toString()})();`;
 }
 function vwInit() {
@@ -1403,9 +1405,35 @@ function buildSym(vd) {
   }
   vd.pSym = pS; vd.lSym = lS;
 }
+/* Nhãn gọn (cờ 64, như tên xã/phường): cỡ 11–14 px; ở mỗi mức zoom chọn trước MỘT lần cho cả lớp những nhãn không đè nhau
+   (nhãn chữ to hơn ưu tiên trước), mọi ô bản đồ dùng chung kết quả nên nhãn ở mép ô không bị nửa có nửa không. */
+function lblPick(vd, s) {
+  const zk = Math.round(Math.log2(s) * 2) / 2, key = zk + '|' + vd.hidden.join('');
+  if (vd._lbl && vd._lbl.k === key) return vd._lbl.set;
+  const sc = 2 ** zk, L = [], zm = zk + 17.15, pad = zm < 11.5 ? 22 : zm < 13.5 ? 10 : 4;   // zm ≈ mức zoom bản đồ; zoom xa thì nhãn cách nhau rộng hơn cho thoáng
+  for (let i = 0; i < vd.texts.length; i++) {
+    const t = vd.texts[i]; if (!(t[7] & 64) || vd.hidden[t[8]] || t[2] <= 0) continue;
+    let fpx = t[2] * sc * 1.4; if (fpx < 3.5) continue; fpx = Math.min(14, Math.max(11, fpx));
+    const lines = String(t[6]).split('\n'), w = Math.max(...lines.map(x => x.length)) * fpx * 0.62 + pad, h = lines.length * fpx * 1.2 + pad;
+    const ha = t[4] % 3, va = Math.floor(t[4] / 3), x = t[0] * sc, y = -t[1] * sc;
+    const bx = ha === 0 ? x : ha === 1 ? x - w / 2 : x - w, by = va === 0 ? y : va === 1 ? y - h / 2 : y - h;
+    L.push([t[2], i, bx, by, bx + w, by + h]);
+  }
+  L.sort((p, q) => q[0] - p[0] || p[1] - q[1]);
+  const set = new Set(), ok = [];
+  for (const r of L) { if (ok.some(o => r[2] < o[4] && r[4] > o[2] && r[3] < o[5] && r[5] > o[3])) continue; ok.push(r); set.add(r[1]); }
+  vd._lbl = { k: key, set };
+  return set;
+}
 function drawTexts(ctx, T, vd, z, dark, wb, only) {
   const { a, b, c, d, e, f, s } = T; const [x0, y0, x1, y1] = T.bbox;
-  const ids = vd.idxT.search(x0, y0, x1, y1); ids.sort((p, q) => p - q);
+  const ids = vd.idxT.search(x0, y0, x1, y1);
+  /* nhãn tên giữ cỡ chữ cố định trên màn hình nên ở zoom xa rộng hơn kích thước thật: lấy thêm nhãn có gốc nằm ngoài ô một khoảng,
+     để nhãn vắt qua mép ô được vẽ đủ ở cả hai ô (trước đây bị cắt cụt, vd "XÃ TÂY PHI") */
+  if (vd._hasLbl === undefined) vd._hasLbl = vd.texts.some(t => t[7] & 88);
+  if (vd._hasLbl) { const M = 240 / s, seen = new Set(ids); for (const id of vd.idxT.search(x0 - M, y0 - M, x1 + M, y1 + M)) if (!seen.has(id) && vd.texts[id][7] & 88) ids.push(id); }
+  ids.sort((p, q) => p - q);
+  let pick = null;
   const inWo = (x, y) => { if (wb) for (let i = 0; i < wb.length; i += 4) if (x >= wb[i] && x <= wb[i + 2] && y >= wb[i + 1] && y <= wb[i + 3]) return true; return false; };
   for (const id of ids) {
     const t = vd.texts[id]; if (vd.hidden[t[8]]) continue;
@@ -1414,13 +1442,14 @@ function drawTexts(ctx, T, vd, z, dark, wb, only) {
     const fixed = t[2] < 0; if (fixed && z < 14) { if (t[7] & 4) dotOnly(ctx, a * t[0] + c * t[1] + e, b * t[0] + d * t[1] + f, tc); continue; }
     let fpx = fixed ? -t[2] : t[2] * s * 1.4;
     /* nhãn tên (cờ 8: 12–17 px, cờ 16: 13–24 px): giữ cỡ dễ đọc khi phóng to/thu nhỏ; thu quá nhỏ thì ẩn cho đỡ rối */
-    if (t[7] & 24) { if (fpx < 3.5) continue; fpx = t[7] & 16 ? Math.min(24, Math.max(13, fpx)) : Math.min(17, Math.max(12, fpx)); }
+    if (t[7] & 64) { if (!pick) pick = lblPick(vd, s); if (!pick.has(id)) continue; fpx = Math.min(14, Math.max(11, fpx)); }
+    else if (t[7] & 24) { if (fpx < 3.5) continue; fpx = t[7] & 16 ? Math.min(24, Math.max(13, fpx)) : Math.min(17, Math.max(12, fpx)); }
     if (fpx < 6 || fpx > 600) continue;
     const sx = a * t[0] + c * t[1] + e, sy = b * t[0] + d * t[1] + f;
     const rot = t[3]; const dx = a * Math.cos(rot) + c * Math.sin(rot), dy = b * Math.cos(rot) + d * Math.sin(rot);
     const ang = fixed ? 0 : Math.atan2(dy, dx);
     ctx.save(); ctx.translate(sx, sy); ctx.rotate(ang);
-    ctx.font = (t[7] & 2 ? '700 ' : '') + fpx.toFixed(1) + 'px ' + (t[7] & 1 ? SERIF : SANS);
+    ctx.font = (t[7] & 64 ? '600 ' : t[7] & 2 ? '700 ' : '') + fpx.toFixed(1) + 'px ' + (t[7] & 1 ? SERIF : SANS);
     const al = t[4]; const ha = al % 3, va = Math.floor(al / 3);
     ctx.textAlign = ha === 0 ? 'left' : ha === 1 ? 'center' : 'right';
     ctx.textBaseline = va === 0 ? 'top' : va === 1 ? 'middle' : va === 2 ? 'alphabetic' : 'bottom';
@@ -1433,7 +1462,7 @@ function drawTexts(ctx, T, vd, z, dark, wb, only) {
       ctx.fillStyle = hex(tc); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(lines[0], 0, fpx * 0.04); ctx.restore(); continue;
     }
     const light = lum(tc) > 0.72;
-    ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(2.2, fpx * 0.16); ctx.strokeStyle = light ? 'rgba(0,0,0,.6)' : 'rgba(255,255,255,.92)';
+    ctx.lineJoin = 'round'; ctx.lineWidth = t[7] & 64 ? 3 : Math.max(2.2, fpx * 0.16); ctx.strokeStyle = light ? 'rgba(0,0,0,.6)' : 'rgba(255,255,255,.92)';
     ctx.fillStyle = hex(tc);
     for (let i = 0; i < n; i++) { ctx.strokeText(lines[i], ox, off + i * lh); ctx.fillText(lines[i], ox, off + i * lh); }
     ctx.restore();
@@ -1639,13 +1668,15 @@ function applyLayerState(LY, st) {
 let LOADING = 0;
 function stubLayer(c, st) {
   return { id: c.id, name: (st && st.name) || c.name || c.id, sub: c.sub || '', kind: 'stub', builtIn: true, visible: false, opacity: c.opacity != null ? c.opacity : 0.85,
-    z: c.z, gl: null, cfg: c, group: c.group, parent: c.parent, short: c.short, legend: c.legend || '' };
+    z: c.z, gl: null, cfg: c, group: c.group, parent: c.parent, short: c.short, set: c.set, legend: c.legend || '' };
 }
 function loadStub(S) {
   if (S._p) return S._p;
   LOADING++; busy('Đang tải lớp ' + S.name + '…');
   return S._p = bootCad(S.cfg).then(LY => {
-    Object.assign(LY, { group: S.group, parent: S.parent, short: S.short, visible: true });
+    Object.assign(LY, { group: S.group, parent: S.parent, short: S.short, set: S.set, visible: true }); setApplyTo(LY);
+    const SS = setOf(LY), F = SS && setMembers(SS).find(l => l !== LY && l.visible && l.kind === 'vector');   // lớp trong bộ: theo độ đậm, hatch, chữ của lớp đang bật
+    if (F) { LY.opacity = F.opacity; LY.hatchMode = F.hatchMode; LY.showText = F.showText; }
     attachLayer(LY, layers.indexOf(S)); saveLayerState(LY); setAct(LY); if (CMP) cmpUpdate(); cmpFill();
     return LY;
   }, e => { console.error(e); toast('Không mở được lớp ' + S.name + ': ' + e.message, 8000); S._p = null; renderLayerList(); })
@@ -1687,6 +1718,12 @@ function setOpacity(LY, v, from) {
   if (from !== 'panel') { const r = document.querySelector(`#layers .lay[data-id="${CSS.escape(LY.id)}"] input[data-a=op]`); if (r) { r.value = v; r.nextElementSibling.textContent = Math.round(v * 100) + '%'; } }
   if (LY.id === ACT) opShow(v);
   clearTimeout(LY._st); LY._st = setTimeout(() => saveLayerState(LY), 400);
+  // lớp trong bộ (QHPK, QHC xã…): cả bộ cùng độ đậm, kể cả khi chỉnh bằng cột độ đậm bên phải
+  const S = from !== 'set' && setOf(LY);
+  if (S) {
+    for (const K of setMembers(S)) if (K !== LY && K.kind === 'vector') setOpacity(K, v, 'set');
+    const r = document.querySelector(`#layers .lay.set[data-set="${CSS.escape(S.id)}"] input[data-a=sop]`); if (r && from !== 'panel') { r.value = v; r.nextElementSibling.textContent = Math.round(v * 100) + '%'; }
+  }
 }
 (() => {
   const tr = $('#opTrack'), col = $('#opcol');
@@ -1747,22 +1784,96 @@ function layCard(LY) {
 }
 /* danh sách lớp chia nhóm (trường group trong danh sách lớp); lớp có parent hiện thành nút bật/tắt trong thẻ lớp cha */
 function renderLayerList() {
-  const el = $('#layers'), ids = new Set(layers.map(l => l.id)), grp = [], by = {};
+  const el = $('#layers'), ids = new Set(layers.map(l => l.id)), grp = [], by = {}, done = new Set();
   for (const LY of layers.slice().reverse()) {
     if (LY.parent && ids.has(LY.parent)) continue;
-    const g = LY.group || (LY.builtIn ? 'Lớp quy hoạch' : 'Lớp đã thêm');
-    if (!by[g]) { by[g] = []; grp.push(g); } by[g].push(LY);
+    const S = setOf(LY); if (S && done.has(S.id)) continue; if (S) done.add(S.id);
+    const g = (S && S.group) || LY.group || (LY.builtIn ? 'Lớp quy hoạch' : 'Lớp đã thêm');
+    if (!by[g]) { by[g] = []; grp.push(g); } by[g].push(S ? { S } : LY);
   }
-  el.innerHTML = grp.map(g => `<div class="grp"><h4>${esc(g)}</h4>${by[g].map(layCard).join('')}</div>`).join('');
+  el.innerHTML = grp.map(g => `<div class="grp"><h4>${esc(g)}</h4>${by[g].map(x => x.S ? setCard(x.S) : layCard(x)).join('')}</div>`).join('');
   opbarSync();
 }
+/* ---------- Bộ lớp (QHPK đang xin ý kiến, QHC xã…): mỗi phân khu/xã một lớp CAD riêng, gộp vào MỘT thẻ ----------
+   Bật/tắt cả bộ hoặc từng phân khu/xã; độ đậm, kiểu hatch, chữ, triện áp dụng chung cho các lớp trong bộ.
+   Triện (ký hiệu ô đất) nằm ở các lớp CAD tên "Triện · …" do công cụ ghép tách sẵn (tools/lib/trien.py). */
+let SETS = new Map();
+const TRIEN = 'Triện · ';
+function setOf(LY) { return LY && LY.set ? SETS.get(LY.set) : null; }
+function setMembers(S) { return S.members.map(id => layers.find(l => l.id === id)).filter(Boolean); }
+function setState(S) { return Object.assign({ trien: true }, store.get('set:' + S.id, {})); }
+function setSave(S, patch) { store.set('set:' + S.id, Object.assign(setState(S), patch)); }
+// đặt trạng thái triện của bộ cho một lớp thành viên (lúc lớp vừa tải, hoặc lúc bấm nút Triện); trả về true nếu có thay đổi
+function setApplyTo(LY) {
+  const S = setOf(LY); if (!S || !LY.vd) return false;
+  const v = setState(S).trien ? 0 : 1; let ch = false;
+  for (const l of LY.vd.layers) if (l.n.startsWith(TRIEN) && LY.vd.hidden[l.i] !== v) { LY.vd.hidden[l.i] = v; ch = true; }
+  return ch;
+}
+function setHasTrien(S) { return setMembers(S).some(L => L.kind !== 'stub' ? L.vd && L.vd.layers.some(l => l.n.startsWith(TRIEN)) : true); }
+function setCard(S) {
+  const M = setMembers(S), on = M.filter(l => l.visible), V = on.filter(l => l.kind === 'vector'), F = V[0] || null, st = setState(S);
+  const op = F ? F.opacity : (M[0] && M[0].opacity != null ? M[0].opacity : 0.85), hm = F ? (F.hatchMode || 'cad') : 'cad', txt = F ? !!F.showText : true;
+  const sub = on.length ? `Đang bật ${on.length}/${M.length} ${S.unit.toLowerCase()}` : (S.sub || '');
+  return `
+    <div class="lay set${on.length ? '' : ' off'}" data-set="${esc(S.id)}">
+      <div class="hd"><label class="tg" title="Bật/tắt cả bộ"><input type="checkbox" data-a="svis" ${on.length ? 'checked' : ''} aria-label="Bật tắt ${esc(S.name)}"><span></span></label>
+        <div class="nm" title="${esc(S.sub || '')}">${esc(S.name)}<small>${esc(sub)}</small></div></div>
+      <div class="subl" role="group" aria-label="${esc(S.unit)}">${M.map(k => `<button class="chip kid ${k.visible ? 'on' : ''}" data-a="kid" data-k="${esc(k.id)}" aria-pressed="${k.visible}" title="${esc(k.sub || '')}">${esc(k.short || k.name)}</button>`).join('')}</div>
+      <div class="op">Độ đậm <input type="range" min="0" max="1" step="0.01" value="${op}" data-a="sop" aria-label="Độ đậm của bộ lớp"><span>${Math.round(op * 100)}%</span></div>
+      <div class="acts">
+        <button class="chip" data-a="szoom">Phóng tới</button>
+        <button class="chip ${st.trien ? 'on' : ''}" data-a="strien" aria-pressed="${st.trien}" title="Ký hiệu ô đất (mã chức năng, chỉ tiêu) trên bản vẽ">Triện</button>
+        <button class="chip ${txt ? 'on' : ''}" data-a="stxt">Chữ</button>
+        ${M.some(l => l.legend || l.legUrl) ? `<button class="chip" data-a="sleg">Chú giải</button>` : ''}
+        <button class="chip" data-a="sall">Bật tất cả</button>
+      </div>
+      <div class="seg" role="group" aria-label="Kiểu hiển thị hatch"><span>Hatch</span>${[['cad', 'Như CAD'], ['mix', 'Tô nhạt + nét'], ['fill', 'Tô kín']].map(([m, t]) => `<button class="chip ${hm === m ? 'on' : ''}" data-a="shm" data-m="${m}" aria-pressed="${hm === m}">${t}</button>`).join('')}</div>
+    </div>`;
+}
+// bật cả bộ: lớp chưa tải thì tải (song song), xong mới vẽ lại thẻ
+function setShow(S, v) {
+  const M = setMembers(S), st = setState(S), F = M.find(l => l.visible && l.kind === 'vector');
+  for (const L of M) {
+    if (!!L.visible === v) continue;
+    if (v && F && L.kind === 'vector') { L.opacity = F.opacity; L.hatchMode = F.hatchMode; L.showText = F.showText; L.gl.setOpacity(L.opacity); }
+    setVisible(L, v);
+  }
+  renderLayerList();
+}
+// thay đổi chung cho mọi lớp đã tải của bộ (lớp chưa tải sẽ nhận theo lớp đầu tiên lúc bật)
+function setEach(S, fn) { for (const L of setMembers(S)) if (L.kind === 'vector') fn(L); }
+function setZoom(S) {
+  const V = setMembers(S).filter(l => l.visible && l.kind === 'vector');
+  if (!V.length) { toast('Bật ít nhất một ' + S.unit.toLowerCase() + ' để phóng tới.', 3000); return; }
+  let b = null;
+  for (const Y of V) { const v = Y.vd.extent(); const pts = [[v[0], v[1]], [v[2], v[3]]].map(([x, y]) => Geo.toWGS(Y.crs, x + Y.vd.ox, y + Y.vd.oy)); const lb = L.latLngBounds(pts); b = b ? b.extend(lb) : lb; }
+  if (b && b.isValid()) map.fitBounds(b, { padding: [30, 30] });
+}
+function setClick(S, a, btn, card) {
+  const M = setMembers(S);
+  if (a === 'szoom') setZoom(S);
+  if (a === 'sall') setShow(S, true);
+  if (a === 'strien') {
+    const on = !setState(S).trien; setSave(S, { trien: on }); btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', on);
+    for (const L of M) if (L.kind === 'vector' && setApplyTo(L)) { L.gl.redraw(); saveLayerState(L); }
+    toast(on ? 'Đã bật triện (ký hiệu ô đất)' : 'Đã tắt triện (ký hiệu ô đất)', 1800);
+  }
+  if (a === 'stxt') { const on = !btn.classList.contains('on'); btn.classList.toggle('on', on); setEach(S, L => { L.showText = on; if (L.visible) L.gl.redraw(); saveLayerState(L); }); }
+  if (a === 'shm') { card.querySelectorAll('[data-a=shm]').forEach(x => { x.classList.toggle('on', x === btn); x.setAttribute('aria-pressed', x === btn); }); setEach(S, L => { L.hatchMode = btn.dataset.m; if (L.visible) L.gl.redraw(); saveLayerState(L); }); }
+  if (a === 'sleg') { const L = M.find(l => l.visible && (l.legend || l.legUrl)) || M.find(l => l.kind === 'vector' && (l.legend || l.legUrl)); if (L) showLegend(L); else toast('Bật một ' + S.unit.toLowerCase() + ' để xem chú giải.', 3000); }
+}
 $('#layers').addEventListener('input', e => {
-  const card = e.target.closest('.lay'); if (!card) return; const LY = layers.find(l => l.id === card.dataset.id);
+  const card = e.target.closest('.lay'); if (!card) return;
+  if (card.dataset.set) { const S = SETS.get(card.dataset.set); if (S && e.target.dataset.a === 'sop') { const v = +e.target.value; setEach(S, L => setOpacity(L, v, 'set')); e.target.nextElementSibling.textContent = Math.round(v * 100) + '%'; } return; }
+  const LY = layers.find(l => l.id === card.dataset.id);
   if (e.target.dataset.a === 'op') { if (ACT !== LY.id && LY.visible) setAct(LY); setOpacity(LY, +e.target.value, 'panel'); e.target.nextElementSibling.textContent = Math.round(LY.opacity * 100) + '%'; }
   if (e.target.dataset.cadsearch != null) fillCad(LY, card.querySelector('[data-cad]'), e.target.value);
 });
 $('#layers').addEventListener('change', e => {
-  const card = e.target.closest('.lay'); if (!card) return; const LY = layers.find(l => l.id === card.dataset.id);
+  const card = e.target.closest('.lay'); if (!card) return;
+  if (card.dataset.set) { const S = SETS.get(card.dataset.set); if (S && e.target.dataset.a === 'svis') setShow(S, e.target.checked); return; }
+  const LY = layers.find(l => l.id === card.dataset.id);
   const a = e.target.dataset.a;
   if (a === 'vis') setVisible(LY, e.target.checked);
   if (a === 'cl') { LY.vd.hidden[+e.target.dataset.i] = e.target.checked ? 0 : 1; afterCadChange(LY, card); }
@@ -1773,7 +1884,13 @@ $('#layers').addEventListener('click', e => {
   const nm = e.target.closest('.lay .nm'); if (nm) { const L = layers.find(l => l.id === nm.closest('.lay').dataset.id); if (L && L.visible) setAct(L); }
   const btn = e.target.closest('button'); if (!btn) return;
   const card = btn.closest('.lay'); const LY = layers.find(l => l.id === card.dataset.id); const a = btn.dataset.a;
-  if (a === 'kid') { const K = layers.find(l => l.id === btn.dataset.k); if (K) setVisible(K, !K.visible); return; }
+  if (a === 'kid') {
+    const K = layers.find(l => l.id === btn.dataset.k); if (!K) return;
+    const S = setOf(K), F = S && setMembers(S).find(l => l.visible && l.kind === 'vector' && l !== K);
+    if (F && !K.visible && K.kind === 'vector') { K.opacity = F.opacity; K.hatchMode = F.hatchMode; K.showText = F.showText; K.gl.setOpacity(K.opacity); }
+    setVisible(K, !K.visible); if (S) renderLayerList(); return;
+  }
+  if (card.dataset.set) { const S = SETS.get(card.dataset.set); if (S) setClick(S, a, btn, card); return; }
   if (a === 'zoom') zoomTo(LY);
   if (a === 'cad') { const box = card.querySelector('[data-cad]'); box.classList.toggle('on'); if (box.classList.contains('on')) { box.innerHTML = `<input type="search" data-cadsearch placeholder="Lọc theo tên lớp hoặc loại đất" aria-label="Lọc lớp CAD"><div data-list></div>`; fillCad(LY, box, ''); } }
   if (a === 'hm') { LY.hatchMode = btn.dataset.m; card.querySelectorAll('[data-a=hm]').forEach(x => { x.classList.toggle('on', x === btn); x.setAttribute('aria-pressed', x === btn); }); LY.gl.redraw(); saveLayerState(LY); }
@@ -2999,6 +3116,11 @@ async function bootCad(c) {
     ex = CadConv.expand(d.header, raw.buffer);
   }
   const meta = { id: c.id, name: c.name || c.id, sub: c.sub || '', builtIn: true, crs: c.crs || HN };
+  // nhãn gọn (danh sách lớp ghi "gon": [lớp CAD], vd tên xã/phường): cỡ nhỏ, không đậm, nhãn chồng nhau thì bỏ bớt (xem lblPick)
+  if (c.gon && ex.header.texts && ex.header.layers) {
+    const G = new Set(c.gon), ix = new Set(); ex.header.layers.forEach((l, i) => { if (G.has(l[0])) ix.add(i); });
+    for (const t of ex.header.texts) if (ix.has(t[8])) t[7] = (t[7] & ~2) | 8 | 64;
+  }
   let LY;
   if (ex.header.tile) { const d = tiledData(ex.header, new Uint8Array(ex.buf)); LY = vectorLayer(meta, ex.header, d.buf, d); LY.tbase = dir; tiledInit(LY, ex.header, d); LY.tile.odir = ovrDir(c.ovr); }
   else LY = vectorLayer(meta, ex.header, ex.buf);
@@ -3022,6 +3144,7 @@ async function boot() {
   /* Các lớp dựng sẵn: đọc từ danh sách lớp (data/layers.bin); không có danh sách thì dùng 2 lớp gốc */
   busy('Đang tải các lớp quy hoạch…');
   const cat = (await loadCatalog()) || CAT0;
+  SETS = new Map((cat.sets || []).map(S => [S.id, S]));
   if (ENC) await catalogKeys(cat);
   catalogVersions(cat);
   for (const c of cat.layers || []) if (c.kind === 'cad' && !c.off) { prefetchOvr(c); previewOvr(c); }
@@ -3030,7 +3153,7 @@ async function boot() {
   const jobs = (cat.layers || []).filter(c => !c.off).map(c => lazy(c) ? Promise.resolve(stubLayer(c, store.get('lay:' + c.id))) : (c.kind === 'cad' ? bootCad : c.kind === 'xyz' ? bootXyz : bootRaster)(c).catch(e => { console.error(e); toast('Không mở được lớp ' + (c.name || c.id) + ': ' + e.message, 8000); return null; }));
   const ids = (cat.layers || []).filter(c => !c.off).map(c => c.id);
   const cfg = Object.fromEntries((cat.layers || []).map(c => [c.id, c]));
-  for (let i = 0; i < jobs.length; i++) { const LY = await jobs[i]; if (LY) { const c = cfg[ids[i]]; Object.assign(LY, { group: c.group, parent: c.parent, short: c.short }); if (LY.kind === 'stub') { layers.push(LY); renderLayerList(); } else attachLayer(LY); } dropPreview(ids[i], LY); }
+  for (let i = 0; i < jobs.length; i++) { const LY = await jobs[i]; if (LY) { const c = cfg[ids[i]]; Object.assign(LY, { group: c.group, parent: c.parent, short: c.short, set: c.set }); setApplyTo(LY); if (LY.kind === 'stub') { layers.push(LY); renderLayerList(); } else attachLayer(LY); } dropPreview(ids[i], LY); }
   /* Lớp đã thêm trước đây */
   try {
     const recs = (await IDB.all()) || [];

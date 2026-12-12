@@ -160,6 +160,8 @@ def save_catalog(cat):
     with open(f'{REPO}/data/layers.json', 'w', encoding='utf-8') as f:
         f.write('{"v":1,"layers":[\n' + ',\n'.join(json.dumps(c, ensure_ascii=False, separators=(',', ':')) for c in cat['layers']) + '\n]')
         if cat.get('bases'): f.write(',"bases":' + json.dumps(cat['bases'], ensure_ascii=False, separators=(',', ':')))
+        # bộ lớp (QHPK đang xin ý kiến, QHC xã…): trang gộp các lớp thành viên vào một thẻ
+        if cat.get('sets'): f.write(',"sets":' + json.dumps(cat['sets'], ensure_ascii=False, separators=(',', ':')))
         f.write('}\n')
 
 

@@ -1,0 +1,147 @@
+{
+ "parts": [
+  {
+   "code": "ba_vi",
+   "label": "Ba Vì",
+   "src": "ba_vi.dwg",
+   "ranh": [
+    "BV_Rg_lapquyhoach"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": []
+  },
+  {
+   "code": "bat_bat",
+   "label": "Bất Bạt",
+   "src": "bat_bat.dwg",
+   "ranh": [
+    "4 - Ranh giới QH"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": []
+  },
+  {
+   "code": "co_do",
+   "label": "Cổ Đô",
+   "src": "co_do.dwg",
+   "ranh": [
+    "BV_Rg_capxa",
+    "BV_Rg_captinh"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": []
+  },
+  {
+   "code": "doai_phuong",
+   "label": "Đoài Phương",
+   "src": "doai_phuong.dwg",
+   "ranh": [
+    "IPU_Ranh giới lập quy hoạch"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": []
+  },
+  {
+   "code": "hat_mon",
+   "label": "Hát Môn",
+   "src": "hat_mon.dwg",
+   "ranh": [
+    "RGNCQH"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": []
+  },
+  {
+   "code": "phuc_loc",
+   "label": "Phúc Lộc",
+   "src": "phuc_loc.dwg",
+   "ranh": [
+    "RG XA"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": []
+  },
+  {
+   "code": "quang_oai",
+   "label": "Quảng Oai",
+   "src": "quang_oai.dwg",
+   "ranh": [
+    "BV_Rg_lapquyhoach"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": []
+  },
+  {
+   "code": "suoi_hai",
+   "label": "Suối Hai",
+   "src": "suoi_hai.dwg",
+   "ranh": [
+    "BV_Rg_capxa",
+    "BV_Rg_captinh"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": []
+  },
+  {
+   "code": "vat_lai",
+   "label": "Vật Lại",
+   "src": "vat_lai.dwg",
+   "ranh": [
+    "5_RanhGioi"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": []
+  },
+  {
+   "code": "yen_bai",
+   "label": "Yên Bài",
+   "src": "yen_bai.dwg",
+   "ranh": [
+    "BV_Rg_capxa",
+    "BV_Rg_captinh"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": []
+  }
+ ],
+ "set": {
+  "id": "qhc_tb",
+  "name": "QHC xã Tây Bắc",
+  "group": "Quy hoạch chung xã",
+  "unit": "Xã",
+  "prefix": "xa",
+  "z": 6,
+  "legend": "data/legend/qhtt_trinh.jpg",
+  "thang": "12/2026"
+ }
+}

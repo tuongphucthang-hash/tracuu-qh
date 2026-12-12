@@ -111,6 +111,18 @@
    "theo_noi_dung": false
   },
   {
+   "code": "SD",
+   "label": "SĐ",
+   "src": "SD.dwg",
+   "ranh": [
+    "BV_Rg_lapquyhoach"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false
+  },
+  {
    "code": "SH1",
    "label": "SH-1",
    "src": "SH1.dwg",
@@ -133,9 +145,9 @@
    "theo_noi_dung": true
   },
   {
-   "code": "SD",
-   "label": "SĐ",
-   "src": "SD.dwg",
+   "code": "TD",
+   "label": "Tây Đằng",
+   "src": "TD.dwg",
    "ranh": [
     "BV_Rg_lapquyhoach"
    ],
@@ -152,18 +164,6 @@
     "ND_RanhGioiPhanKhu"
    ],
    "chon_ranh": "lon",
-   "cat": true,
-   "to_mau_chuan": false,
-   "theo_noi_dung": false
-  },
-  {
-   "code": "TD",
-   "label": "Tây Đằng",
-   "src": "TD.dwg",
-   "ranh": [
-    "BV_Rg_lapquyhoach"
-   ],
-   "chon_ranh": "dan",
    "cat": true,
    "to_mau_chuan": false,
    "theo_noi_dung": false
@@ -192,5 +192,15 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false
   }
- ]
+ ],
+ "set": {
+  "id": "qhpk_xyk",
+  "name": "QHPK đang xin ý kiến",
+  "group": "Quy hoạch phân khu",
+  "unit": "Phân khu",
+  "prefix": "pk",
+  "z": 6,
+  "legend": "data/legend/qhtt_trinh.jpg",
+  "thang": "12/2026"
+ }
 }

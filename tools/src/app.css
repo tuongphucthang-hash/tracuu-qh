@@ -377,3 +377,6 @@ body.in3d .leaflet-control-container{display:none}
 /* ô quy hoạch không mờ dần: bỏ will-change của Leaflet (mỗi ô thành một lớp ghép riêng, ô trống cũng vậy) */
 .leaflet-fade-anim .qh-tile{will-change:auto}
 .qh-empty{pointer-events:none}
+/* ---- bộ lớp gộp một thẻ (QHPK đang xin ý kiến, QHC xã…) 12/2026 ---- */
+.lay.set .subl{padding-left:10px}
+.lay.set.off .subl{padding-top:2px}
