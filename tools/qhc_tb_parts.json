@@ -80,6 +80,19 @@
    "lop_tat": []
   },
   {
+   "code": "phuc_tho",
+   "label": "Phúc Thọ",
+   "src": "phuc_tho.dwg",
+   "ranh": [
+    "BV_Rg_lapquyhoach"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": []
+  },
+  {
    "code": "quang_oai",
    "label": "Quảng Oai",
    "src": "quang_oai.dwg",

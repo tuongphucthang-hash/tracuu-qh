@@ -148,11 +148,13 @@
    "code": "ST4",
    "label": "ST4",
    "src": "ST4.dwg",
-   "ranh": [],
+   "ranh": [
+    "BV_Rg_lapquyhoach"
+   ],
    "chon_ranh": "dan",
    "cat": true,
-   "to_mau_chuan": true,
-   "theo_noi_dung": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
    "lop_tat": []
   },
   {
@@ -200,6 +202,19 @@
    "src": "XN.dwg",
    "ranh": [
     "@-RGQH"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": []
+  },
+  {
+   "code": "XMMR",
+   "label": "Xuân Mai MR",
+   "src": "XMMR.dwg",
+   "ranh": [
+    "BV_Rg_lapquyhoach"
    ],
    "chon_ranh": "dan",
    "cat": true,

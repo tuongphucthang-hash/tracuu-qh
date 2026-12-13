@@ -380,3 +380,12 @@ body.in3d .leaflet-control-container{display:none}
 /* ---- bộ lớp gộp một thẻ (QHPK đang xin ý kiến, QHC xã…) 12/2026 ---- */
 .lay.set .subl{padding-left:10px}
 .lay.set.off .subl{padding-top:2px}
+/* ---- kéo đổi thứ tự lớp, nhóm; tra cứu gọn (12/2026) ---- */
+.grip{flex:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:28px;margin-left:-4px;color:#a4a9a0;font-size:15px;line-height:1;cursor:grab;touch-action:none;user-select:none;border-radius:6px}
+.grip:hover,.grip:focus-visible{color:var(--accent);background:#eef1ea;outline:none}
+.grp h4 .grip{height:20px;margin:0 2px 0 -2px;vertical-align:-4px}
+.lay.dragging,.grp.dragging{position:relative;z-index:5;box-shadow:0 8px 22px rgba(0,0,0,.22);opacity:.96;cursor:grabbing}
+.lay.drop-b,.grp.drop-b{box-shadow:0 -3px 0 0 var(--accent2)}
+.grp.drop-end > .lay:last-of-type,#layers.drop-end > .grp:last-child{box-shadow:0 3px 0 0 var(--accent2)}
+#info .blk h4{font-size:16px;color:var(--ink);font-weight:700;line-height:1.3;margin-bottom:8px}
+#info .blk h4 small{display:block;font-size:12px;font-weight:600;color:var(--accent);margin-bottom:1px}
