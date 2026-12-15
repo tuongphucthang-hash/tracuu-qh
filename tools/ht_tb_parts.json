@@ -12,7 +12,37 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "bo_nen": true
+   "bo_nen": true,
+   "gon": true
+  },
+  {
+   "code": "co_do",
+   "label": "Cổ Đô",
+   "src": "co_do.dwg",
+   "ranh": [
+    "BV_Rg_capxa",
+    "BV_Rg_captinh"
+   ],
+   "chon_ranh": "lo",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "bo_nen": true,
+   "gon": true
+  },
+  {
+   "code": "hat_mon",
+   "label": "Hát Môn",
+   "src": "hat_mon.dwg",
+   "ranh": [],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": true,
+   "lop_tat": [],
+   "bo_nen": true,
+   "gon": true
   },
   {
    "code": "phuc_loc",
@@ -25,7 +55,8 @@
    "cat": true,
    "to_mau_chuan": false,
    "theo_noi_dung": false,
-   "lop_tat": []
+   "lop_tat": [],
+   "gon": true
   },
   {
    "code": "quang_oai",
@@ -39,7 +70,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "bo_nen": true
+   "bo_nen": true,
+   "gon": true
   },
   {
    "code": "suoi_hai",
@@ -53,7 +85,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "bo_nen": true
+   "bo_nen": true,
+   "gon": true
   },
   {
    "code": "vat_lai",
@@ -67,7 +100,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "bo_nen": true
+   "bo_nen": true,
+   "gon": true
   },
   {
    "code": "yen_bai",
@@ -81,7 +115,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "bo_nen": true
+   "bo_nen": true,
+   "gon": true
   }
  ],
  "set": {

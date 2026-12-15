@@ -5,7 +5,7 @@
 # Mỗi bản vẽ: đọc → tìm ranh lập quy hoạch trong chính bản vẽ → cắt bỏ khung tên, chú giải, nền xung quanh →
 # tách triện (ký hiệu ô đất) sang lớp CAD "Triện · <lớp gốc>" (tools/lib/trien.py) → dựng lớp (qh.py cad).
 #
-#   python3 tools/ghep_qhpk.py [--bo qhpk|qhc_tb] them <MÃ> "<nhãn>" bản_vẽ.dwg [--lop-ranh "tên lớp ranh"] [--chon-ranh dan|lon|tat|lo] [--khong-cat] [--bo-nen]
+#   python3 tools/ghep_qhpk.py [--bo qhpk|qhc_tb] them <MÃ> "<nhãn>" bản_vẽ.dwg [--lop-ranh "tên lớp ranh"] [--chon-ranh dan|lon|tat|lo] [--khong-cat] [--bo-nen] [--gon]
 #   python3 tools/ghep_qhpk.py [--bo …] dung [--chi MÃ]      # dựng lớp cho từng bản vẽ (mặc định tất cả; --chi để dựng riêng bản vừa thêm/sửa)
 #   python3 tools/ghep_qhpk.py [--bo …] bo <MÃ>              # bỏ một bản vẽ khỏi bộ (gỡ luôn lớp của nó)
 #   python3 tools/ghep_qhpk.py [--bo …] ds                   # xem danh sách
@@ -355,6 +355,37 @@ def ghep(codes, out_json, name='QHPK đang xin ý kiến', tien_to=True, cfg=Non
     return hdr
 
 
+def gon(part, ranh_names, tol=0.3, min_area=2.0, close=0.25):
+    """Lớp nhẹ (hiện trạng): gộp các vùng liền nhau cùng lớp, cùng màu; bỏ mẫu hatch (tô đặc), bỏ chữ, bỏ mọi nét trừ ranh."""
+    import shapely
+    from shapely.geometry import Polygon, MultiPolygon
+    from shapely.ops import unary_union
+    groups = collections.OrderedDict()
+    for (li, col, pat), rs in part['P']:
+        g = None
+        for r in rs:
+            r = np.asarray(r)
+            if len(r) < 3: continue
+            q = shapely.make_valid(Polygon(r))
+            g = q if g is None else g.symmetric_difference(q)
+        if g is not None and not g.is_empty: groups.setdefault((li, col), []).append(g)
+    P = []
+    for (li, col), gs in groups.items():
+        u = unary_union([g.buffer(close, join_style=2) for g in gs]).buffer(-close, join_style=2).simplify(tol, preserve_topology=True)   # khép khe hở nhỏ giữa các ô
+        ps = [u] if isinstance(u, Polygon) else [x for x in getattr(u, 'geoms', []) if isinstance(x, (Polygon, MultiPolygon))]
+        ps = [y for x in ps for y in (x.geoms if isinstance(x, MultiPolygon) else [x])]
+        for q in ps:
+            if q.area < min_area: continue
+            rings = [np.asarray(q.exterior.coords)] + [np.asarray(i.coords) for i in q.interiors if Polygon(i).area >= min_area]
+            P.append(((li, col, -1), rings))
+    names = set(ranh_names or [])
+    L = [(m, c) for m, c in part['L'] if part['layers'][m[0]][0] in names]
+    n0 = (len(part['P']), len(part['L']), len(part['T']))
+    part.update(P=P, L=L, T=[], Pg=[0] * len(P), Lg=[0] * len(L), pats=[])
+    print(f"  lớp nhẹ: {n0[0]} → {len(P)} vùng (gộp cùng lớp, cùng màu; tô đặc), {n0[1]} → {len(L)} đường (chỉ giữ ranh), bỏ {n0[2]} chữ")
+    return part
+
+
 # ---------- lệnh ----------
 def cmd_them(a):
     os.makedirs(PARTS, exist_ok=True); tmp = f'{PARTS}/_{a.code}.vd.json'
@@ -373,11 +404,12 @@ def cmd_them(a):
         print(f"  bỏ nền: {len(bo_them)} lớp CAD chỉ có nét (địa hình, đường, nhà…): " + ', '.join(sorted(h['layers'][i][0] for i in bo_them))[:600])
     part = cat_ban_ve(h, A, R, bo_them)
     part['recolor'] = bool(a.to_mau_chuan)
+    if getattr(a, 'gon', False): gon(part, a.lop_ranh)
     save_part(a.code, a.label, part, os.path.basename(a.src), a.lop_ranh or [])
     os.remove(tmp)
     m = manifest(); old = next((p for p in m['parts'] if p['code'] == a.code), {}); m['parts'] = [p for p in m['parts'] if p['code'] != a.code]
     m['parts'].append({'code': a.code, 'label': a.label, 'src': os.path.basename(a.src), 'ranh': a.lop_ranh or [], 'chon_ranh': a.chon_ranh, 'cat': not a.khong_cat, 'to_mau_chuan': bool(a.to_mau_chuan), 'theo_noi_dung': bool(a.theo_noi_dung), 'lop_tat': a.lop_tat or [],
-                       **({'bo_nen': True} if getattr(a, 'bo_nen', False) else {}), **{k: old[k] for k in ('trien', 'khong_trien') if k in old}})
+                       **({'bo_nen': True} if getattr(a, 'bo_nen', False) else {}), **({'gon': True} if getattr(a, 'gon', False) else {}), **{k: old[k] for k in ('trien', 'khong_trien') if k in old}})
     m['parts'].sort(key=lambda p: thu_tu(p['label']))
     save_manifest(m)
     print(f"Đã lưu {a.code}: {len(part['P'])} vùng, {len(part['L'])} đường, {len(part['T'])} chữ (cắt {part['ncut']} vùng theo ranh)")
@@ -388,7 +420,7 @@ def cmd_lam_lai(a):
     for p in manifest()['parts']:
         ns = argparse.Namespace(code=p['code'], label=p['label'], src=os.path.join(a.thu_muc, p['src']), lop_ranh=p['ranh'] or None,
                                 chon_ranh=p.get('chon_ranh', 'dan'), khong_cat=not p.get('cat', True), to_mau_chuan=p.get('to_mau_chuan', False),
-                                theo_noi_dung=p.get('theo_noi_dung', False), lop_tat=p.get('lop_tat') or None, bo_nen=p.get('bo_nen', False))
+                                theo_noi_dung=p.get('theo_noi_dung', False), lop_tat=p.get('lop_tat') or None, bo_nen=p.get('bo_nen', False), gon=p.get('gon', False))
         print('==', p['label']); cmd_them(ns)
 
 
@@ -449,6 +481,7 @@ if __name__ == '__main__':
     q = sp.add_parser('them'); q.add_argument('code'); q.add_argument('label'); q.add_argument('src')
     q.add_argument('--lop-ranh', action='append', metavar='TÊN_LỚP', help='lớp CAD chứa ranh lập quy hoạch (mặc định tự tìm)')
     q.add_argument('--chon-ranh', choices=['dan', 'lon', 'tat', 'lo'], default='dan', help='nhiều vùng ranh: dan = vùng chứa nhiều đối tượng nhất (mặc định), lon = vùng lớn nhất, tat = hợp tất cả các vùng ranh (một bản vẽ có nhiều khu liền kề), lo = nét ranh hở nhiều đoạn: lấy vùng bên trong các nét')
+    q.add_argument('--gon', action='store_true', help='lớp nhẹ (hiện trạng): gộp vùng liền nhau cùng lớp, cùng màu, tô đặc không mẫu hatch, bỏ chữ, bỏ mọi nét trừ ranh')
     q.add_argument('--bo-nen', action='store_true', help='không lấy nền: bỏ các lớp CAD chỉ có nét, không có vùng tô (địa hình, đường, nhà, đường điện…), giữ lớp ranh')
     q.add_argument('--khong-cat', action='store_true', help='không cắt theo ranh (giữ mọi đối tượng trong cửa sổ Hà Nội)')
     q.add_argument('--lop-tat', action='append', metavar='TÊN_LỚP', help='lớp CAD đang tắt trong bản vẽ nhưng vẫn lấy (vd. hatch đất quy hoạch bị tắt nhầm)')
