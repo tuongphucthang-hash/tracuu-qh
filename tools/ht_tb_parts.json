@@ -59,6 +59,21 @@
    "gon": true
   },
   {
+   "code": "phuc_tho",
+   "label": "Phúc Thọ",
+   "src": "phuc_tho.dwg",
+   "ranh": [
+    "BV_Rg_lapquyhoach"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "bo_nen": true,
+   "gon": true
+  },
+  {
    "code": "quang_oai",
    "label": "Quảng Oai",
    "src": "quang_oai.dwg",
@@ -125,7 +140,7 @@
   "group": "Quy hoạch chung xã",
   "unit": "Xã",
   "prefix": "htxa",
-  "z": 6,
+  "z": 7,
   "legend": "",
   "thang": "12/2026"
  }

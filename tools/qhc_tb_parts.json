@@ -11,7 +11,10 @@
    "cat": true,
    "to_mau_chuan": false,
    "theo_noi_dung": false,
-   "lop_tat": []
+   "lop_tat": [
+    "QHDH_DAT_DD_Honhop",
+    "D-DUONG TINH"
+   ]
   },
   {
    "code": "bat_bat",
