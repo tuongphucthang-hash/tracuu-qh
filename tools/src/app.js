@@ -1710,6 +1710,7 @@ function opShow(v) {
 function opbarSync() {
   const col = $('#opcol'), L = actLayer(); col.classList.toggle('on', !!L);
   document.querySelectorAll('#layers .lay').forEach(c => { c.classList.toggle('act', !!L && (c.dataset.id === L.id || (!!c.dataset.set && c.dataset.set === L.set))); const l = layers.find(x => x.id === c.dataset.id); c.classList.toggle('off', !!l && !l.visible); }); // lớp tắt: thẻ thu gọn
+  document.querySelectorAll('#layers > .grp > h4 small[data-n]').forEach(m => { const t = grpNote(m.closest('.grp').querySelectorAll(':scope > .lay:not(.off)').length, +m.dataset.n); if (m.textContent !== t) m.textContent = t; });
   document.querySelectorAll('#layers [data-a=kid]').forEach(b => { const k = layers.find(x => x.id === b.dataset.k); const on = !!k && k.visible; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   if (!L) return;
   const v = visUnits(), b = $('#opLay'), nm = unitName(L);
@@ -1826,10 +1827,41 @@ function applyOrder(G) {
 function saveOrder(G) { store.set('order', { g: G.map(x => x.g), u: G.flatMap(x => x.units.map(u => u.key)) }); }
 function renderLayerList() {
   const el = $('#layers'), G = orderGroups();
-  el.innerHTML = G.map(x => `<div class="grp" data-g="${esc(x.g)}"><h4>${G.length > 1 ? '<span class="grip" data-drag="g" tabindex="0" role="button" aria-label="Kéo để đưa cả nhóm lên trên hoặc xuống dưới" title="Kéo lên/xuống cả nhóm">⠿</span>' : ''}${esc(x.g)}</h4>${x.units.map(u => u.S ? setCard(u.S) : layCard(u.LY)).join('')}</div>`).join('');
+  const fold = new Set(store.get('gfold', []));
+  el.innerHTML = G.map(x => {
+    const on = x.units.filter(u => (u.S ? setMembers(u.S) : [u.LY]).some(l => l.visible)).length, f = fold.has(x.g);
+    return `<div class="grp${f ? ' fold' : ''}" data-g="${esc(x.g)}"><h4>${G.length > 1 ? '<span class="grip" data-drag="g" tabindex="0" role="button" aria-label="Kéo để đưa cả nhóm lên trên hoặc xuống dưới" title="Kéo lên/xuống cả nhóm">⠿</span>' : ''}<button class="gf" data-gf aria-expanded="${!f}" title="${f ? 'Mở nhóm' : 'Thu gọn nhóm'}"><i>${f ? '▸' : '▾'}</i>${esc(x.g)}<small data-n="${x.units.length}">${grpNote(on, x.units.length)}</small></button></h4>${x.units.map(u => u.S ? setCard(u.S) : layCard(u.LY)).join('')}</div>`;
+  }).join('');
   applyOrder(G);
+  layFilter();
   opbarSync();
 }
+function grpNote(on, n) { return on ? `${on}/${n} đang bật` : `${n} lớp`; }
+// ô tìm lớp trên đầu bảng: ẩn thẻ không khớp; bộ lớp khớp theo tên xã/phân khu thì chỉ hiện các nút khớp
+function layFilter() {
+  const q = norm(($('#layq') || {}).value), el = $('#layers');
+  el.classList.toggle('filtering', !!q);
+  for (const g of el.querySelectorAll(':scope > .grp')) {
+    let any = false; const gm = q && norm(g.dataset.g).includes(q);
+    for (const c of g.querySelectorAll(':scope > .lay')) {
+      let ok = !q || gm;
+      if (c.dataset.set) {
+        const S = SETS.get(c.dataset.set), me = !q || gm || (S && norm(S.name + ' ' + (S.sub || '')).includes(q));
+        let kid = false;
+        for (const b of c.querySelectorAll('.subl .kid')) { const K = layers.find(l => l.id === b.dataset.k), h = me || (K && norm(K.name + ' ' + (K.short || '') + ' ' + (K.sub || '')).includes(q)); b.classList.toggle('nomatch', !h); kid = kid || h; }
+        ok = me || kid; c.classList.toggle('qopen', !!q && kid && !me);
+      } else if (!ok) {
+        const L = layers.find(l => l.id === c.dataset.id);
+        ok = !!L && (norm(L.name + ' ' + (L.sub || '')).includes(q) || layers.some(k => k.parent === L.id && norm(k.name + ' ' + (k.short || '')).includes(q)));
+      }
+      c.classList.toggle('nomatch', !ok); any = any || ok;
+    }
+    g.classList.toggle('nomatch', !any);
+  }
+  const none = $('#layqn'); if (none) none.hidden = !q || !!el.querySelector(':scope > .grp:not(.nomatch)');
+}
+$('#layq').addEventListener('input', layFilter);
+$('#layq').addEventListener('keydown', e => { if (e.key === 'Escape' && e.target.value) { e.target.value = ''; layFilter(); e.stopPropagation(); } });
 // kéo tay nắm ⠿: thẻ đổi chỗ trong nhóm, tên nhóm đổi chỗ cả nhóm; phím mũi tên lên/xuống khi tay nắm đang được chọn
 (() => {
   const el = $('#layers'), sc = () => el.closest('.scroll');
@@ -1886,7 +1918,7 @@ function renderLayerList() {
 /* ---------- Bộ lớp (QHPK đang xin ý kiến, QHC xã…): mỗi phân khu/xã một lớp CAD riêng, gộp vào MỘT thẻ ----------
    Bật/tắt cả bộ hoặc từng phân khu/xã; độ đậm, kiểu hatch, chữ, triện áp dụng chung cho các lớp trong bộ.
    Triện (ký hiệu ô đất) nằm ở các lớp CAD tên "Triện · …" do công cụ ghép tách sẵn (tools/lib/trien.py). */
-let SETS = new Map();
+let SETS = new Map(), SOPEN = new Map();
 const TRIEN = 'Triện · ';
 function setOf(LY) { return LY && LY.set ? SETS.get(LY.set) : null; }
 function setMembers(S) { return S.members.map(id => layers.find(l => l.id === id)).filter(Boolean); }
@@ -1904,10 +1936,12 @@ function setCard(S) {
   const M = setMembers(S), on = M.filter(l => l.visible), V = on.filter(l => l.kind === 'vector'), F = V[0] || null, st = setState(S);
   const op = F ? F.opacity : (M[0] && M[0].opacity != null ? M[0].opacity : 0.85), hm = F ? (F.hatchMode || 'cad') : 'cad', txt = F ? !!F.showText : true;
   const sub = on.length ? `Đang bật ${on.length}/${M.length} ${S.unit.toLowerCase()}` : (S.sub || '');
+  const open = SOPEN.has(S.id) ? SOPEN.get(S.id) : on.length > 0;   // nút từng xã/phân khu: mặc định mở khi bộ đang bật, gọn khi tắt
   return `
-    <div class="lay set${on.length ? '' : ' off'}" data-set="${esc(S.id)}">
+    <div class="lay set${on.length ? '' : ' off'}${open ? ' open' : ''}" data-set="${esc(S.id)}">
       <div class="hd"><span class="grip" data-drag="u" tabindex="0" role="button" aria-label="Kéo để đưa lớp lên trên hoặc xuống dưới (phím mũi tên lên/xuống)" title="Kéo lên/xuống: lớp ở trên vẽ đè lên lớp ở dưới">⠿</span><label class="tg" title="Bật/tắt cả bộ"><input type="checkbox" data-a="svis" ${on.length ? 'checked' : ''} aria-label="Bật tắt ${esc(S.name)}"><span></span></label>
-        <div class="nm" title="${esc(S.sub || '')}">${esc(S.name)}<small>${esc(sub)}</small></div></div>
+        <div class="nm" title="${esc(S.sub || '')}">${esc(S.name)}<small>${esc(sub)}</small></div>
+        <button class="sx" data-a="sopen" aria-expanded="${open}" title="${open ? 'Thu gọn' : 'Chọn từng'} ${esc(S.unit.toLowerCase())}">${on.length ? `${on.length}/${M.length}` : M.length} ${esc(S.unit.toLowerCase())} <i>${open ? '▴' : '▾'}</i></button></div>
       <div class="subl" role="group" aria-label="${esc(S.unit)}">${M.map(k => `<button class="chip kid ${k.visible ? 'on' : ''}" data-a="kid" data-k="${esc(k.id)}" aria-pressed="${k.visible}" title="${esc(k.sub || '')}">${esc(k.short || k.name)}</button>`).join('')}</div>
       <div class="op">Độ đậm <input type="range" min="0" max="1" step="0.01" value="${op}" data-a="sop" aria-label="Độ đậm của bộ lớp"><span>${Math.round(op * 100)}%</span></div>
       <div class="acts">
@@ -1941,6 +1975,7 @@ function setZoom(S) {
 }
 function setClick(S, a, btn, card) {
   const M = setMembers(S);
+  if (a === 'sopen') { const o = !card.classList.contains('open'); SOPEN.set(S.id, o); card.classList.toggle('open', o); btn.setAttribute('aria-expanded', o); btn.querySelector('i').textContent = o ? '▴' : '▾'; return; }
   if (a === 'szoom') setZoom(S);
   if (a === 'sall') setShow(S, true);
   if (a === 'strien') {
@@ -1970,6 +2005,8 @@ $('#layers').addEventListener('change', e => {
 });
 function afterCadChange(LY, card, refill) { clearTimeout(LY._rd); LY._rd = setTimeout(() => LY.gl.redraw(), 150); saveLayerState(LY); if (refill) { const box = card.querySelector('[data-cad]'); fillCad(LY, box, (box.querySelector('input[type=search]') || {}).value || ''); } }
 $('#layers').addEventListener('click', e => {
+  const gf = e.target.closest('[data-gf]');
+  if (gf) { const g = gf.closest('.grp'), f = !g.classList.contains('fold'), F = new Set(store.get('gfold', [])); f ? F.add(g.dataset.g) : F.delete(g.dataset.g); store.set('gfold', [...F]); g.classList.toggle('fold', f); gf.setAttribute('aria-expanded', !f); gf.querySelector('i').textContent = f ? '▸' : '▾'; gf.title = f ? 'Mở nhóm' : 'Thu gọn nhóm'; return; }
   const nm = e.target.closest('.lay .nm'); if (nm) { const L = layers.find(l => l.id === nm.closest('.lay').dataset.id); if (L && L.visible) setAct(L); }
   const btn = e.target.closest('button'); if (!btn) return;
   const card = btn.closest('.lay'); const LY = layers.find(l => l.id === card.dataset.id); const a = btn.dataset.a;
@@ -2032,7 +2069,7 @@ async function deleteLayer(LY) {
   if (!ok) return;
   map.removeLayer(LY.gl); layers.splice(layers.indexOf(LY), 1); if (LY.kind === 'vector') { vwDrop(LY); tcDrop(LY.id); }
   if (LY.ovs) LY.ovs.forEach(o => o.src.forEach(u => { if (u.startsWith('blob:')) URL.revokeObjectURL(u); }));
-  IDB.del(LY.id).catch(() => {}); renderLayerList(); clearHL(); cmpFill(); if (CMP && (CMP.l === LY || CMP.r === LY)) cmpOff();
+  IDB.del(LY.id).catch(() => {}); renderLayerList(); clearHL(); if (CMP) { if (CMP.l === 'L:' + LY.id || CMP.r === 'L:' + LY.id) cmpOff(); else { cmpFill(); cmpUpdate(); } }
 }
 /* ---------- Chú giải: bảng nổi cạnh bản đồ (không che bản đồ), phóng to được, lọc nhanh ---------- */
 let LEG = null; // chú giải dạng danh sách (ô mẫu cắt từ tờ chú giải gốc)
@@ -2744,41 +2781,65 @@ $('#mdone').onclick = () => { if (MEAS && !MEAS.done) measFinish(); else measEnd
 $('#mcancel').onclick = measEnd;
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (MEAS) measEnd(); } });
 
-/* ====================== So sánh 2 lớp (thanh trượt) ====================== */
+/* ====================== So sánh 2 lớp (thanh trượt) ======================
+   Mỗi bên là một "đơn vị" để so: một lớp (khóa 'L:mã'), cả một bộ lớp (QHC xã, QHPK… — 'S:mã bộ') hoặc cả một nhóm trong bảng lớp ('G:tên nhóm').
+   Danh sách chọn hiện đủ mọi lớp theo cây nhóm → bộ → lớp con, có ô gõ tên để lọc; lớp chưa tải vẫn chọn được (tải khi chọn). */
 let CMP = null;
+function cmpUnitLayers(k) {   // các lớp thuộc một bên so sánh (lấy lại theo mã mỗi lần: lớp chờ được thay bằng lớp thật khi tải xong)
+  if (!k) return [];
+  const t = k[0], v = k.slice(2), withKids = L => [L, ...layers.filter(c => c.parent === L.id)];
+  if (t === 'S') { const S = SETS.get(v); return S ? setMembers(S) : []; }
+  if (t === 'G') { const x = orderGroups().find(x => x.g === v); return x ? x.units.flatMap(u => u.S ? setMembers(u.S) : withKids(u.LY)) : []; }
+  const L = layers.find(l => l.id === v); return L ? withKids(L) : [];
+}
+function cmpName(k) {
+  if (!k) return '';
+  const t = k[0], v = k.slice(2);
+  if (t === 'S') { const S = SETS.get(v); return S ? S.name : v; }
+  if (t === 'G') return 'Nhóm: ' + v;
+  const L = layers.find(l => l.id === v); return L ? L.name : v;
+}
+// lớp đang hiện của một bên (có ô vẽ trên bản đồ)
+const cmpShown = k => cmpUnitLayers(k).filter(L => L.visible && L.gl);
+// bật một bên: lớp đơn thì bật lớp đó; bộ/nhóm thì giữ các lớp đang bật, chưa bật lớp nào thì bật cả bộ/nhóm
+function cmpTurnOn(k) {
+  const M = cmpUnitLayers(k); if (!M.length) return;
+  if (k[0] === 'L') { if (!M[0].visible) setVisible(M[0], true); return; }
+  if (M.some(L => L.visible)) return;
+  if (k[0] === 'S') { setShow(SETS.get(k.slice(2)), true); return; }
+  const done = new Set();
+  for (const L of M) { const S = setOf(L); if (S) { if (!done.has(S.id)) { done.add(S.id); setShow(S, true); } } else if (!L.parent) setVisible(L, true); }
+}
 function cmpFill() {
-  const opts = layers.filter(l => l.kind !== 'stub').map(l => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('');
-  $('#cmpL').innerHTML = opts; $('#cmpR').innerHTML = opts;
-  if (CMP) { $('#cmpL').value = CMP.l.id; $('#cmpR').value = CMP.r.id; }
+  for (const s of ['L', 'R']) { const b = $('#cmp' + s); if (!b) continue; const k = CMP && CMP[s.toLowerCase()]; b.querySelector('b').textContent = k ? cmpName(k) : '…'; b.title = k ? cmpName(k) : ''; }
+  if ($('#cmpdd').classList.contains('on')) cmpList();
 }
 function cmpOn() {
-  const cand = layers.filter(l => l.kind !== 'stub');
-  if (cand.length < 2) { toast('Cần ít nhất 2 lớp quy hoạch để so sánh'); return; }
+  const all = layers.filter(l => !l.parent);
+  if (all.length < 2) { toast('Cần ít nhất 2 lớp quy hoạch để so sánh'); return; }
   if (MEAS) measEnd();
-  // ưu tiên 2 lớp đang bật (lớp người dùng đang xem), không đủ thì lấy QHTT trình / QHTT mới nhất
-  const on = cand.filter(l => l.visible);
-  let bi, mo;
-  if (on.length >= 2) { bi = on[0]; mo = on[1]; }
-  else {
-    bi = on[0] || cand.find(l => l.id === 'trinh') || cand[0];
-    mo = cand.find(l => l !== bi && l.id === 'moi') || cand.find(l => l !== bi && l.id === 'trinh') || cand.find(l => l !== bi);
-  }
-  CMP = { l: bi, r: mo, x: map.getSize().x / 2 };
-  cmpFill(); $('#cmp').classList.add('on'); $('#cmpsel').classList.add('on'); $('#tCmp').classList.add('on');
-  [CMP.l, CMP.r].forEach(LY => { if (!LY.visible) setVisible(LY, true); });
-  CMP.hid = []; cmpSolo();
+  // ưu tiên 2 đơn vị đang bật (bộ lớp tính là một), không đủ thì lấy QHTT trình / QHTT mới nhất
+  const on = visUnits().map(L => { const S = setOf(L); return S ? 'S:' + S.id : 'L:' + L.id; });
+  const has = id => layers.some(l => l.id === id);
+  let a = on[0], b = on[1];
+  if (!a) a = has('trinh') ? 'L:trinh' : 'L:' + all[0].id;
+  if (!b) { const c = ['L:moi', 'L:trinh'].find(k => k !== a && has(k.slice(2))); b = c || 'L:' + (all.find(l => 'L:' + l.id !== a) || all[0]).id; }
+  CMP = { l: a, r: b, x: map.getSize().x / 2, hid: [] };
+  $('#cmp').classList.add('on'); $('#cmpsel').classList.add('on'); $('#tCmp').classList.add('on'); cmpFill();
+  cmpTurnOn(CMP.l); cmpTurnOn(CMP.r); cmpSolo();
   renderLayerList(); cmpUpdate();
 }
-// đang so sánh: tạm tắt các lớp khác (nhớ lại để bật lại khi thôi so sánh); người dùng vẫn tự bật thêm được trong bảng lớp
+// đang so sánh: tạm tắt các lớp không thuộc hai bên (nhớ mã lớp để bật lại khi thôi so sánh); người dùng vẫn tự bật thêm được trong bảng lớp
 function cmpSolo() {
-  for (const LY of layers) if (LY !== CMP.l && LY !== CMP.r && LY.visible && LY.kind !== 'stub') { setVisible(LY, false); if (!CMP.hid.includes(LY)) CMP.hid.push(LY); }
-  CMP.hid = CMP.hid.filter(LY => LY !== CMP.l && LY !== CMP.r);
+  const keep = new Set([...cmpUnitLayers(CMP.l), ...cmpUnitLayers(CMP.r)].map(L => L.id));
+  for (const LY of layers) if (!keep.has(LY.id) && LY.visible && LY.kind !== 'stub') { setVisible(LY, false); if (!CMP.hid.includes(LY.id)) CMP.hid.push(LY.id); }
+  CMP.hid = CMP.hid.filter(id => !keep.has(id));
 }
 function cmpOff() {
-  if (!CMP) return; layers.forEach(LY => { const c = LY.gl && LY.gl.getContainer && LY.gl.getContainer(); if (c) c.style.clip = ''; });
+  if (!CMP) return; cmpClose(); layers.forEach(LY => { const c = LY.gl && LY.gl.getContainer && LY.gl.getContainer(); if (c) c.style.clip = ''; });
   const back = CMP.hid || [];
   CMP = null; $('#cmp').classList.remove('on'); $('#cmpsel').classList.remove('on'); $('#tCmp').classList.remove('on');
-  for (const LY of back) if (!LY.visible && layers.includes(LY)) setVisible(LY, true);
+  for (const id of back) { const LY = layers.find(l => l.id === id); if (LY && !LY.visible) setVisible(LY, true); }
   if (back.length) renderLayerList();
   opbarSync();
 }
@@ -2788,14 +2849,78 @@ function cmpUpdate() {
   $('#cmp').style.left = CMP.x + 'px';
   const nw = map.containerPointToLayerPoint([0, 0]), se = map.containerPointToLayerPoint(size), cx = map.containerPointToLayerPoint([CMP.x, 0]).x;
   layers.forEach(LY => { const c = LY.gl && LY.gl.getContainer && LY.gl.getContainer(); if (c) c.style.clip = ''; });
-  const lc = CMP.l.gl.getContainer(), rc = CMP.r.gl.getContainer();
-  if (lc) lc.style.clip = `rect(${nw.y}px, ${cx}px, ${se.y}px, ${nw.x}px)`;
-  if (rc && CMP.r !== CMP.l) rc.style.clip = `rect(${nw.y}px, ${se.x}px, ${se.y}px, ${cx}px)`;
+  const R = new Set(CMP.r === CMP.l ? [] : cmpShown(CMP.r));
+  for (const LY of cmpShown(CMP.l)) { if (R.has(LY)) continue; const c = LY.gl.getContainer(); if (c) c.style.clip = `rect(${nw.y}px, ${cx}px, ${se.y}px, ${nw.x}px)`; }
+  for (const LY of R) { const c = LY.gl.getContainer(); if (c) c.style.clip = `rect(${nw.y}px, ${se.x}px, ${se.y}px, ${cx}px)`; }
 }
+function cmpPick(side, k) {
+  CMP[side] = k; cmpClose(); cmpFill();
+  cmpTurnOn(k); cmpSolo(); renderLayerList(); cmpUpdate();
+}
+// danh sách chọn: cây nhóm → bộ lớp / lớp → lớp con; gõ tên để lọc (không phân biệt dấu)
+let CMPDD = null, CMPOPEN = new Set();
+function cmpList() {
+  const box = $('#cmpdd .cl'), q = norm($('#cmpq').value), side = CMPDD, cur = CMP && CMP[side], oth = CMP && CMP[side === 'l' ? 'r' : 'l'];
+  const hit = (...t) => !q || t.some(s => norm(s).includes(q));
+  const row = (k, name, sub, lv, extra = '') => `<button class="ci l${lv}${k === cur ? ' cur' : ''}${k === oth ? ' oth' : ''}" data-k="${esc(k)}" role="option" aria-selected="${k === cur}">${extra}<span class="cn">${esc(name)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${k === oth ? `<em>${side === 'l' ? 'bên phải' : 'bên trái'}</em>` : ''}</button>`;
+  const stubNote = L => L.kind === 'stub' ? 'chưa tải' : (L.visible ? 'đang bật' : '');
+  let html = '', n = 0;
+  for (const x of orderGroups()) {
+    let inner = '';
+    for (const u of x.units) {
+      if (u.S) {
+        const M = setMembers(u.S), kids = M.filter(L => hit(L.name, L.short || '', L.sub || '')), me = hit(u.S.name, u.S.sub || '');
+        if (!me && !kids.length) continue;
+        const open = q || CMPOPEN.has(u.S.id), on = M.filter(L => L.visible).length;
+        inner += row('S:' + u.S.id, u.S.name, `Cả bộ · ${M.length} ${u.S.unit.toLowerCase()}${on ? ` · đang bật ${on}` : ''}`, 1, `<i class="tw" data-tw="${esc(u.S.id)}" role="button" aria-label="${open ? 'Thu gọn' : 'Xem từng'} ${esc(u.S.unit.toLowerCase())}">${open ? '▾' : '▸'}</i>`);
+        if (open) for (const L of (me && !q ? M : kids)) inner += row('L:' + L.id, L.short || L.name, stubNote(L), 2);
+        n++;
+      } else {
+        const L = u.LY, kids = layers.filter(c => c.parent === L.id), kh = kids.filter(c => hit(c.name, c.short || '')), me = hit(L.name, L.sub || '');
+        if (!me && !kh.length) continue;
+        inner += row('L:' + L.id, L.name, stubNote(L), 1);
+        for (const c of (q ? kh : kids)) inner += row('L:' + c.id, c.name, stubNote(c), 2);
+        n++;
+      }
+    }
+    if (!inner && !hit(x.g)) continue;
+    html += row('G:' + x.g, x.g, 'Cả nhóm', 0) + inner;
+  }
+  box.innerHTML = html || '<p class="ce">Không có lớp nào khớp.</p>';
+}
+function cmpOpen(side) {
+  const dd = $('#cmpdd'), b = $(side === 'l' ? '#cmpL' : '#cmpR');
+  if (CMPDD === side && dd.classList.contains('on')) { cmpClose(); return; }
+  CMPDD = side; $('#cmpq').value = ''; cmpList(); dd.classList.add('on');
+  $('#cmpL').setAttribute('aria-expanded', side === 'l'); $('#cmpR').setAttribute('aria-expanded', side === 'r');
+  dd.querySelector('.hdr').textContent = 'Chọn lớp bên ' + (side === 'l' ? 'trái' : 'phải');
+  const cur = dd.querySelector('.ci.cur'); if (cur) cur.scrollIntoView({ block: 'nearest' });
+  if (matchMedia('(pointer:fine)').matches) $('#cmpq').focus();
+  void b;
+}
+function cmpClose() { CMPDD = null; const dd = $('#cmpdd'); if (dd) dd.classList.remove('on'); ['#cmpL', '#cmpR'].forEach(s => $(s) && $(s).setAttribute('aria-expanded', 'false')); }
 map.on('move zoom resize viewreset zoomend', () => CMP && cmpUpdate());
 $('#tCmp').onclick = () => CMP ? cmpOff() : cmpOn();
 $('#cmpX').onclick = cmpOff;
-['#cmpL', '#cmpR'].forEach(s => $(s).addEventListener('change', () => { CMP.l = layers.find(l => l.id === $('#cmpL').value); CMP.r = layers.find(l => l.id === $('#cmpR').value); [CMP.l, CMP.r].forEach(LY => { if (!LY.visible) setVisible(LY, true); }); cmpSolo(); renderLayerList(); cmpUpdate(); }));
+$('#cmpL').onclick = () => cmpOpen('l'); $('#cmpR').onclick = () => cmpOpen('r');
+$('#cmpq').addEventListener('input', cmpList);
+$('#cmpq').addEventListener('keydown', e => {
+  if (e.key === 'Escape') { cmpClose(); e.stopPropagation(); }
+  if (e.key === 'Enter') { const f = $('#cmpdd .ci'); if (f) cmpPick(CMPDD, f.dataset.k); }
+  if (e.key === 'ArrowDown') { const f = $('#cmpdd .ci'); if (f) { f.focus(); e.preventDefault(); } }
+});
+$('#cmpdd').addEventListener('keydown', e => {
+  const c = e.target.closest('.ci'); if (!c) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { const all = [...$('#cmpdd').querySelectorAll('.ci')], i = all.indexOf(c), n = all[i + (e.key === 'ArrowDown' ? 1 : -1)]; if (n) n.focus(); else if (e.key === 'ArrowUp') $('#cmpq').focus(); e.preventDefault(); }
+  if (e.key === 'Escape') cmpClose();
+});
+$('#cmpdd').addEventListener('click', e => {
+  const tw = e.target.closest('[data-tw]');
+  if (tw) { const id = tw.dataset.tw; CMPOPEN.has(id) ? CMPOPEN.delete(id) : CMPOPEN.add(id); cmpList(); e.stopPropagation(); return; }
+  const c = e.target.closest('.ci'); if (c && CMPDD) cmpPick(CMPDD, c.dataset.k);
+});
+document.addEventListener('pointerdown', e => { if (CMPDD && !e.target.closest('#cmpdd,#cmpsel')) cmpClose(); });
+['pointerdown', 'wheel', 'dblclick', 'touchstart'].forEach(ev => $('#cmpdd').addEventListener(ev, e => e.stopPropagation(), { passive: true }));
 {
   const h = $('#cmpH'); let drag = false;
   h.addEventListener('pointerdown', e => { drag = true; h.setPointerCapture(e.pointerId); e.preventDefault(); });
