@@ -4672,10 +4672,18 @@ function cmpFill() {
   if (CMP) { $('#cmpL').value = CMP.l.id; $('#cmpR').value = CMP.r.id; }
 }
 function cmpOn() {
-  if (layers.length < 2) { toast('Cần ít nhất 2 lớp quy hoạch để so sánh'); return; }
+  const cand = layers.filter(l => l.kind !== 'stub');
+  if (cand.length < 2) { toast('Cần ít nhất 2 lớp quy hoạch để so sánh'); return; }
   if (MEAS) measEnd();
-  const bi = layers.find(l => l.id === 'trinh') || layers[0], mo = layers.find(l => l.id === 'moi') || layers.find(l => l !== bi);
-  CMP = { l: bi, r: mo === bi ? layers.find(l => l !== bi) : mo, x: map.getSize().x / 2 };
+  // ưu tiên 2 lớp đang bật (lớp người dùng đang xem), không đủ thì lấy QHTT trình / QHTT mới nhất
+  const on = cand.filter(l => l.visible);
+  let bi, mo;
+  if (on.length >= 2) { bi = on[0]; mo = on[1]; }
+  else {
+    bi = on[0] || cand.find(l => l.id === 'trinh') || cand[0];
+    mo = cand.find(l => l !== bi && l.id === 'moi') || cand.find(l => l !== bi && l.id === 'trinh') || cand.find(l => l !== bi);
+  }
+  CMP = { l: bi, r: mo, x: map.getSize().x / 2 };
   cmpFill(); $('#cmp').classList.add('on'); $('#cmpsel').classList.add('on'); $('#tCmp').classList.add('on');
   [CMP.l, CMP.r].forEach(LY => { if (!LY.visible) setVisible(LY, true); });
   CMP.hid = []; cmpSolo();
