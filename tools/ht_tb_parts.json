@@ -1,0 +1,97 @@
+{
+ "parts": [
+  {
+   "code": "ba_vi",
+   "label": "Ba Vì",
+   "src": "ba_vi.dwg",
+   "ranh": [
+    "BV_Rg_lapquyhoach"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "bo_nen": true
+  },
+  {
+   "code": "phuc_loc",
+   "label": "Phúc Lộc",
+   "src": "phuc_loc.dwg",
+   "ranh": [
+    "RG XA"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": []
+  },
+  {
+   "code": "quang_oai",
+   "label": "Quảng Oai",
+   "src": "quang_oai.dwg",
+   "ranh": [
+    "BV_Rg_lapquyhoach"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "bo_nen": true
+  },
+  {
+   "code": "suoi_hai",
+   "label": "Suối Hai",
+   "src": "suoi_hai.dwg",
+   "ranh": [
+    "BV_Rg_capxa"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "bo_nen": true
+  },
+  {
+   "code": "vat_lai",
+   "label": "Vật Lại",
+   "src": "vat_lai.dwg",
+   "ranh": [
+    "5_RanhGioi"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "bo_nen": true
+  },
+  {
+   "code": "yen_bai",
+   "label": "Yên Bài",
+   "src": "yen_bai.dwg",
+   "ranh": [
+    "BV_Rg_capxa"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "bo_nen": true
+  }
+ ],
+ "set": {
+  "id": "ht_tb",
+  "name": "Hiện trạng SDĐ xã Tây Bắc",
+  "group": "Quy hoạch chung xã",
+  "unit": "Xã",
+  "prefix": "htxa",
+  "z": 6,
+  "legend": "",
+  "thang": "12/2026"
+ }
+}

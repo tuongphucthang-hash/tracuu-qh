@@ -5,7 +5,7 @@
 # Mỗi bản vẽ: đọc → tìm ranh lập quy hoạch trong chính bản vẽ → cắt bỏ khung tên, chú giải, nền xung quanh →
 # tách triện (ký hiệu ô đất) sang lớp CAD "Triện · <lớp gốc>" (tools/lib/trien.py) → dựng lớp (qh.py cad).
 #
-#   python3 tools/ghep_qhpk.py [--bo qhpk|qhc_tb] them <MÃ> "<nhãn>" bản_vẽ.dwg [--lop-ranh "tên lớp ranh"] [--chon-ranh dan|lon|tat] [--khong-cat]
+#   python3 tools/ghep_qhpk.py [--bo qhpk|qhc_tb] them <MÃ> "<nhãn>" bản_vẽ.dwg [--lop-ranh "tên lớp ranh"] [--chon-ranh dan|lon|tat|lo] [--khong-cat] [--bo-nen]
 #   python3 tools/ghep_qhpk.py [--bo …] dung [--chi MÃ]      # dựng lớp cho từng bản vẽ (mặc định tất cả; --chi để dựng riêng bản vừa thêm/sửa)
 #   python3 tools/ghep_qhpk.py [--bo …] bo <MÃ>              # bỏ một bản vẽ khỏi bộ (gỡ luôn lớp của nó)
 #   python3 tools/ghep_qhpk.py [--bo …] ds                   # xem danh sách
@@ -115,6 +115,10 @@ def tim_ranh(h, A, polys, lines, lop_ranh, chon, buf=10.0):
         if int(A['lLayer'][i]) in idx and len(lines[i]) >= 2 and in_win(lines[i]): segs.append(LineString(lines[i]))
     if not segs: return None, idx
     u = unary_union(segs)
+    if chon == 'lo':   # nét ranh vẽ thành nhiều đoạn hở (không nối kín): vùng đệm 30 m quanh các nét, lấy lỗ lớn nhất bên trong
+        b = u.buffer(30); gs = list(b.geoms) if hasattr(b, 'geoms') else [b]
+        holes = sorted((Polygon(r) for g in gs for r in g.interiors), key=lambda p: -p.area)
+        return (holes[0].buffer(30 + buf), idx) if holes and holes[0].area > 5e5 else (None, idx)
     cand = [p for p in polygonize(u) if p.area > 5e5]
     if not cand:   # nét hở: nối bằng vùng đệm rồi lấp lỗ
         b = u.buffer(25); gs = list(b.geoms) if hasattr(b, 'geoms') else [b]
@@ -190,7 +194,15 @@ def lparts(g):
     return []
 
 
-def cat_ban_ve(h, A, R):
+def lop_nen(h, A, giu=()):
+    """Lớp CAD coi là nền (địa hình, đường, nhà, đường điện… vẽ thuần nét): lớp có nét mà không có vùng tô nào. Lớp ranh (giu) luôn giữ."""
+    pat = A['pPat']
+    to = collections.Counter(int(A['pLayer'][i]) for i in range(h['nP']) if int(pat[i]) != -2)
+    nL = collections.Counter(int(x) for x in A['lLayer'])
+    return {i for i, l in enumerate(h['layers']) if nL[i] and not to[i] and l[0] not in giu}
+
+
+def cat_ban_ve(h, A, R, bo_them=()):
     """Trả về dict đối tượng (tọa độ tuyệt đối) đã cắt theo R (R=None: giữ hết đối tượng trong cửa sổ Hà Nội)."""
     import shapely
     from shapely.geometry import LineString, Polygon, Point, box
@@ -201,7 +213,7 @@ def cat_ban_ve(h, A, R):
     out = {'P': [], 'L': [], 'T': [], 'Pg': [], 'Lg': []}   # Pg, Lg: số khối (INSERT) chứa đối tượng, để tách trọn khối triện
     pG, lG = h.get('pG') or [0] * h['nP'], h.get('lG') or [0] * h['nL']
     ncut = 0
-    bo = {i for i, l in enumerate(h['layers']) if LOP_BO.search(l[0])}
+    bo = {i for i, l in enumerate(h['layers']) if LOP_BO.search(l[0])} | set(bo_them)
     for i in range(h['nP']):
         pat = int(A['pPat'][i])
         if pat == -2: continue          # ô che nền chữ (wipeout): bỏ, vì lớp phủ lên lớp khác thì nền trắng che mất bản đồ bên dưới
@@ -355,13 +367,17 @@ def cmd_them(a):
         R, idx = tim_ranh(h, A, polys, lines, a.lop_ranh, a.chon_ranh)
         if R is None: die('không tìm thấy ranh lập quy hoạch trong bản vẽ: chỉ ra lớp ranh bằng --lop-ranh "tên lớp" (hoặc --khong-cat để giữ nguyên)')
         print(f"  ranh lấy từ lớp: {[h['layers'][i][0] for i in idx]} · diện tích {R.area / 1e6:.1f} km2 · khung {[round(v) for v in R.bounds]}")
-    part = cat_ban_ve(h, A, R)
+    bo_them = set()
+    if getattr(a, 'bo_nen', False):
+        bo_them = lop_nen(h, A, set(a.lop_ranh or []))
+        print(f"  bỏ nền: {len(bo_them)} lớp CAD chỉ có nét (địa hình, đường, nhà…): " + ', '.join(sorted(h['layers'][i][0] for i in bo_them))[:600])
+    part = cat_ban_ve(h, A, R, bo_them)
     part['recolor'] = bool(a.to_mau_chuan)
     save_part(a.code, a.label, part, os.path.basename(a.src), a.lop_ranh or [])
     os.remove(tmp)
     m = manifest(); old = next((p for p in m['parts'] if p['code'] == a.code), {}); m['parts'] = [p for p in m['parts'] if p['code'] != a.code]
     m['parts'].append({'code': a.code, 'label': a.label, 'src': os.path.basename(a.src), 'ranh': a.lop_ranh or [], 'chon_ranh': a.chon_ranh, 'cat': not a.khong_cat, 'to_mau_chuan': bool(a.to_mau_chuan), 'theo_noi_dung': bool(a.theo_noi_dung), 'lop_tat': a.lop_tat or [],
-                       **{k: old[k] for k in ('trien', 'khong_trien') if k in old}})
+                       **({'bo_nen': True} if getattr(a, 'bo_nen', False) else {}), **{k: old[k] for k in ('trien', 'khong_trien') if k in old}})
     m['parts'].sort(key=lambda p: thu_tu(p['label']))
     save_manifest(m)
     print(f"Đã lưu {a.code}: {len(part['P'])} vùng, {len(part['L'])} đường, {len(part['T'])} chữ (cắt {part['ncut']} vùng theo ranh)")
@@ -372,7 +388,7 @@ def cmd_lam_lai(a):
     for p in manifest()['parts']:
         ns = argparse.Namespace(code=p['code'], label=p['label'], src=os.path.join(a.thu_muc, p['src']), lop_ranh=p['ranh'] or None,
                                 chon_ranh=p.get('chon_ranh', 'dan'), khong_cat=not p.get('cat', True), to_mau_chuan=p.get('to_mau_chuan', False),
-                                theo_noi_dung=p.get('theo_noi_dung', False), lop_tat=p.get('lop_tat') or None)
+                                theo_noi_dung=p.get('theo_noi_dung', False), lop_tat=p.get('lop_tat') or None, bo_nen=p.get('bo_nen', False))
         print('==', p['label']); cmd_them(ns)
 
 
@@ -412,7 +428,7 @@ def cmd_dung(a):
         out = f"{WORK}/{BO}_{p['code']}.json"; lid = lop_id(st, p['code'])
         ghep([p['code']], out, name=f"{st['name']} · {p['label']}", tien_to=False, cfg=cfg)
         sub = f"{st['unit']} {p['label']} · {p['src']} · CAD {st.get('thang', '')}".rstrip(' ·')
-        cmd = ['python3', f'{HERE}/qh.py', 'cad', out, '--id', lid, '--name', f"{st['name']} · {p['label']}", '--sub', sub, '--z', str(st.get('z', 6)), '--hidden', '--ovr']   # luôn có ảnh tổng quan: bật cả bộ ở zoom xa vẫn nhanh
+        cmd = ['python3', f'{HERE}/qh.py', 'cad', out, '--id', lid, '--name', f"{st['name']} · {p['label']}", '--sub', sub, '--z', str(st.get('z', 6)), '--hidden', '--no-ovr' if a.khong_anh else '--ovr']   # luôn có ảnh tổng quan: bật cả bộ ở zoom xa vẫn nhanh
         if st.get('legend'): cmd += ['--legend', st['legend']]
         r = subprocess.run(cmd)
         if r.returncode: die('không dựng được lớp ' + lid)
@@ -432,7 +448,8 @@ if __name__ == '__main__':
     sp = ap.add_subparsers(dest='c', required=True)
     q = sp.add_parser('them'); q.add_argument('code'); q.add_argument('label'); q.add_argument('src')
     q.add_argument('--lop-ranh', action='append', metavar='TÊN_LỚP', help='lớp CAD chứa ranh lập quy hoạch (mặc định tự tìm)')
-    q.add_argument('--chon-ranh', choices=['dan', 'lon', 'tat'], default='dan', help='nhiều vùng ranh: dan = vùng chứa nhiều đối tượng nhất (mặc định), lon = vùng lớn nhất, tat = hợp tất cả các vùng ranh (một bản vẽ có nhiều khu liền kề)')
+    q.add_argument('--chon-ranh', choices=['dan', 'lon', 'tat', 'lo'], default='dan', help='nhiều vùng ranh: dan = vùng chứa nhiều đối tượng nhất (mặc định), lon = vùng lớn nhất, tat = hợp tất cả các vùng ranh (một bản vẽ có nhiều khu liền kề), lo = nét ranh hở nhiều đoạn: lấy vùng bên trong các nét')
+    q.add_argument('--bo-nen', action='store_true', help='không lấy nền: bỏ các lớp CAD chỉ có nét, không có vùng tô (địa hình, đường, nhà, đường điện…), giữ lớp ranh')
     q.add_argument('--khong-cat', action='store_true', help='không cắt theo ranh (giữ mọi đối tượng trong cửa sổ Hà Nội)')
     q.add_argument('--lop-tat', action='append', metavar='TÊN_LỚP', help='lớp CAD đang tắt trong bản vẽ nhưng vẫn lấy (vd. hatch đất quy hoạch bị tắt nhầm)')
     q.add_argument('--theo-noi-dung', action='store_true', help='cắt theo vùng nội dung chính (hợp các vùng tô màu), bỏ khung tên, chú giải, nét lạc')
@@ -441,7 +458,8 @@ if __name__ == '__main__':
     q = sp.add_parser('bo'); q.add_argument('code'); q.set_defaults(f=cmd_bo)
     q = sp.add_parser('lam-lai'); q.add_argument('--thu-muc', required=True, help='thư mục chứa các bản vẽ gốc (tên tệp như trong danh sách)'); q.set_defaults(f=cmd_lam_lai)
     q = sp.add_parser('ds'); q.set_defaults(f=cmd_ds)
-    q = sp.add_parser('dung'); q.add_argument('--chi', action='append', metavar='MÃ', help='chỉ dựng lại các bản vẽ này'); q.set_defaults(f=cmd_dung)
+    q = sp.add_parser('dung'); q.add_argument('--chi', action='append', metavar='MÃ', help='chỉ dựng lại các bản vẽ này')
+    q.add_argument('--khong-anh', action='store_true', help='không dựng ảnh tổng quan (máy không có Chromium); lớp nhỏ vẫn hiện đủ, zoom xa tải gói tọa độ'); q.set_defaults(f=cmd_dung)
     q = sp.add_parser('bo-tao'); q.add_argument('ma'); q.add_argument('ten'); q.add_argument('--nhom', required=True); q.add_argument('--don-vi', default='Xã')
     q.add_argument('--tien-to', required=True); q.add_argument('--z', type=int, default=6); q.add_argument('--legend', default='data/legend/qhtt_trinh.jpg'); q.add_argument('--thang', default='')
     q.set_defaults(f=cmd_bo_tao)
