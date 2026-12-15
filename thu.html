@@ -3681,7 +3681,7 @@ function opShow(v) {
 }
 function opbarSync() {
   const col = $('#opcol'), L = actLayer(); col.classList.toggle('on', !!L);
-  document.querySelectorAll('#layers .lay').forEach(c => { c.classList.toggle('act', !!L && (c.dataset.id === L.id || (!!c.dataset.set && c.dataset.set === L.set))); const l = layers.find(x => x.id === c.dataset.id); c.classList.toggle('off', !!l && !l.visible); }); // lớp tắt: thẻ thu gọn
+  document.querySelectorAll('#layers .lay').forEach(c => { c.classList.toggle('act', !!L && (c.dataset.id === L.id || (!!c.dataset.set && c.dataset.set === L.set))); const l = layers.find(x => x.id === c.dataset.id), S = c.dataset.set && SETS.get(c.dataset.set); c.classList.toggle('off', l ? !l.visible : S ? !setMembers(S).some(m => m.visible) : false); }); // lớp tắt: thẻ thu gọn
   document.querySelectorAll('#layers > .grp > h4 small[data-n]').forEach(m => { const t = grpNote(m.closest('.grp').querySelectorAll(':scope > .lay:not(.off)').length, +m.dataset.n); if (m.textContent !== t) m.textContent = t; });
   document.querySelectorAll('#layers [data-a=kid]').forEach(b => { const k = layers.find(x => x.id === b.dataset.k); const on = !!k && k.visible; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   if (!L) return;
@@ -4835,7 +4835,7 @@ function cmpList() {
   const box = $('#cmpdd .cl'), q = norm($('#cmpq').value), side = CMPDD, cur = CMP && CMP[side], oth = CMP && CMP[side === 'l' ? 'r' : 'l'];
   const hit = (...t) => !q || t.some(s => norm(s).includes(q));
   const row = (k, name, sub, lv, extra = '') => `<button class="ci l${lv}${k === cur ? ' cur' : ''}${k === oth ? ' oth' : ''}" data-k="${esc(k)}" role="option" aria-selected="${k === cur}">${extra}<span class="cn">${esc(name)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${k === oth ? `<em>${side === 'l' ? 'bên phải' : 'bên trái'}</em>` : ''}</button>`;
-  const stubNote = L => L.kind === 'stub' ? 'chưa tải' : (L.visible ? 'đang bật' : '');
+  const stubNote = L => L.visible ? 'đang bật' : '';
   let html = '', n = 0;
   for (const x of orderGroups()) {
     let inner = '';
