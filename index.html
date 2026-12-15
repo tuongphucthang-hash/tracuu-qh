@@ -1103,6 +1103,16 @@ body.in3d #rail .leaflet-control-zoom{display:none}
 .shot-o .chip{flex-direction:column;align-items:flex-start;line-height:1.2}
 .shot-prev{display:block;max-width:100%;max-height:46vh;margin:8px auto 4px;border:1px solid var(--line);border-radius:8px;background:#fff}
 
+/* chọn vùng xuất ảnh */
+#sbar{position:absolute;top:66px;left:50%;transform:translateX(-50%);z-index:1001;background:var(--ink);color:#fff;border-radius:10px;box-shadow:var(--shadow);padding:6px 6px 6px 14px;display:none;gap:10px;align-items:center;font-size:13px;max-width:calc(100% - 24px)}
+#sbar.on{display:flex}
+#sbar button{border:0;border-radius:8px;padding:0 12px;height:34px;background:#fff;color:var(--ink);cursor:pointer;font-weight:600;white-space:nowrap}
+.shot-sel{position:absolute;inset:0;z-index:650;cursor:crosshair;touch-action:none;background:rgba(19,36,46,.08)}
+.shot-box{position:absolute;display:none;border:2px solid #fff;outline:2px dashed #d6127e;background:rgba(214,18,126,.08);pointer-events:none}
+#tShot.on{background:var(--accent2);color:#fff}
+@media (max-width:760px){ #sbar{top:66px;flex-wrap:wrap;justify-content:center;padding:8px;font-size:12.5px} #sbar span{width:100%;text-align:center} }
+body.in3d #sbar{display:none!important}
+
 </style>
 </head>
 <body>
@@ -1170,6 +1180,7 @@ body.in3d #rail .leaflet-control-zoom{display:none}
   <button id="m3lbl" type="button" class="on" aria-pressed="true" hidden>Tên đường</button>
   <button id="m3x" type="button" class="m3x" title="Về bản đồ phẳng">Về 2D</button>
 </div>
+<div id="sbar"><span>Kéo trên bản đồ để chọn vùng xuất ảnh</span><button id="sAll">Cả khung đang xem</button><button id="sCancel">Hủy</button></div>
 <div id="mbar"><span id="mtxt">Bấm lên bản đồ để đặt điểm</span><b id="mval"></b><button id="mdone">Xong</button><button id="mcancel">Hủy</button></div>
 
 <div id="cross" aria-hidden="true"><svg viewBox="0 0 22 22" width="22" height="22"><path d="M11 1v8M11 13v8M1 11h8M13 11h8" stroke="#13242e" stroke-width="3"/><path d="M11 1v8M11 13v8M1 11h8M13 11h8" stroke="#fff" stroke-width="1.2"/></svg></div>
@@ -4661,17 +4672,35 @@ function cmpFill() {
   if (CMP) { $('#cmpL').value = CMP.l.id; $('#cmpR').value = CMP.r.id; }
 }
 function cmpOn() {
-  if (layers.length < 2) { toast('Cần ít nhất 2 lớp quy hoạch để so sánh'); return; }
+  const cand = layers.filter(l => l.kind !== 'stub');
+  if (cand.length < 2) { toast('Cần ít nhất 2 lớp quy hoạch để so sánh'); return; }
   if (MEAS) measEnd();
-  const bi = layers.find(l => l.id === 'trinh') || layers[0], mo = layers.find(l => l.id === 'moi') || layers.find(l => l !== bi);
-  CMP = { l: bi, r: mo === bi ? layers.find(l => l !== bi) : mo, x: map.getSize().x / 2 };
+  // ưu tiên 2 lớp đang bật (lớp người dùng đang xem), không đủ thì lấy QHTT trình / QHTT mới nhất
+  const on = cand.filter(l => l.visible);
+  let bi, mo;
+  if (on.length >= 2) { bi = on[0]; mo = on[1]; }
+  else {
+    bi = on[0] || cand.find(l => l.id === 'trinh') || cand[0];
+    mo = cand.find(l => l !== bi && l.id === 'moi') || cand.find(l => l !== bi && l.id === 'trinh') || cand.find(l => l !== bi);
+  }
+  CMP = { l: bi, r: mo, x: map.getSize().x / 2 };
   cmpFill(); $('#cmp').classList.add('on'); $('#cmpsel').classList.add('on'); $('#tCmp').classList.add('on');
   [CMP.l, CMP.r].forEach(LY => { if (!LY.visible) setVisible(LY, true); });
+  CMP.hid = []; cmpSolo();
   renderLayerList(); cmpUpdate();
+}
+// đang so sánh: tạm tắt các lớp khác (nhớ lại để bật lại khi thôi so sánh); người dùng vẫn tự bật thêm được trong bảng lớp
+function cmpSolo() {
+  for (const LY of layers) if (LY !== CMP.l && LY !== CMP.r && LY.visible && LY.kind !== 'stub') { setVisible(LY, false); if (!CMP.hid.includes(LY)) CMP.hid.push(LY); }
+  CMP.hid = CMP.hid.filter(LY => LY !== CMP.l && LY !== CMP.r);
 }
 function cmpOff() {
   if (!CMP) return; layers.forEach(LY => { const c = LY.gl && LY.gl.getContainer && LY.gl.getContainer(); if (c) c.style.clip = ''; });
-  CMP = null; $('#cmp').classList.remove('on'); $('#cmpsel').classList.remove('on'); $('#tCmp').classList.remove('on'); opbarSync();
+  const back = CMP.hid || [];
+  CMP = null; $('#cmp').classList.remove('on'); $('#cmpsel').classList.remove('on'); $('#tCmp').classList.remove('on');
+  for (const LY of back) if (!LY.visible && layers.includes(LY)) setVisible(LY, true);
+  if (back.length) renderLayerList();
+  opbarSync();
 }
 function cmpUpdate() {
   if (!CMP) return;
@@ -4686,7 +4715,7 @@ function cmpUpdate() {
 map.on('move zoom resize viewreset zoomend', () => CMP && cmpUpdate());
 $('#tCmp').onclick = () => CMP ? cmpOff() : cmpOn();
 $('#cmpX').onclick = cmpOff;
-['#cmpL', '#cmpR'].forEach(s => $(s).addEventListener('change', () => { CMP.l = layers.find(l => l.id === $('#cmpL').value); CMP.r = layers.find(l => l.id === $('#cmpR').value); [CMP.l, CMP.r].forEach(LY => { if (!LY.visible) setVisible(LY, true); }); renderLayerList(); cmpUpdate(); }));
+['#cmpL', '#cmpR'].forEach(s => $(s).addEventListener('change', () => { CMP.l = layers.find(l => l.id === $('#cmpL').value); CMP.r = layers.find(l => l.id === $('#cmpR').value); [CMP.l, CMP.r].forEach(LY => { if (!LY.visible) setVisible(LY, true); }); cmpSolo(); renderLayerList(); cmpUpdate(); }));
 {
   const h = $('#cmpH'); let drag = false;
   h.addEventListener('pointerdown', e => { drag = true; h.setPointerCapture(e.pointerId); e.preventDefault(); });
@@ -4710,25 +4739,18 @@ $('#tLocate').onclick = () => {
   }, err => toast('Không lấy được vị trí: ' + (err.code === 1 ? 'chưa cho phép định vị' : err.message)), { enableHighAccuracy: true, timeout: 15000 });
 };
 
-/* ====================== Chụp ảnh nét cao khung đang xem (như "Lưu ảnh" của Google Earth) ======================
-   Dựng lại khung đang xem vào một canvas lớn gấp k lần màn hình (k = 2, 3, 4), không chụp màn hình:
-   - nền (Google, Esri…): tải lại ô ở bậc zoom cao hơn (Google: ô 512 px "retina" để chữ, tên đường giữ cỡ như trên màn hình);
-     máy chủ nền không cho đọc ảnh (thiếu CORS) thì ảnh chỉ có các lớp quy hoạch trên nền trơn, có báo lại.
-   - lớp CAD (khi đã phóng gần, ngoài tầm ảnh tổng quan): vẽ lại trực tiếp ở cùng bậc zoom với độ phân giải gấp k
-     (đúng cỡ chữ, nét như đang xem, chỉ nét hơn).
-   - ảnh tổng quan, lớp ảnh quét: lấy ô ở bậc zoom cao hơn qua hàng đợi vẽ ô sẵn có.
+/* ====================== Chụp ảnh nét cao theo vùng chọn (như "Lưu ảnh" của Google Earth) ======================
+   Bấm nút máy ảnh → kéo chọn một vùng trên bản đồ (hoặc lấy cả khung đang xem) → chọn mức chi tiết.
+   Ảnh được dựng lại từ dữ liệu gốc ở mức zoom sâu hơn màn hình (mỗi bậc nét gấp đôi), không phóng to ảnh màn hình:
+   - lớp CAD: tải đủ gói tọa độ của vùng rồi vẽ lại nét, chữ, hatch ở đúng mức zoom đó (bỏ qua ảnh tổng quan nén);
+   - nền (Google, Esri…): tải ô ở mức zoom đó; máy chủ nền không cho đọc ảnh (thiếu CORS) thì ảnh chỉ có các lớp quy hoạch;
+   - lớp ảnh quét: lấy ô ở mức zoom đó, tối đa bằng độ phân giải gốc của ảnh quét.
    Giữ đúng các lớp đang bật, thứ tự và độ đậm đang chọn. Điện thoại tối đa ~16 triệu điểm ảnh (giới hạn canvas của Safari). */
-const SHOT = { busy: false };
+const SHOT = { busy: false, sel: null };
 const shotMax = () => MOBILE ? 16e6 : 40e6;
-function shotSizes() {
-  const sz = map.getSize(), cap = Math.sqrt(shotMax() / (sz.x * sz.y)), out = [];
-  for (const k of [2, 3, 4]) { const kk = Math.min(k, cap); if (kk < 1.2 || out.some(o => Math.abs(o.kk - kk) < 0.05)) continue; out.push({ k, kk, w: Math.round(sz.x * kk), h: Math.round(sz.y * kk) }); }
-  if (!out.length) out.push({ k: 1, kk: 1, w: sz.x, h: sz.y });
-  return out;
-}
-// ô (x, y) ở bậc zl → khung nguyên điểm ảnh trên ảnh ra (các ô liền nhau không chồng mép: lớp trong suốt không bị kẻ vạch ở mép ô)
+// ô (x, y) ở bậc zl → khung nguyên điểm ảnh trên ảnh ra (các ô liền nhau không chồng mép)
 function shotRect(S, zl, x, y) {
-  const f = 256 * 2 ** (S.z - zl) * S.k, X = v => Math.round(v * f - S.pb.min.x * S.k), Y = v => Math.round(v * f - S.pb.min.y * S.k);
+  const f = 256 * 2 ** (S.z - zl), X = v => Math.round(v * f - S.pb.min.x), Y = v => Math.round(v * f - S.pb.min.y);
   const x0 = X(x), y0 = Y(y); return [x0, y0, X(x + 1) - x0, Y(y + 1) - y0];
 }
 function shotTiles(S, zl) {
@@ -4750,19 +4772,15 @@ async function shotPool(items, n, fn) { let i = 0; await Promise.all(Array.from(
 async function shotBase(S, g, b, prog) {
   const o = baseLayer.options, max = o.maxNativeZoom || b.max || 19, n0 = z => 2 ** z;
   const url = (zl, x, y) => { const n = n0(zl), xx = ((x % n) + n) % n; return L.Util.template(baseLayer._url, L.Util.extend({ s: baseLayer._getSubdomain({ x: xx, y }), x: xx, y, z: zl, r: '' }, o)); };
-  let zl = Math.min(max, Math.ceil(S.z + Math.log2(S.k) - 1e-6)), ext = '';
-  if (/google\.com\/vt/.test(b.url)) { // thử ô 512 px của Google (scale=2): nét gấp đôi mà chữ không bé đi
-    const z2 = Math.min(max, Math.max(Math.round(S.z), Math.ceil(S.z + Math.log2(S.k / 2) - 1e-6))), c = map.project(map.getCenter(), z2).divideBy(256).floor();
-    const t = await shotImg(url(z2, c.x, c.y) + '&scale=2'); if (t && t.naturalWidth >= 500) { zl = z2; ext = '&scale=2'; }
-  }
+  const zl = Math.min(max, Math.ceil(S.z - 0.05));
   const ts = shotTiles(S, zl); let ok = 0, done = 0;
   await shotPool(ts, 8, async t => {
-    const im = await shotImg(url(zl, t.x, t.y) + ext); done++; prog(done / ts.length);
+    const im = await shotImg(url(zl, t.x, t.y)); done++; prog(done / ts.length);
     if (im) { ok++; g.drawImage(im, ...shotRect(S, zl, t.x, t.y)); }
   });
   return ok;
 }
-// một ô qua hàng đợi vẽ ô sẵn có (ảnh tổng quan, lớp ảnh, ô CAD cũ): trả về ảnh (ImageBitmap/canvas) hoặc null
+// một ô qua hàng đợi vẽ ô sẵn có (lớp ảnh quét…): trả về ảnh (ImageBitmap/canvas) hoặc null
 function shotJob(LY, co) {
   return new Promise(res => {
     const c = document.createElement('canvas'); c.width = c.height = 256 * DPR; let drew = false;
@@ -4772,38 +4790,56 @@ function shotJob(LY, co) {
     enqueue(j);
   });
 }
+// ô của lớp CAD có gì để vẽ không (tra thẳng chỉ mục, không theo ảnh tổng quan)
+function shotVecEmpty(LY, B) {
+  const vd = LY.vd, p = 0.25 * (B[2] - B[0]), x0 = B[0] - p, y0 = B[1] - p, x1 = B[2] + p, y1 = B[3] + p;
+  return !vd.idxP.search(x0, y0, x1, y1).length && !vd.idxL.search(x0, y0, x1, y1).length && !(vd.idxT && vd.idxT.search(x0, y0, x1, y1).length);
+}
 async function shotLayer(S, g, LY, prog) {
-  const op = LY.gl.options.opacity == null ? 1 : LY.gl.options.opacity, zr = Math.round(S.z), ov = LY._ovr && LY.tile && LY.tile.ovr;
-  g.globalAlpha = op;
-  if (LY.kind === 'vector' && LY.vd && !(ov && zr <= ov.z1)) {
-    // vẽ trực tiếp ở cùng bậc zoom, mật độ điểm ảnh gấp k (giữ cỡ chữ, nét như đang xem)
-    const R = S.k * 2 ** (S.z - zr), ts = shotTiles(S, zr).filter(t => !tileEmpty(LY, t)), sz = Math.ceil(256 * R);
-    let i = 0;
-    for (const co of ts) {
-      if (LY.tile) { const B = tileXform(LY.crs, LY.vd.ox, LY.vd.oy, co).bbox, pd = 8 * (B[2] - B[0]) / 256; const p = ckNeed(LY, B[0] - pd, B[1] - pd, B[2] + pd, B[3] + pd, true); if (p) await p; }
-      const oc = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(sz, sz) : Object.assign(document.createElement('canvas'), { width: sz, height: sz });
-      try { drawVector(oc.getContext('2d'), LY.vd, tileXform(LY.crs, LY.vd.ox, LY.vd.oy, co), Object.assign(vecOpt(LY), { bg: S.bg, dpr: R })); const r = shotRect(S, zr, co.x, co.y); g.drawImage(oc, 0, 0, 256 * R, 256 * R, r[0], r[1], r[2], r[3]); } catch (e) { console.warn('chụp ảnh: ô lỗi', e); }
-      prog(++i / ts.length); await sleep(0);
+  const op = LY.gl.options.opacity == null ? 1 : LY.gl.options.opacity;
+  if (LY.kind === 'vector' && LY.vd) {
+    // vẽ lại từ dữ liệu gốc ở đúng mức zoom của ảnh (zr nguyên, phần lẻ bù bằng mật độ điểm ảnh R)
+    const zr = Math.round(S.z), R = 2 ** (S.z - zr), sz = Math.ceil(256 * R), ts = [];
+    let X0 = Infinity, Y0 = Infinity, X1 = -Infinity, Y1 = -Infinity;
+    for (const co of shotTiles(S, zr)) {
+      const T = tileXform(LY.crs, LY.vd.ox, LY.vd.oy, co); if (shotVecEmpty(LY, T.bbox)) continue;
+      ts.push({ co, T }); X0 = Math.min(X0, T.bbox[0]); Y0 = Math.min(Y0, T.bbox[1]); X1 = Math.max(X1, T.bbox[2]); Y1 = Math.max(Y1, T.bbox[3]);
+    }
+    if (!ts.length) return;
+    if (LY.tile) { // tải đủ gói tọa độ của cả vùng một lần
+      S.msg(`Đang tải dữ liệu ${LY.name}…`); const pd = 0.02 * (X1 - X0); const p = ckNeed(LY, X0 - pd, Y0 - pd, X1 + pd, Y1 + pd, true); if (p) await p;
+      S.msg(null);
+    }
+    const oc = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(sz, sz) : Object.assign(document.createElement('canvas'), { width: sz, height: sz });
+    const ctx = oc.getContext('2d'); let i = 0, t0 = performance.now();
+    for (const { co, T } of ts) {
+      try {
+        ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, sz, sz); ctx.globalAlpha = 1;
+        drawVector(ctx, LY.vd, T, Object.assign(vecOpt(LY), { bg: S.bg, dpr: R }));
+        const r = shotRect(S, zr, co.x, co.y); g.globalAlpha = op; g.drawImage(oc, 0, 0, 256 * R, 256 * R, r[0], r[1], r[2], r[3]); g.globalAlpha = 1;
+      } catch (e) { console.warn('chụp ảnh: ô lỗi', e); }
+      prog(++i / ts.length); if (performance.now() - t0 > 40) { await sleep(0); t0 = performance.now(); }
     }
   } else {
-    let zl = zr + Math.max(0, Math.ceil(Math.log2(S.k / DPR) - 0.3));
-    if (ov) zl = Math.min(zl, ov.z1);
+    let zl = Math.ceil(S.z - 0.05);
     const mx = LY.gl.options.maxNativeZoom, mn = LY.gl.options.minNativeZoom;
     if (mx != null) zl = Math.min(zl, mx); if (mn != null) zl = Math.max(zl, mn);
     const ts = shotTiles(S, zl).filter(t => !tileEmpty(LY, t)); let i = 0;
-    if (ts.length > 3000) { console.warn('chụp ảnh: bỏ lớp', LY.id, 'quá nhiều ô', ts.length); return; }
+    if (ts.length > 4000) { console.warn('chụp ảnh: bỏ lớp', LY.id, 'quá nhiều ô', ts.length); return; }
     await Promise.all(ts.map(co => shotJob(LY, co).then(b => {
       prog(++i / ts.length); if (!b) return;
-      try { g.globalAlpha = op; g.drawImage(b, ...shotRect(S, zl, co.x, co.y)); } catch (e) { /* ô hỏng */ }
+      try { g.globalAlpha = op; g.drawImage(b, ...shotRect(S, zl, co.x, co.y)); g.globalAlpha = 1; } catch (e) { /* ô hỏng */ }
       if (b.close) b.close();
     })));
   }
   g.globalAlpha = 1;
 }
+// mét trên một điểm ảnh ở mức zoom z, vĩ độ lat
+const shotMpp = (z, lat) => 40075016.686 * Math.cos(lat * Math.PI / 180) / (256 * 2 ** z);
 // thước tỉ lệ, mũi tên hướng Bắc, nguồn và thời điểm chụp
 function shotDeco(S, g, names, attr) {
-  const W = S.W, H = S.H, u = Math.max(1, Math.min(S.k, W / 900)), fs = Math.round(12.5 * u), pad = Math.round(10 * u), FONT = w => `${w} ${fs}px "Be Vietnam Pro","Segoe UI",Arial,sans-serif`;
-  const mpp = 40075016.686 * Math.cos(map.getCenter().lat * Math.PI / 180) / (256 * 2 ** S.z) / S.k;
+  const W = S.W, H = S.H, u = Math.max(1, Math.min(4, Math.sqrt(W * H) / 1400)), fs = Math.round(12.5 * u), pad = Math.round(10 * u), FONT = w => `${w} ${fs}px "Be Vietnam Pro","Segoe UI",Arial,sans-serif`;
+  const mpp = shotMpp(S.z, S.lat);
   let m = W * 0.16 * mpp; const p10 = 10 ** Math.floor(Math.log10(m)), nice = [5, 2, 1].map(v => v * p10).find(v => v <= m) || p10; m = nice;
   const len = Math.round(m / mpp), lbl = m >= 1000 ? (m / 1000).toLocaleString('vi-VN') + ' km' : m + ' m';
   g.save(); g.font = FONT('600');
@@ -4812,12 +4848,10 @@ function shotDeco(S, g, names, attr) {
   g.fillStyle = '#13242e'; g.textBaseline = 'top'; g.fillText(lbl, bx + pad, by + pad * 0.7);
   const ly = by + bh - pad * 1.3, th = Math.max(2, Math.round(2 * u));
   g.fillRect(bx + pad, ly, len, th); g.fillRect(bx + pad, ly - pad * 0.6, th, pad * 0.6 + th); g.fillRect(bx + pad + len - th, ly - pad * 0.6, th, pad * 0.6 + th);
-  // mũi tên hướng Bắc (góc trên phải)
   const ar = Math.round(18 * u), ax = W - pad - ar, ay = pad + ar * 0.2;
   g.fillStyle = 'rgba(255,255,255,.88)'; g.beginPath(); g.arc(ax, ay + ar * 1.05, ar * 1.25, 0, Math.PI * 2); g.fill();
   g.fillStyle = '#13242e'; g.beginPath(); g.moveTo(ax, ay + ar * 0.25); g.lineTo(ax + ar * 0.55, ay + ar * 1.75); g.lineTo(ax, ay + ar * 1.4); g.lineTo(ax - ar * 0.55, ay + ar * 1.75); g.closePath(); g.fill();
   g.font = FONT('700'); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('B', ax, ay + ar * 2.05 - ar * 0.05);
-  // nguồn (góc dưới phải)
   const d = new Date(), dd = n => String(n).padStart(2, '0');
   const lines = [names ? 'Lớp: ' + names : '', [attr, 'Tra cứu quy hoạch Hà Nội', `${dd(d.getDate())}/${dd(d.getMonth() + 1)}/${d.getFullYear()} ${dd(d.getHours())}:${dd(d.getMinutes())}`].filter(Boolean).join(' · ')].filter(Boolean);
   g.font = FONT('400'); g.textAlign = 'right'; g.textBaseline = 'bottom';
@@ -4827,14 +4861,29 @@ function shotDeco(S, g, names, attr) {
   g.fillStyle = '#13242e'; L2.forEach((s, i) => g.fillText(s, W - 2 * pad, H - pad - pad * 0.3 - lh * (L2.length - 1 - i)));
   g.restore();
 }
+// khung điểm ảnh của vùng chọn ở mức zoom z
+function shotPB(bb, z) { const a = map.project(bb.getNorthWest(), z), b = map.project(bb.getSouthEast(), z); return L.bounds(L.point(Math.round(a.x), Math.round(a.y)), L.point(Math.round(b.x), Math.round(b.y))); }
+// các mức chi tiết chọn được cho vùng bb: mỗi bậc zoom sâu hơn nét gấp đôi
+function shotLevels(bb) {
+  const z0 = map.getZoom(), out = [], lat = bb.getCenter().lat;
+  for (let n = 0; n <= 8; n++) {
+    const z = z0 + n; if (z > 21.5) break;
+    const pb = shotPB(bb, z), w = pb.max.x - pb.min.x, h = pb.max.y - pb.min.y;
+    if (w < 64 || h < 64) continue; if (w * h > shotMax() || w > 32000 || h > 32000) break;
+    out.push({ n, z, w, h, mpp: shotMpp(z, lat) });
+  }
+  return out;
+}
 async function shotMake(opt) {
-  const sz = map.getSize(), S = { z: map.getZoom(), pb: map.getPixelBounds(), k: opt.kk };
-  S.W = Math.round(sz.x * S.k); S.H = Math.round(sz.y * S.k);
+  const bb = opt.bb, S = { z: opt.z, pb: shotPB(bb, opt.z), lat: bb.getCenter().lat };
+  S.W = S.pb.max.x - S.pb.min.x; S.H = S.pb.max.y - S.pb.min.y;
   const cv = document.createElement('canvas'); cv.width = S.W; cv.height = S.H;
-  const g = cv.getContext('2d'); if (!g) throw new Error('Trình duyệt không tạo được ảnh lớn như vậy');
+  const g = cv.getContext('2d'); if (!g || cv.width !== S.W) throw new Error('Trình duyệt không tạo được ảnh lớn như vậy');
   g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
   const b = BASES.find(x => x.id === CUR_BASE), vis = layers.filter(l => l.visible && l.gl && map.hasLayer(l.gl)).sort((a, c) => (a.gl.options.zIndex || 0) - (c.gl.options.zIndex || 0));
-  const steps = 1 + vis.length; let st = 0; const prog = p => busy(`Đang dựng ảnh ${S.W} × ${S.H}…`, Math.min(1, (st + p) / steps));
+  const steps = 1 + vis.length; let st = 0, msg = null;
+  const prog = p => busy(msg || `Đang dựng ảnh ${S.W} × ${S.H}…`, Math.min(1, (st + p) / steps));
+  S.msg = m => { msg = m; prog(0); };
   S.bg = BG; let baseOk = true, note = '';
   g.fillStyle = '#fff'; g.fillRect(0, 0, S.W, S.H);
   if (b && b.url && baseLayer && map.hasLayer(baseLayer)) {
@@ -4859,26 +4908,55 @@ function shotSave(r) {
   if (MOBILE && file && navigator.canShare && navigator.canShare({ files: [file] })) navigator.share({ files: [file] }).catch(e => { if (e && e.name !== 'AbortError') dl(); });
   else dl();
 }
-$('#tShot').onclick = async () => {
-  if (SHOT.busy) return;
-  if (CMP) { toast('Tắt so sánh hai lớp trước khi chụp ảnh.'); return; }
-  if (M3.on) { toast('Về bản đồ phẳng (2D) để chụp ảnh.'); return; }
-  const sizes = shotSizes(), pick = { kk: sizes[Math.min(MOBILE ? 0 : 1, sizes.length - 1)].kk, f: 'jpg', deco: true };
-  const chip = (o, on) => `<button type="button" class="chip${on ? ' on' : ''}" data-k="${o.kk}">Gấp ${+o.kk.toFixed(1)}<small>${o.w} × ${o.h}</small></button>`;
-  const ok = await dialog(`<h3>Chụp ảnh khung đang xem</h3><p>Ảnh gồm bản đồ nền và các lớp quy hoạch đang bật, đúng độ đậm đang chọn, nét hơn chụp màn hình. Phóng tới đúng vùng cần lấy rồi chụp.</p>
-    <label>Độ nét (so với màn hình)</label><div class="shot-o" id="shK">${sizes.map(o => chip(o, o.kk === pick.kk)).join('')}</div>
+/* chọn vùng: kéo chuột (hoặc một ngón tay) vẽ khung trên bản đồ; lăn chuột vẫn phóng to/thu nhỏ được */
+function shotSelEnd() {
+  const s = SHOT.sel; if (!s) return; SHOT.sel = null;
+  s.ov.remove(); $('#sbar').classList.remove('on'); $('#tShot').classList.remove('on');
+  document.removeEventListener('keydown', s.key);
+}
+function shotSelStart() {
+  if (MEAS) measEnd();
+  const mc = map.getContainer(), ov = document.createElement('div'), box = document.createElement('div');
+  ov.className = 'shot-sel'; box.className = 'shot-box'; ov.appendChild(box); mc.appendChild(ov);
+  const s = SHOT.sel = { ov, box, p0: null, key: e => { if (e.key === 'Escape') shotSelEnd(); } };
+  document.addEventListener('keydown', s.key);
+  $('#sbar').classList.add('on'); $('#tShot').classList.add('on');
+  const pt = e => { const r = mc.getBoundingClientRect(); return L.point(Math.max(0, Math.min(r.width, e.clientX - r.left)), Math.max(0, Math.min(r.height, e.clientY - r.top))); };
+  const draw = (a, b) => { const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y); Object.assign(box.style, { display: 'block', left: x + 'px', top: y + 'px', width: Math.abs(a.x - b.x) + 'px', height: Math.abs(a.y - b.y) + 'px' }); };
+  ov.addEventListener('pointerdown', e => { if (e.button) return; s.p0 = pt(e); s.p1 = s.p0; ov.setPointerCapture(e.pointerId); draw(s.p0, s.p0); e.preventDefault(); });
+  ov.addEventListener('pointermove', e => { if (!s.p0) return; s.p1 = pt(e); draw(s.p0, s.p1); });
+  ov.addEventListener('pointerup', () => {
+    if (!s.p0) return; const a = s.p0, b = s.p1; s.p0 = null;
+    if (Math.abs(a.x - b.x) < 12 || Math.abs(a.y - b.y) < 12) { box.style.display = 'none'; toast('Kéo rộng hơn để chọn vùng cần xuất ảnh'); return; }
+    const bb = L.latLngBounds(map.containerPointToLatLng(L.point(Math.min(a.x, b.x), Math.min(a.y, b.y))), map.containerPointToLatLng(L.point(Math.max(a.x, b.x), Math.max(a.y, b.y))));
+    shotAsk(bb);
+  });
+  L.DomEvent.disableClickPropagation(ov);
+}
+async function shotAsk(bb) {
+  const lv = shotLevels(bb), sel = SHOT.sel;
+  if (!lv.length) { toast('Vùng chọn quá lớn, thu nhỏ vùng hoặc phóng gần hơn rồi chọn lại.', 5000); if (sel) sel.box.style.display = 'none'; return; }
+  // mặc định: mức nét nhất không quá ~25 triệu điểm ảnh (máy tính) / 12 triệu (điện thoại)
+  const lim = MOBILE ? 12e6 : 25e6; let def = lv[0]; for (const o of lv) if (o.w * o.h <= lim) def = o;
+  const pick = { z: def.z, f: 'jpg', deco: true, bb };
+  const fm = m => m >= 1 ? m.toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' m' : Math.round(m * 100) + ' cm';
+  const km = (() => { const nw = bb.getNorthWest(), w = nw.distanceTo(bb.getNorthEast()), h = nw.distanceTo(bb.getSouthWest()), f = v => v >= 1000 ? (v / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' km' : Math.round(v) + ' m'; return f(w) + ' × ' + f(h); })();
+  const chip = o => `<button type="button" class="chip${o === def ? ' on' : ''}" data-z="${o.z}">${o.n ? 'Gấp ' + 2 ** o.n : 'Như màn hình'}<small>${o.w} × ${o.h} · ${fm(o.mpp)}/điểm</small></button>`;
+  const ok = await dialog(`<h3>Xuất ảnh vùng đã chọn</h3><p>Vùng ${km}. Ảnh được dựng lại từ dữ liệu gốc ở mức chi tiết đã chọn, gồm bản đồ nền và các lớp quy hoạch đang bật, đúng độ đậm.</p>
+    <label>Mức chi tiết</label><div class="shot-o" id="shK">${lv.map(chip).join('')}</div>
     <label>Định dạng</label><div class="shot-o" id="shF"><button type="button" class="chip on" data-f="jpg">JPG<small>nhẹ, hợp chèn văn bản</small></button><button type="button" class="chip" data-f="png">PNG<small>nét nhất, file nặng</small></button></div>
     <label class="ck"><input type="checkbox" id="shD" checked> Kèm thước tỉ lệ, hướng Bắc và nguồn</label>
-    <div class="row2"><button data-r="x">Hủy</button><button class="pri" data-r="ok">Chụp ảnh</button></div>`,
+    <div class="row2"><button data-r="x">Chọn lại</button><button class="pri" data-r="ok">Xuất ảnh</button></div>`,
     { value: () => Object.assign(pick, { deco: $('#shD').checked }),
       mount: box => box.addEventListener('click', e => { const c = e.target.closest('.chip'); if (!c) return;
         const grp = c.parentElement; for (const x of grp.children) x.classList.toggle('on', x === c);
-        if (c.dataset.k) pick.kk = +c.dataset.k; if (c.dataset.f) pick.f = c.dataset.f; }) });
-  if (!ok) return;
+        if (c.dataset.z) pick.z = +c.dataset.z; if (c.dataset.f) pick.f = c.dataset.f; }) });
+  if (!ok) { if (SHOT.sel) SHOT.sel.box.style.display = 'none'; return; }
+  shotSelEnd();
   SHOT.busy = true; $('#tShot').classList.add('busy');
   let r = null;
   try { r = await shotMake(ok); }
-  catch (e) { console.warn(e); toast('Không dựng được ảnh: ' + (e && e.message || e) + '. Thử chọn độ nét thấp hơn.', 6000); }
+  catch (e) { console.warn(e); toast('Không dựng được ảnh: ' + (e && e.message || e) + '. Thử chọn mức chi tiết thấp hơn.', 6000); }
   finally { busy(false); SHOT.busy = false; $('#tShot').classList.remove('busy'); }
   if (!r) return;
   r.url = URL.createObjectURL(r.blob);
@@ -4887,7 +4965,16 @@ $('#tShot').onclick = async () => {
     <div class="row2"><button data-r="x">Đóng</button><button class="pri" type="button" id="shSave">Lưu ảnh</button></div>`,
     { mount: (box, close) => box.querySelector('#shSave').addEventListener('click', () => { shotSave(r); setTimeout(() => close(null), 300); }) });
   setTimeout(() => URL.revokeObjectURL(r.url), 60000);
+}
+$('#tShot').onclick = () => {
+  if (SHOT.busy) return;
+  if (SHOT.sel) { shotSelEnd(); return; }
+  if (CMP) { toast('Tắt so sánh hai lớp trước khi chụp ảnh.'); return; }
+  if (M3.on) { toast('Về bản đồ phẳng (2D) để chụp ảnh.'); return; }
+  shotSelStart();
 };
+$('#sAll').onclick = () => { if (SHOT.sel) shotAsk(map.getBounds()); };
+$('#sCancel').onclick = shotSelEnd;
 
 /* ====================== Lưu lớp thêm (IndexedDB) ====================== */
 const IDB = {
