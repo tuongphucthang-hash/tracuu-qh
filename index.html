@@ -987,7 +987,6 @@ body.nopanel #opcol{--R:12px}
   #cmpsel{left:12px;right:12px;transform:none;top:64px;padding:6px;gap:6px}
   #cmpsel .cmpb span{display:none}
   #cmpsel .cmpb{flex:1;max-width:none;min-width:0;font-size:14px}
-  #cmpdd{left:0;right:0;transform:none;width:auto;max-height:min(62dvh,480px)}
   body:has(#cmpsel.on) #opcol{top:114px}
   /* điện thoại phóng to/thu nhỏ bằng hai ngón: bỏ nút +/−, hạ cột công cụ xuống để không chồng cột độ đậm */
   .leaflet-control-zoom{display:none}
@@ -1162,6 +1161,7 @@ body.in3d #sbar{display:none!important}
 #layers .lay.set.off .nm small{display:none}
 #layers.filtering > .grp.fold > .lay:not(.nomatch){display:block}
 #layers .nomatch{display:none!important}
+@media (max-width:760px){ #cmpdd{left:0;right:0;transform:none;width:auto;max-height:min(62dvh,480px)} }
 
 </style>
 </head>
