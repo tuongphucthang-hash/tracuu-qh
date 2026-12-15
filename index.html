@@ -1070,6 +1070,39 @@ body.in3d .leaflet-control-container{display:none}
 #info .blk h4{font-size:16px;color:var(--ink);font-weight:700;line-height:1.3;margin-bottom:8px}
 #info .blk h4 small{display:block;font-size:12px;font-weight:600;color:var(--accent);margin-bottom:1px}
 
+/* ---- Cột công cụ bên phải (12/2026): mọi nút thao tác dồn về một cạnh, từ trên xuống:
+   nút Lớp bản đồ → cột độ đậm → (khoảng trống) → nhóm công cụ (chú giải, vị trí, đo, so sánh, chụp ảnh) → phóng to/thu nhỏ.
+   Cột tự co theo chiều cao màn hình: thiếu chỗ thì thanh độ đậm ngắn lại, không chồng lên nhau. */
+#rail{position:absolute;top:12px;right:364px;bottom:58px;z-index:999;width:46px;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
+#rail>*{pointer-events:auto;flex:none}
+body.nopanel #rail{right:12px}
+#rail .rsp{flex:1 1 0;min-height:0;pointer-events:none}
+#rail #opcol,#rail .tools{position:static;inset:auto}
+#rail #opcol{flex:0 1 auto;min-height:0}
+#rail #opcol .optrack{height:auto!important;flex:0 1 150px;min-height:56px}
+.rbtn{width:46px;height:46px;border-radius:12px;border:1px solid var(--line);background:var(--paper);box-shadow:var(--shadow);cursor:pointer;display:grid;place-items:center;color:var(--ink)}
+.rbtn:hover{color:var(--accent2);background:var(--paper2)}
+.rbtn[aria-expanded=true]{background:var(--accent2);border-color:var(--accent2);color:#fff}
+.rbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#rail .leaflet-control-zoom{margin:0;float:none;clear:none}
+#rail .tools .t-leg{margin-bottom:0}
+body.in3d #rail{bottom:72px}
+body.in3d #rail .leaflet-control-zoom{display:none}
+@media (max-width:760px){
+  #rail{right:12px;top:66px;bottom:58px}
+  body:has(#cmpsel.on) #rail{top:114px}
+  body.in3d #rail{bottom:72px}
+  #rail #opcol .optrack{min-height:48px}
+}
+@media (max-height:520px){ #rail #opcol .optrack{min-height:40px} }
+#tShot.busy{pointer-events:none;opacity:.6}
+/* hộp thoại chụp ảnh */
+.shot-o{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.shot-o .chip{min-height:38px;padding:4px 12px;font-size:13px}
+.shot-o .chip small{display:block;font-size:11px;opacity:.75}
+.shot-o .chip{flex-direction:column;align-items:flex-start;line-height:1.2}
+.shot-prev{display:block;max-width:100%;max-height:46vh;margin:8px auto 4px;border:1px solid var(--line);border-radius:8px;background:#fff}
+
 </style>
 </head>
 <body>
@@ -1086,7 +1119,6 @@ body.in3d .leaflet-control-container{display:none}
     <button class="clr" id="qclr" aria-label="Xóa tìm kiếm">✕</button>
     <div id="qres" role="listbox"></div>
   </div>
-  <button class="mbtn" id="btnPanel" aria-label="Lớp bản đồ"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z M3 13l9 5 9-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button>
 </div>
 
 <aside id="panel" aria-label="Lớp bản đồ">
@@ -1109,22 +1141,27 @@ body.in3d .leaflet-control-container{display:none}
   <button id="bsBtn" class="bs-btn" aria-expanded="false" aria-controls="bsCard" title="Đổi bản đồ nền"><i></i><span></span></button>
   <div id="bsCard" class="bs-card" role="listbox" aria-label="Chọn bản đồ nền"></div>
 </div>
-<div class="tools" id="tools">
-  <button id="tLeg" class="t-leg" title="Chú giải" aria-label="Chú giải"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="5" height="4" rx="1"/><rect x="3.5" y="10" width="5" height="4" rx="1" fill="currentColor" fill-opacity=".35"/><rect x="3.5" y="15.5" width="5" height="4" rx="1"/><path d="M12 6.5h8.5M12 12h8.5M12 17.5h6"/></svg></button>
-  <button id="tLocate" title="Vị trí của tôi" aria-label="Vị trí của tôi"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="currentColor" stroke-width="2"/></svg></button>
-  <button id="tLine" title="Đo khoảng cách" aria-label="Đo khoảng cách"><svg viewBox="0 0 24 24"><path d="M3 17L17 3l4 4L7 21z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2" stroke="currentColor" stroke-width="1.6"/></svg></button>
-  <button id="tArea" title="Đo diện tích" aria-label="Đo diện tích"><svg viewBox="0 0 24 24"><path d="M4 7l7-4 9 5-3 11-11 2z" fill="currentColor" fill-opacity=".18" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button>
-  <button id="tCmp" title="So sánh hai lớp (thanh trượt)" aria-label="So sánh hai lớp"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v20" stroke="currentColor" stroke-width="2"/><path d="M3 4h9v16H3z" fill="currentColor" fill-opacity=".25"/></svg></button>
-</div>
 
 <div id="cmp"><div class="bar"></div><div class="hdl" id="cmpH" role="slider" aria-label="Kéo để so sánh" tabindex="0"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6" fill="none" stroke="#fff" stroke-width="2"/></svg></div></div>
 <div id="cmpsel"><span>Trái</span><select id="cmpL"></select><span>Phải</span><select id="cmpR"></select><button class="x" id="cmpX" aria-label="Tắt so sánh">×</button></div>
-<div id="opcol" role="group" aria-label="Độ đậm của lớp đang chọn">
-  <button id="opLay" class="oplay" type="button" aria-label="Lớp đang chỉnh độ đậm"><span id="opLayT">Mới</span></button>
-  <button id="opUp" class="opbtn" type="button" aria-label="Rõ hơn" title="Rõ hơn"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg></button>
-  <div id="opTrack" class="optrack" role="slider" tabindex="0" aria-orientation="vertical" aria-label="Độ đậm: kéo lên rõ hơn, kéo xuống mờ đi" aria-valuemin="0" aria-valuemax="100" aria-valuenow="85" title="Kéo lên để rõ hơn, kéo xuống để mờ đi"><i class="opline"></i><i class="opfill" id="opFill"></i><b class="opknob" id="opKnob">85</b></div>
-  <button id="opDn" class="opbtn" type="button" aria-label="Mờ hơn" title="Mờ hơn"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="6.6" fill="currentColor" fill-opacity=".18" stroke="currentColor" stroke-width="1.6"/></svg></button>
-  <button id="b3d" class="b3d" type="button" aria-pressed="false" title="Xem 3D: khối nhà dựng nổi trên các lớp đang bật">3D</button>
+<div id="rail" aria-label="Công cụ bản đồ">
+  <button class="rbtn" id="btnPanel" aria-label="Lớp bản đồ" title="Lớp bản đồ" aria-expanded="true"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z M3 13l9 5 9-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button>
+  <div id="opcol" role="group" aria-label="Độ đậm của lớp đang chọn">
+    <button id="opLay" class="oplay" type="button" aria-label="Lớp đang chỉnh độ đậm"><span id="opLayT">Mới</span></button>
+    <button id="opUp" class="opbtn" type="button" aria-label="Rõ hơn" title="Rõ hơn"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg></button>
+    <div id="opTrack" class="optrack" role="slider" tabindex="0" aria-orientation="vertical" aria-label="Độ đậm: kéo lên rõ hơn, kéo xuống mờ đi" aria-valuemin="0" aria-valuemax="100" aria-valuenow="85" title="Kéo lên để rõ hơn, kéo xuống để mờ đi"><i class="opline"></i><i class="opfill" id="opFill"></i><b class="opknob" id="opKnob">85</b></div>
+    <button id="opDn" class="opbtn" type="button" aria-label="Mờ hơn" title="Mờ hơn"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="6.6" fill="currentColor" fill-opacity=".18" stroke="currentColor" stroke-width="1.6"/></svg></button>
+    <button id="b3d" class="b3d" type="button" aria-pressed="false" title="Xem 3D: khối nhà dựng nổi trên các lớp đang bật">3D</button>
+  </div>
+  <i class="rsp" aria-hidden="true"></i>
+  <div class="tools" id="tools">
+    <button id="tLeg" class="t-leg" title="Chú giải" aria-label="Chú giải"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="5" height="4" rx="1"/><rect x="3.5" y="10" width="5" height="4" rx="1" fill="currentColor" fill-opacity=".35"/><rect x="3.5" y="15.5" width="5" height="4" rx="1"/><path d="M12 6.5h8.5M12 12h8.5M12 17.5h6"/></svg></button>
+    <button id="tLocate" title="Vị trí của tôi" aria-label="Vị trí của tôi"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="currentColor" stroke-width="2"/></svg></button>
+    <button id="tLine" title="Đo khoảng cách" aria-label="Đo khoảng cách"><svg viewBox="0 0 24 24"><path d="M3 17L17 3l4 4L7 21z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2" stroke="currentColor" stroke-width="1.6"/></svg></button>
+    <button id="tArea" title="Đo diện tích" aria-label="Đo diện tích"><svg viewBox="0 0 24 24"><path d="M4 7l7-4 9 5-3 11-11 2z" fill="currentColor" fill-opacity=".18" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button>
+    <button id="tCmp" title="So sánh hai lớp (thanh trượt)" aria-label="So sánh hai lớp"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v20" stroke="currentColor" stroke-width="2"/><path d="M3 4h9v16H3z" fill="currentColor" fill-opacity=".25"/></svg></button>
+    <button id="tShot" title="Chụp ảnh nét cao khung đang xem" aria-label="Chụp ảnh nét cao"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 8h3.2l1.6-2.5h6.4L16.8 8H20a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.2" r="3.6"/></svg></button>
+  </div>
 </div>
 <div id="m3bar" hidden role="toolbar" aria-label="Điều khiển 3D">
   <button id="m3spin" type="button" aria-pressed="false" title="Xoay quanh">Xoay</button>
@@ -2226,7 +2263,9 @@ const map = L.map('map', { zoomControl: false, maxZoom: 21, minZoom: 5, zoomSnap
 map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
 const v0 = store.get('view', { c: [21.0285, 105.8542], z: 11 });
 map.setView(v0.c, v0.z);
-L.control.zoom({ position: 'bottomright', zoomInTitle: 'Phóng to', zoomOutTitle: 'Thu nhỏ' }).addTo(map);
+const ZOOMC = L.control.zoom({ position: 'bottomright', zoomInTitle: 'Phóng to', zoomOutTitle: 'Thu nhỏ' }).addTo(map);
+// nút phóng to/thu nhỏ nằm cuối cột công cụ bên phải (cùng cột với nút lớp, độ đậm, công cụ)
+try { document.getElementById('rail').appendChild(ZOOMC.getContainer()); } catch (e) { /* giữ chỗ cũ của Leaflet */ }
 L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
 map.createPane('plan'); map.getPane('plan').style.zIndex = 350;
 map.createPane('hl'); map.getPane('hl').style.zIndex = 450;
@@ -2585,7 +2624,7 @@ function pump() {
 const STATS = { n: 0, ms: 0, max: 0, wk: 0, hit: 0 };
 // Ô hiển thị bằng ImageBitmap (bitmaprenderer): trình duyệt không phải sao chép lại nội dung canvas mỗi khung hình
 const BR = typeof OffscreenCanvas !== 'undefined' && typeof ImageBitmapRenderingContext !== 'undefined' && typeof OffscreenCanvas.prototype.transferToImageBitmap === 'function';
-function showBmp(j, bmp) { if (j.dead) { bmp.close && bmp.close(); return; } if (j.m3) { if (j.bmp && j.bmp.close) j.bmp.close(); j.bmp = bmp; return; } try { j.t.getContext('bitmaprenderer').transferFromImageBitmap(bmp); } catch (e) { /* ô đã gỡ */ } }
+function showBmp(j, bmp) { if (j.dead) { bmp.close && bmp.close(); return; } if (j.m3 || j.cap) { if (j.bmp && j.bmp.close) j.bmp.close(); j.bmp = bmp; return; } try { j.t.getContext('bitmaprenderer').transferFromImageBitmap(bmp); } catch (e) { /* ô đã gỡ */ } }
 function runJob(j) {
   const LY = j.g._qh; const t0 = performance.now();
   const fin = () => { try { j.done(null, j.t); } catch (e) { /* ô đã bị gỡ */ } };
@@ -4671,6 +4710,185 @@ $('#tLocate').onclick = () => {
   }, err => toast('Không lấy được vị trí: ' + (err.code === 1 ? 'chưa cho phép định vị' : err.message)), { enableHighAccuracy: true, timeout: 15000 });
 };
 
+/* ====================== Chụp ảnh nét cao khung đang xem (như "Lưu ảnh" của Google Earth) ======================
+   Dựng lại khung đang xem vào một canvas lớn gấp k lần màn hình (k = 2, 3, 4), không chụp màn hình:
+   - nền (Google, Esri…): tải lại ô ở bậc zoom cao hơn (Google: ô 512 px "retina" để chữ, tên đường giữ cỡ như trên màn hình);
+     máy chủ nền không cho đọc ảnh (thiếu CORS) thì ảnh chỉ có các lớp quy hoạch trên nền trơn, có báo lại.
+   - lớp CAD (khi đã phóng gần, ngoài tầm ảnh tổng quan): vẽ lại trực tiếp ở cùng bậc zoom với độ phân giải gấp k
+     (đúng cỡ chữ, nét như đang xem, chỉ nét hơn).
+   - ảnh tổng quan, lớp ảnh quét: lấy ô ở bậc zoom cao hơn qua hàng đợi vẽ ô sẵn có.
+   Giữ đúng các lớp đang bật, thứ tự và độ đậm đang chọn. Điện thoại tối đa ~16 triệu điểm ảnh (giới hạn canvas của Safari). */
+const SHOT = { busy: false };
+const shotMax = () => MOBILE ? 16e6 : 40e6;
+function shotSizes() {
+  const sz = map.getSize(), cap = Math.sqrt(shotMax() / (sz.x * sz.y)), out = [];
+  for (const k of [2, 3, 4]) { const kk = Math.min(k, cap); if (kk < 1.2 || out.some(o => Math.abs(o.kk - kk) < 0.05)) continue; out.push({ k, kk, w: Math.round(sz.x * kk), h: Math.round(sz.y * kk) }); }
+  if (!out.length) out.push({ k: 1, kk: 1, w: sz.x, h: sz.y });
+  return out;
+}
+// ô (x, y) ở bậc zl → khung nguyên điểm ảnh trên ảnh ra (các ô liền nhau không chồng mép: lớp trong suốt không bị kẻ vạch ở mép ô)
+function shotRect(S, zl, x, y) {
+  const f = 256 * 2 ** (S.z - zl) * S.k, X = v => Math.round(v * f - S.pb.min.x * S.k), Y = v => Math.round(v * f - S.pb.min.y * S.k);
+  const x0 = X(x), y0 = Y(y); return [x0, y0, X(x + 1) - x0, Y(y + 1) - y0];
+}
+function shotTiles(S, zl) {
+  const f = 2 ** (zl - S.z) / 256, n = 2 ** zl, out = [];
+  const x0 = Math.floor(S.pb.min.x * f), x1 = Math.floor((S.pb.max.x - 1e-6) * f), y0 = Math.max(0, Math.floor(S.pb.min.y * f)), y1 = Math.min(n - 1, Math.floor((S.pb.max.y - 1e-6) * f));
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) out.push({ x, y, z: zl, d: (x - cx) ** 2 + (y - cy) ** 2 });
+  return out.sort((a, b) => a.d - b.d);
+}
+function shotImg(u) {
+  return new Promise(res => {
+    const im = new Image(); im.crossOrigin = 'anonymous'; im.decoding = 'async';
+    const t = setTimeout(() => { im.src = ''; res(null); }, 20000);
+    im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = u;
+  });
+}
+async function shotPool(items, n, fn) { let i = 0; await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) await fn(items[i++]); })); }
+// nền: trả về số ô vẽ được (0 = máy chủ nền không cho đọc ảnh)
+async function shotBase(S, g, b, prog) {
+  const o = baseLayer.options, max = o.maxNativeZoom || b.max || 19, n0 = z => 2 ** z;
+  const url = (zl, x, y) => { const n = n0(zl), xx = ((x % n) + n) % n; return L.Util.template(baseLayer._url, L.Util.extend({ s: baseLayer._getSubdomain({ x: xx, y }), x: xx, y, z: zl, r: '' }, o)); };
+  let zl = Math.min(max, Math.ceil(S.z + Math.log2(S.k) - 1e-6)), ext = '';
+  if (/google\.com\/vt/.test(b.url)) { // thử ô 512 px của Google (scale=2): nét gấp đôi mà chữ không bé đi
+    const z2 = Math.min(max, Math.max(Math.round(S.z), Math.ceil(S.z + Math.log2(S.k / 2) - 1e-6))), c = map.project(map.getCenter(), z2).divideBy(256).floor();
+    const t = await shotImg(url(z2, c.x, c.y) + '&scale=2'); if (t && t.naturalWidth >= 500) { zl = z2; ext = '&scale=2'; }
+  }
+  const ts = shotTiles(S, zl); let ok = 0, done = 0;
+  await shotPool(ts, 8, async t => {
+    const im = await shotImg(url(zl, t.x, t.y) + ext); done++; prog(done / ts.length);
+    if (im) { ok++; g.drawImage(im, ...shotRect(S, zl, t.x, t.y)); }
+  });
+  return ok;
+}
+// một ô qua hàng đợi vẽ ô sẵn có (ảnh tổng quan, lớp ảnh, ô CAD cũ): trả về ảnh (ImageBitmap/canvas) hoặc null
+function shotJob(LY, co) {
+  return new Promise(res => {
+    const c = document.createElement('canvas'); c.width = c.height = 256 * DPR; let drew = false;
+    const gc = c.getContext.bind(c); c.getContext = (t, o) => { drew = true; return gc(t, o); };
+    const j = { g: { _qh: LY }, t: c, coords: co, dead: false, cap: true, bmp: null, done: () => { if (j.fin) return; j.fin = 1; clearTimeout(tm); res(j.bmp || (drew ? c : null)); } };
+    const tm = setTimeout(() => { if (j.fin) return; j.fin = 1; j.dead = true; res(null); }, 60000);
+    enqueue(j);
+  });
+}
+async function shotLayer(S, g, LY, prog) {
+  const op = LY.gl.options.opacity == null ? 1 : LY.gl.options.opacity, zr = Math.round(S.z), ov = LY._ovr && LY.tile && LY.tile.ovr;
+  g.globalAlpha = op;
+  if (LY.kind === 'vector' && LY.vd && !(ov && zr <= ov.z1)) {
+    // vẽ trực tiếp ở cùng bậc zoom, mật độ điểm ảnh gấp k (giữ cỡ chữ, nét như đang xem)
+    const R = S.k * 2 ** (S.z - zr), ts = shotTiles(S, zr).filter(t => !tileEmpty(LY, t)), sz = Math.ceil(256 * R);
+    let i = 0;
+    for (const co of ts) {
+      if (LY.tile) { const B = tileXform(LY.crs, LY.vd.ox, LY.vd.oy, co).bbox, pd = 8 * (B[2] - B[0]) / 256; const p = ckNeed(LY, B[0] - pd, B[1] - pd, B[2] + pd, B[3] + pd, true); if (p) await p; }
+      const oc = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(sz, sz) : Object.assign(document.createElement('canvas'), { width: sz, height: sz });
+      try { drawVector(oc.getContext('2d'), LY.vd, tileXform(LY.crs, LY.vd.ox, LY.vd.oy, co), Object.assign(vecOpt(LY), { bg: S.bg, dpr: R })); const r = shotRect(S, zr, co.x, co.y); g.drawImage(oc, 0, 0, 256 * R, 256 * R, r[0], r[1], r[2], r[3]); } catch (e) { console.warn('chụp ảnh: ô lỗi', e); }
+      prog(++i / ts.length); await sleep(0);
+    }
+  } else {
+    let zl = zr + Math.max(0, Math.ceil(Math.log2(S.k / DPR) - 0.3));
+    if (ov) zl = Math.min(zl, ov.z1);
+    const mx = LY.gl.options.maxNativeZoom, mn = LY.gl.options.minNativeZoom;
+    if (mx != null) zl = Math.min(zl, mx); if (mn != null) zl = Math.max(zl, mn);
+    const ts = shotTiles(S, zl).filter(t => !tileEmpty(LY, t)); let i = 0;
+    if (ts.length > 3000) { console.warn('chụp ảnh: bỏ lớp', LY.id, 'quá nhiều ô', ts.length); return; }
+    await Promise.all(ts.map(co => shotJob(LY, co).then(b => {
+      prog(++i / ts.length); if (!b) return;
+      try { g.globalAlpha = op; g.drawImage(b, ...shotRect(S, zl, co.x, co.y)); } catch (e) { /* ô hỏng */ }
+      if (b.close) b.close();
+    })));
+  }
+  g.globalAlpha = 1;
+}
+// thước tỉ lệ, mũi tên hướng Bắc, nguồn và thời điểm chụp
+function shotDeco(S, g, names, attr) {
+  const W = S.W, H = S.H, u = Math.max(1, Math.min(S.k, W / 900)), fs = Math.round(12.5 * u), pad = Math.round(10 * u), FONT = w => `${w} ${fs}px "Be Vietnam Pro","Segoe UI",Arial,sans-serif`;
+  const mpp = 40075016.686 * Math.cos(map.getCenter().lat * Math.PI / 180) / (256 * 2 ** S.z) / S.k;
+  let m = W * 0.16 * mpp; const p10 = 10 ** Math.floor(Math.log10(m)), nice = [5, 2, 1].map(v => v * p10).find(v => v <= m) || p10; m = nice;
+  const len = Math.round(m / mpp), lbl = m >= 1000 ? (m / 1000).toLocaleString('vi-VN') + ' km' : m + ' m';
+  g.save(); g.font = FONT('600');
+  const bw = len + 2 * pad, bh = fs + 3 * pad, bx = pad, by = H - bh - pad;
+  g.fillStyle = 'rgba(255,255,255,.88)'; g.fillRect(bx, by, bw, bh);
+  g.fillStyle = '#13242e'; g.textBaseline = 'top'; g.fillText(lbl, bx + pad, by + pad * 0.7);
+  const ly = by + bh - pad * 1.3, th = Math.max(2, Math.round(2 * u));
+  g.fillRect(bx + pad, ly, len, th); g.fillRect(bx + pad, ly - pad * 0.6, th, pad * 0.6 + th); g.fillRect(bx + pad + len - th, ly - pad * 0.6, th, pad * 0.6 + th);
+  // mũi tên hướng Bắc (góc trên phải)
+  const ar = Math.round(18 * u), ax = W - pad - ar, ay = pad + ar * 0.2;
+  g.fillStyle = 'rgba(255,255,255,.88)'; g.beginPath(); g.arc(ax, ay + ar * 1.05, ar * 1.25, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#13242e'; g.beginPath(); g.moveTo(ax, ay + ar * 0.25); g.lineTo(ax + ar * 0.55, ay + ar * 1.75); g.lineTo(ax, ay + ar * 1.4); g.lineTo(ax - ar * 0.55, ay + ar * 1.75); g.closePath(); g.fill();
+  g.font = FONT('700'); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('B', ax, ay + ar * 2.05 - ar * 0.05);
+  // nguồn (góc dưới phải)
+  const d = new Date(), dd = n => String(n).padStart(2, '0');
+  const lines = [names ? 'Lớp: ' + names : '', [attr, 'Tra cứu quy hoạch Hà Nội', `${dd(d.getDate())}/${dd(d.getMonth() + 1)}/${d.getFullYear()} ${dd(d.getHours())}:${dd(d.getMinutes())}`].filter(Boolean).join(' · ')].filter(Boolean);
+  g.font = FONT('400'); g.textAlign = 'right'; g.textBaseline = 'bottom';
+  const maxW = W - bw - 4 * pad, cut = s => { if (g.measureText(s).width <= maxW) return s; while (s.length > 4 && g.measureText(s + '…').width > maxW) s = s.slice(0, -1); return s + '…'; };
+  const L2 = lines.map(cut), tw = Math.max(...L2.map(s => g.measureText(s).width)), lh = Math.round(fs * 1.35);
+  g.fillStyle = 'rgba(255,255,255,.88)'; g.fillRect(W - tw - 2 * pad - pad, H - lh * L2.length - 2 * pad + pad * 0.4 - pad, tw + 2 * pad, lh * L2.length + pad * 1.2);
+  g.fillStyle = '#13242e'; L2.forEach((s, i) => g.fillText(s, W - 2 * pad, H - pad - pad * 0.3 - lh * (L2.length - 1 - i)));
+  g.restore();
+}
+async function shotMake(opt) {
+  const sz = map.getSize(), S = { z: map.getZoom(), pb: map.getPixelBounds(), k: opt.kk };
+  S.W = Math.round(sz.x * S.k); S.H = Math.round(sz.y * S.k);
+  const cv = document.createElement('canvas'); cv.width = S.W; cv.height = S.H;
+  const g = cv.getContext('2d'); if (!g) throw new Error('Trình duyệt không tạo được ảnh lớn như vậy');
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  const b = BASES.find(x => x.id === CUR_BASE), vis = layers.filter(l => l.visible && l.gl && map.hasLayer(l.gl)).sort((a, c) => (a.gl.options.zIndex || 0) - (c.gl.options.zIndex || 0));
+  const steps = 1 + vis.length; let st = 0; const prog = p => busy(`Đang dựng ảnh ${S.W} × ${S.H}…`, Math.min(1, (st + p) / steps));
+  S.bg = BG; let baseOk = true, note = '';
+  g.fillStyle = '#fff'; g.fillRect(0, 0, S.W, S.H);
+  if (b && b.url && baseLayer && map.hasLayer(baseLayer)) {
+    const n = await shotBase(S, g, b, prog);
+    if (!n) { baseOk = false; note = `Máy chủ ${b.name} không cho xuất ảnh nền, ảnh chỉ có các lớp quy hoạch.`; if (BG === 'dark') { g.fillStyle = '#26323a'; g.fillRect(0, 0, S.W, S.H); } }
+  }
+  st = 1;
+  for (const LY of vis) { await shotLayer(S, g, LY, prog); st++; }
+  if (opt.deco) shotDeco(S, g, vis.map(l => l.name + (l.gl.options.opacity != null && l.gl.options.opacity < 0.99 ? ` (${Math.round(l.gl.options.opacity * 100)}%)` : '')).join(', '), baseOk && b && b.attr ? 'Nền ' + b.attr : '');
+  busy('Đang nén ảnh…', 1);
+  const type = opt.f === 'png' ? 'image/png' : 'image/jpeg';
+  const blob = await new Promise(res => cv.toBlob(res, type, 0.92));
+  cv.width = cv.height = 1; // trả bộ nhớ
+  if (!blob) throw new Error('Trình duyệt không nén được ảnh');
+  return { blob, W: S.W, H: S.H, note, ext: opt.f === 'png' ? 'png' : 'jpg' };
+}
+function shotSave(r) {
+  const d = new Date(), dd = n => String(n).padStart(2, '0');
+  const name = `tracuu-qh_${d.getFullYear()}${dd(d.getMonth() + 1)}${dd(d.getDate())}-${dd(d.getHours())}${dd(d.getMinutes())}_${r.W}x${r.H}.${r.ext}`;
+  const dl = () => { const a = document.createElement('a'); a.href = r.url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
+  let file = null; try { file = new File([r.blob], name, { type: r.blob.type }); } catch (e) { /* trình duyệt cũ */ }
+  if (MOBILE && file && navigator.canShare && navigator.canShare({ files: [file] })) navigator.share({ files: [file] }).catch(e => { if (e && e.name !== 'AbortError') dl(); });
+  else dl();
+}
+$('#tShot').onclick = async () => {
+  if (SHOT.busy) return;
+  if (CMP) { toast('Tắt so sánh hai lớp trước khi chụp ảnh.'); return; }
+  if (M3.on) { toast('Về bản đồ phẳng (2D) để chụp ảnh.'); return; }
+  const sizes = shotSizes(), pick = { kk: sizes[Math.min(MOBILE ? 0 : 1, sizes.length - 1)].kk, f: 'jpg', deco: true };
+  const chip = (o, on) => `<button type="button" class="chip${on ? ' on' : ''}" data-k="${o.kk}">Gấp ${+o.kk.toFixed(1)}<small>${o.w} × ${o.h}</small></button>`;
+  const ok = await dialog(`<h3>Chụp ảnh khung đang xem</h3><p>Ảnh gồm bản đồ nền và các lớp quy hoạch đang bật, đúng độ đậm đang chọn, nét hơn chụp màn hình. Phóng tới đúng vùng cần lấy rồi chụp.</p>
+    <label>Độ nét (so với màn hình)</label><div class="shot-o" id="shK">${sizes.map(o => chip(o, o.kk === pick.kk)).join('')}</div>
+    <label>Định dạng</label><div class="shot-o" id="shF"><button type="button" class="chip on" data-f="jpg">JPG<small>nhẹ, hợp chèn văn bản</small></button><button type="button" class="chip" data-f="png">PNG<small>nét nhất, file nặng</small></button></div>
+    <label class="ck"><input type="checkbox" id="shD" checked> Kèm thước tỉ lệ, hướng Bắc và nguồn</label>
+    <div class="row2"><button data-r="x">Hủy</button><button class="pri" data-r="ok">Chụp ảnh</button></div>`,
+    { value: () => Object.assign(pick, { deco: $('#shD').checked }),
+      mount: box => box.addEventListener('click', e => { const c = e.target.closest('.chip'); if (!c) return;
+        const grp = c.parentElement; for (const x of grp.children) x.classList.toggle('on', x === c);
+        if (c.dataset.k) pick.kk = +c.dataset.k; if (c.dataset.f) pick.f = c.dataset.f; }) });
+  if (!ok) return;
+  SHOT.busy = true; $('#tShot').classList.add('busy');
+  let r = null;
+  try { r = await shotMake(ok); }
+  catch (e) { console.warn(e); toast('Không dựng được ảnh: ' + (e && e.message || e) + '. Thử chọn độ nét thấp hơn.', 6000); }
+  finally { busy(false); SHOT.busy = false; $('#tShot').classList.remove('busy'); }
+  if (!r) return;
+  r.url = URL.createObjectURL(r.blob);
+  const mb = (r.blob.size / 1048576).toLocaleString('vi-VN', { maximumFractionDigits: 1 });
+  await dialog(`<h3>Ảnh đã sẵn sàng</h3><img class="shot-prev" src="${r.url}" alt="Ảnh vừa chụp"><p>${r.W} × ${r.H} điểm ảnh · ${mb} MB${r.note ? '<br>' + esc(r.note) : ''}</p>
+    <div class="row2"><button data-r="x">Đóng</button><button class="pri" type="button" id="shSave">Lưu ảnh</button></div>`,
+    { mount: (box, close) => box.querySelector('#shSave').addEventListener('click', () => { shotSave(r); setTimeout(() => close(null), 300); }) });
+  setTimeout(() => URL.revokeObjectURL(r.url), 60000);
+};
+
 /* ====================== Lưu lớp thêm (IndexedDB) ====================== */
 const IDB = {
   db: null,
@@ -5131,8 +5349,13 @@ async function boot() {
   setTimeout(() => { for (const L of layers) if (L.visible && L.legUrl) legData(L, true); }, 4000);
   setTimeout(cachePrune, 20000);
 }
-$('#btnPanel').onclick = () => { if (window.innerWidth <= 760) $('#panel').classList.toggle('open'); else document.body.classList.remove('nopanel'); };
-$('#panelClose').onclick = () => { if (window.innerWidth <= 760) $('#panel').classList.remove('open'); else document.body.classList.add('nopanel'); };
+// nút Lớp bản đồ (đầu cột công cụ bên phải): bấm để mở/đóng bảng lớp; nút tô màu khi bảng đang mở
+function panelShown() { return window.innerWidth <= 760 ? $('#panel').classList.contains('open') : !document.body.classList.contains('nopanel'); }
+function panelSync() { $('#btnPanel').setAttribute('aria-expanded', panelShown() ? 'true' : 'false'); }
+$('#btnPanel').onclick = () => { if (window.innerWidth <= 760) $('#panel').classList.toggle('open'); else document.body.classList.toggle('nopanel'); panelSync(); };
+$('#panelClose').onclick = () => { if (window.innerWidth <= 760) $('#panel').classList.remove('open'); else document.body.classList.add('nopanel'); panelSync(); };
+window.addEventListener('resize', panelSync); panelSync();
+new MutationObserver(panelSync).observe($('#panel'), { attributes: true, attributeFilter: ['class'] });
 boot();
 window.__QH = { map, layers, identify, STATS, warm: WARM, snap: SNAP, pre: PRE, qlen: () => Q.length, vw: () => VW.w.map(W => [W.dead ? 'x' : W.busy, [...W.ready].join('+')]),
   // dùng khi kiểm tra tự động (tools/qh.py check)

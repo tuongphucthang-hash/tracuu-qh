@@ -389,3 +389,36 @@ body.in3d .leaflet-control-container{display:none}
 .grp.drop-end > .lay:last-of-type,#layers.drop-end > .grp:last-child{box-shadow:0 3px 0 0 var(--accent2)}
 #info .blk h4{font-size:16px;color:var(--ink);font-weight:700;line-height:1.3;margin-bottom:8px}
 #info .blk h4 small{display:block;font-size:12px;font-weight:600;color:var(--accent);margin-bottom:1px}
+
+/* ---- Cột công cụ bên phải (12/2026): mọi nút thao tác dồn về một cạnh, từ trên xuống:
+   nút Lớp bản đồ → cột độ đậm → (khoảng trống) → nhóm công cụ (chú giải, vị trí, đo, so sánh, chụp ảnh) → phóng to/thu nhỏ.
+   Cột tự co theo chiều cao màn hình: thiếu chỗ thì thanh độ đậm ngắn lại, không chồng lên nhau. */
+#rail{position:absolute;top:12px;right:364px;bottom:58px;z-index:999;width:46px;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
+#rail>*{pointer-events:auto;flex:none}
+body.nopanel #rail{right:12px}
+#rail .rsp{flex:1 1 0;min-height:0;pointer-events:none}
+#rail #opcol,#rail .tools{position:static;inset:auto}
+#rail #opcol{flex:0 1 auto;min-height:0}
+#rail #opcol .optrack{height:auto!important;flex:0 1 150px;min-height:56px}
+.rbtn{width:46px;height:46px;border-radius:12px;border:1px solid var(--line);background:var(--paper);box-shadow:var(--shadow);cursor:pointer;display:grid;place-items:center;color:var(--ink)}
+.rbtn:hover{color:var(--accent2);background:var(--paper2)}
+.rbtn[aria-expanded=true]{background:var(--accent2);border-color:var(--accent2);color:#fff}
+.rbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#rail .leaflet-control-zoom{margin:0;float:none;clear:none}
+#rail .tools .t-leg{margin-bottom:0}
+body.in3d #rail{bottom:72px}
+body.in3d #rail .leaflet-control-zoom{display:none}
+@media (max-width:760px){
+  #rail{right:12px;top:66px;bottom:58px}
+  body:has(#cmpsel.on) #rail{top:114px}
+  body.in3d #rail{bottom:72px}
+  #rail #opcol .optrack{min-height:48px}
+}
+@media (max-height:520px){ #rail #opcol .optrack{min-height:40px} }
+#tShot.busy{pointer-events:none;opacity:.6}
+/* hộp thoại chụp ảnh */
+.shot-o{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.shot-o .chip{min-height:38px;padding:4px 12px;font-size:13px}
+.shot-o .chip small{display:block;font-size:11px;opacity:.75}
+.shot-o .chip{flex-direction:column;align-items:flex-start;line-height:1.2}
+.shot-prev{display:block;max-width:100%;max-height:46vh;margin:8px auto 4px;border:1px solid var(--line);border-radius:8px;background:#fff}
