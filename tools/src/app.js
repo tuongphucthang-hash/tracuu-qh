@@ -1459,9 +1459,18 @@ function drawTexts(ctx, T, vd, z, dark, wb, only) {
     let off = va === 0 ? 0 : va === 1 ? -(n - 1) * lh / 2 : -(n - 1) * lh;
     let ox = 0;
     if (t[7] & 4) { dotOnly(ctx, 0, 0, tc); ox = 7; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; }
-    if (t[7] & 32) { /* số trong vòng tròn (như sơ đồ 9 cực): nền trắng, viền màu chữ */
-      ctx.beginPath(); ctx.arc(0, 0, fpx * 0.82, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = Math.max(1.6, fpx * 0.14); ctx.strokeStyle = hex(tc); ctx.stroke();
-      ctx.fillStyle = hex(tc); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(lines[0], 0, fpx * 0.04); ctx.restore(); continue;
+    if (t[7] & 32) { /* số trong vòng tròn (như sơ đồ 9 cực): nền trắng, viền màu chữ; cờ 128: tô kín màu chữ, số trắng (ký hiệu cực);
+                        dòng thứ hai trở đi (tên xã) viết dưới vòng tròn */
+      const solid = t[7] & 128, R = fpx * (solid ? 0.95 : 0.82);
+      ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fillStyle = solid ? hex(tc) : '#fff'; ctx.fill();
+      ctx.lineWidth = solid ? Math.max(2, fpx * 0.12) : Math.max(1.6, fpx * 0.14); ctx.strokeStyle = solid ? '#fff' : hex(tc); ctx.stroke();
+      ctx.fillStyle = solid ? '#fff' : hex(tc); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(lines[0], 0, fpx * 0.04);
+      if (n > 1) {
+        const nf = Math.min(13, Math.max(11, fpx * 0.8)); ctx.font = '600 ' + nf.toFixed(1) + 'px ' + SANS; ctx.textBaseline = 'top';
+        ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = dark ? 'rgba(0,0,0,.65)' : 'rgba(255,255,255,.92)'; ctx.fillStyle = dark ? '#fff' : '#262626';
+        for (let i = 1; i < n; i++) { const y = R + 2 + (i - 1) * nf * 1.15; ctx.strokeText(lines[i], 0, y); ctx.fillText(lines[i], 0, y); }
+      }
+      ctx.restore(); continue;
     }
     const light = lum(tc) > 0.72;
     ctx.lineJoin = 'round'; ctx.lineWidth = t[7] & 64 ? 3 : Math.max(2.2, fpx * 0.16); ctx.strokeStyle = light ? 'rgba(0,0,0,.6)' : 'rgba(255,255,255,.92)';
