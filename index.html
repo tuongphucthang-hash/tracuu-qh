@@ -9,7 +9,7 @@ try{P.forEach(function(p){var s=g('lay:'+p[0]);if(s&&s.visible!=null?s.visible:p
 var b=B[g('base')||'ghy'],vw=g('view')||{c:[21.0285,105.8542],z:11};if(!b||!vw.c)return;
 var z=Math.max(0,Math.min(b[2],Math.round(vw.z))),sc=Math.pow(2,z-vw.z),n=Math.pow(2,z),S=256*n,x=(vw.c[1]+180)/360*S,sy=Math.sin(vw.c[0]*Math.PI/180),y=(0.5-Math.log((1+sy)/(1-sy))/(4*Math.PI))*S,hx=innerWidth*sc/2,hy=innerHeight*sc/2,T=[];
 for(var i=Math.floor((x-hx)/256);i<=Math.floor((x+hx)/256);i++)for(var j=Math.max(0,Math.floor((y-hy)/256));j<=Math.min(n-1,Math.floor((y+hy)/256));j++){var ii=((i%n)+n)%n;T.push([Math.pow(i+.5-x/256,2)+Math.pow(j+.5-y/256,2),b[0].replace('{s}',b[1][Math.abs(ii+j)%b[1].length]).replace('{x}',ii).replace('{y}',j).replace('{z}',z)]);}
-if(T.length>150)return;T.sort(function(a,c){return a[0]-c[0]});window.__QH_BP=T.map(function(t){var im=new Image();im.src=t[1];return im;});}catch(e){}})([["moi", "data/qhtt_moi.bin?v=n1sga5", true], ["qhtt_gt", "data/qhtt_gt.bin?v=11z2hwr", false], ["qhtt_de", "data/qhtt_de.bin?v=7l7bqt", false], ["qhtt_dsdt", "data/qhtt_dsdt.bin?v=dol4su", false], ["rgpk", "data/rgpk.bin?v=ur4ioe", false], ["rgxa", "data/rgxa.bin?v=2lynw5", false], ["cuc9", "data/cuc9.bin?v=hjckem", false], ["xa_ba_vi", "data/xa_ba_vi.bin?v=40ps6i", false], ["xa_bat_bat", "data/xa_bat_bat.bin?v=1h0ki0d", false], ["xa_co_do", "data/xa_co_do.bin?v=1cm8yo3", false], ["xa_doai_phuong", "data/xa_doai_phuong.bin?v=drr2kd", false], ["xa_hat_mon", "data/xa_hat_mon.bin?v=l23iil", false], ["xa_minh_chau", "data/xa_minh_chau.bin?v=hkdzbk", false], ["xa_phuc_loc", "data/xa_phuc_loc.bin?v=12ho5pt", false], ["xa_phuc_tho", "data/xa_phuc_tho.bin?v=1tvkr0x", false], ["xa_quang_oai", "data/xa_quang_oai.bin?v=12cxaq9", false], ["xa_suoi_hai", "data/xa_suoi_hai.bin?v=1l7onny", false], ["xa_vat_lai", "data/xa_vat_lai.bin?v=1vq6mde", false], ["xa_yen_bai", "data/xa_yen_bai.bin?v=1lhcbql", false], ["htxa_ba_vi", "data/htxa_ba_vi.bin?v=y5gz9l", false], ["htxa_bat_bat", "data/htxa_bat_bat.bin?v=ysyc32", false], ["htxa_co_do", "data/htxa_co_do.bin?v=p4dhtc", false], ["htxa_doai_phuong", "data/htxa_doai_phuong.bin?v=1mcz97l", false], ["htxa_hat_mon", "data/htxa_hat_mon.bin?v=1jqm8ml", false], ["htxa_minh_chau", "data/htxa_minh_chau.bin?v=45jxss", false], ["htxa_phuc_loc", "data/htxa_phuc_loc.bin?v=c3xb6y", false], ["htxa_phuc_tho", "data/htxa_phuc_tho.bin?v=fx17n", false], ["htxa_quang_oai", "data/htxa_quang_oai.bin?v=c4c8t7", false], ["htxa_suoi_hai", "data/htxa_suoi_hai.bin?v=1udnp8", false], ["htxa_vat_lai", "data/htxa_vat_lai.bin?v=1gamqzf", false], ["htxa_yen_bai", "data/htxa_yen_bai.bin?v=1m61ypb", false], ["pk_c1", "data/pk_c1.bin?v=1wm1axm", false], ["pk_c3", "data/pk_c3.bin?v=1067u93", false], ["pk_c4", "data/pk_c4.bin?v=18fmpb8", false], ["pk_c5", "data/pk_c5.bin?v=14508wr", false], ["pk_cm1", "data/pk_cm1.bin?v=1q0fz9q", false], ["pk_e24", "data/pk_e24.bin?v=j4892z", false], ["pk_e53", "data/pk_e53.bin?v=14b7p79", false], ["pk_hl", "data/pk_hl.bin?v=2rqhlb", false], ["pk_x9", "data/pk_x9.bin?v=v5wn6g", false], ["pk_sd", "data/pk_sd.bin?v=e7er4b", false], ["pk_sh1", "data/pk_sh1.bin?v=cbsx1t", false], ["pk_st4", "data/pk_st4.bin?v=1psvwt6", false], ["pk_td", "data/pk_td.bin?v=17rphp6", false], ["pk_tl", "data/pk_tl.bin?v=1mirhg5", false], ["pk_xb1", "data/pk_xb1.bin?v=17s12du", false], ["pk_xn", "data/pk_xn.bin?v=a7iely", false], ["pk_xmmr", "data/pk_xmmr.bin?v=ik3obi", false]],{"ghy": ["https://mt{s}.google.com/vt/lyrs=y&hl=vi&x={x}&y={y}&z={z}", "0123", 21], "gsat": ["https://mt{s}.google.com/vt/lyrs=s&hl=vi&x={x}&y={y}&z={z}", "0123", 21], "gmap": ["https://mt{s}.google.com/vt/lyrs=m&hl=vi&x={x}&y={y}&z={z}", "0123", 21], "esri": ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", "abc", 19], "egray": ["https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", "abc", 16]});</script>
+if(T.length>150)return;T.sort(function(a,c){return a[0]-c[0]});window.__QH_BP=T.map(function(t){var im=new Image();im.src=t[1];return im;});}catch(e){}})([["moi", "data/qhtt_moi.bin?v=n1sga5", true], ["qhtt_gt", "data/qhtt_gt.bin?v=11z2hwr", false], ["qhtt_de", "data/qhtt_de.bin?v=7l7bqt", false], ["qhtt_dsdt", "data/qhtt_dsdt.bin?v=dol4su", false], ["rgpk", "data/rgpk.bin?v=ur4ioe", false], ["rgxa", "data/rgxa.bin?v=2lynw5", false], ["cuc9", "data/cuc9.bin?v=aif13x", false], ["xa_ba_vi", "data/xa_ba_vi.bin?v=40ps6i", false], ["xa_bat_bat", "data/xa_bat_bat.bin?v=1h0ki0d", false], ["xa_co_do", "data/xa_co_do.bin?v=1cm8yo3", false], ["xa_doai_phuong", "data/xa_doai_phuong.bin?v=drr2kd", false], ["xa_hat_mon", "data/xa_hat_mon.bin?v=l23iil", false], ["xa_minh_chau", "data/xa_minh_chau.bin?v=hkdzbk", false], ["xa_phuc_loc", "data/xa_phuc_loc.bin?v=12ho5pt", false], ["xa_phuc_tho", "data/xa_phuc_tho.bin?v=1tvkr0x", false], ["xa_quang_oai", "data/xa_quang_oai.bin?v=12cxaq9", false], ["xa_suoi_hai", "data/xa_suoi_hai.bin?v=1l7onny", false], ["xa_vat_lai", "data/xa_vat_lai.bin?v=1vq6mde", false], ["xa_yen_bai", "data/xa_yen_bai.bin?v=1lhcbql", false], ["htxa_ba_vi", "data/htxa_ba_vi.bin?v=y5gz9l", false], ["htxa_bat_bat", "data/htxa_bat_bat.bin?v=ysyc32", false], ["htxa_co_do", "data/htxa_co_do.bin?v=p4dhtc", false], ["htxa_doai_phuong", "data/htxa_doai_phuong.bin?v=1mcz97l", false], ["htxa_hat_mon", "data/htxa_hat_mon.bin?v=1jqm8ml", false], ["htxa_minh_chau", "data/htxa_minh_chau.bin?v=45jxss", false], ["htxa_phuc_loc", "data/htxa_phuc_loc.bin?v=c3xb6y", false], ["htxa_phuc_tho", "data/htxa_phuc_tho.bin?v=fx17n", false], ["htxa_quang_oai", "data/htxa_quang_oai.bin?v=c4c8t7", false], ["htxa_suoi_hai", "data/htxa_suoi_hai.bin?v=1udnp8", false], ["htxa_vat_lai", "data/htxa_vat_lai.bin?v=1gamqzf", false], ["htxa_yen_bai", "data/htxa_yen_bai.bin?v=1m61ypb", false], ["pk_c1", "data/pk_c1.bin?v=1wm1axm", false], ["pk_c3", "data/pk_c3.bin?v=1067u93", false], ["pk_c4", "data/pk_c4.bin?v=18fmpb8", false], ["pk_c5", "data/pk_c5.bin?v=14508wr", false], ["pk_cm1", "data/pk_cm1.bin?v=1q0fz9q", false], ["pk_e24", "data/pk_e24.bin?v=j4892z", false], ["pk_e53", "data/pk_e53.bin?v=14b7p79", false], ["pk_hl", "data/pk_hl.bin?v=2rqhlb", false], ["pk_x9", "data/pk_x9.bin?v=v5wn6g", false], ["pk_sd", "data/pk_sd.bin?v=e7er4b", false], ["pk_sh1", "data/pk_sh1.bin?v=cbsx1t", false], ["pk_st4", "data/pk_st4.bin?v=1psvwt6", false], ["pk_td", "data/pk_td.bin?v=17rphp6", false], ["pk_tl", "data/pk_tl.bin?v=1mirhg5", false], ["pk_xb1", "data/pk_xb1.bin?v=17s12du", false], ["pk_xn", "data/pk_xn.bin?v=a7iely", false], ["pk_xmmr", "data/pk_xmmr.bin?v=ik3obi", false]],{"ghy": ["https://mt{s}.google.com/vt/lyrs=y&hl=vi&x={x}&y={y}&z={z}", "0123", 21], "gsat": ["https://mt{s}.google.com/vt/lyrs=s&hl=vi&x={x}&y={y}&z={z}", "0123", 21], "gmap": ["https://mt{s}.google.com/vt/lyrs=m&hl=vi&x={x}&y={y}&z={z}", "0123", 21], "esri": ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", "abc", 19], "egray": ["https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", "abc", 16]});</script>
 <link rel="preconnect" href="https://mt0.google.com"><link rel="preconnect" href="https://mt1.google.com"><link rel="preconnect" href="https://mt2.google.com"><link rel="preconnect" href="https://mt3.google.com">
 <link rel="dns-prefetch" href="https://photon.komoot.io">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3056,7 +3056,7 @@ function drawPyr(ctx, R, T, S, list, bms) {
   if (R.opaque) whiteToAlpha(ctx);
 }
 function vwSource() {
-  const fns = [ckDecode, hilbert, RIndex, rgba, hex, lum, canvasDash, drawVector, buildSym, patTint, famCanvas, drawPattern, drawPatternLines, lblPick, drawTexts, dotOnly, rbGet, rbUnpin, rbTrim, drawPyr, whiteToAlpha];
+  const fns = [ckDecode, hilbert, RIndex, rgba, hex, lum, canvasDash, drawVector, buildSym, patTint, famCanvas, drawPattern, drawPatternLines, lblPick, vongPick, drawTexts, dotOnly, rbGet, rbUnpin, rbTrim, drawPyr, whiteToAlpha];
   return `'use strict';const DPR=${DPR},PAT_MIN=${PAT_MIN},PAT_LW=${PAT_LW},PATC=new Map(),SANS=${JSON.stringify(SANS)},SERIF=${JSON.stringify(SERIF)};const colCache=new Map(),RB={m:new Map(),px:0,max:16e6};\n` + fns.map(f => f.toString()).join('\n') + `\n(${vwMain.toString()})();`;
 }
 function vwInit() {
@@ -3419,6 +3419,36 @@ function lblPick(vd, s) {
   vd._lbl = { k: key, set };
   return set;
 }
+/* Tên dưới vòng số (9 cực: tên cực, tên xã): ở mỗi mức zoom chọn trước cho cả lớp những tên không đè lên nhau và không che vòng số khác
+   (tên cực ưu tiên trước); vòng số luôn hiện, tên nào bị chen thì phóng to thêm mới hiện. */
+function vongPick(vd, s) {
+  const zk = Math.round(Math.log2(s) * 2) / 2, key = zk + '|' + vd.hidden.join('');
+  if (vd._vong && vd._vong.k === key) return vd._vong.set;
+  const sc = 2 ** zk, C = [], N = [];
+  for (let i = 0; i < vd.texts.length; i++) {
+    const t = vd.texts[i]; if (!(t[7] & 32) || vd.hidden[t[8]] || t[2] <= 0) continue;
+    let fpx = t[2] * sc * 1.4; if (fpx < 3.5) continue;
+    const solid = t[7] & 128; fpx = t[7] & 16 ? Math.min(24, Math.max(13, fpx)) : Math.min(17, Math.max(12, fpx));
+    const R = fpx * (solid ? 0.95 : 0.82), x = t[0] * sc, y = -t[1] * sc; C.push([i, x - R, y - R, x + R, y + R]);
+    const lines = String(t[6]).split('\n'); if (lines.length < 2) continue;
+    const nf = solid ? Math.min(16, Math.max(12, fpx * 0.72)) : Math.min(13, Math.max(11, fpx * 0.8));
+    const w = Math.max(...lines.slice(1).map(l => l.length)) * nf * 0.6 + 4, h = (lines.length - 1) * nf * 1.15 + 2;
+    N.push([solid ? 1 : 0, i, x, y, R, w, h]);
+  }
+  N.sort((p, q) => q[0] - p[0] || p[1] - q[1]);
+  const set = new Map(), ok = [], hit = (r, o) => r[0] < o[3] && r[2] > o[1] && r[1] < o[4] && r[3] > o[2];
+  for (const [, i, x, y, R, w, h] of N) {   // thử dưới, trên, phải, trái vòng số
+    const cand = [['b', x - w / 2, y + R + 1, x + w / 2, y + R + 3 + h], ['t', x - w / 2, y - R - 3 - h, x + w / 2, y - R - 1],
+      ['r', x + R + 2, y - h / 2, x + R + 4 + w, y + h / 2], ['l', x - R - 4 - w, y - h / 2, x - R - 2, y + h / 2]];
+    for (const [pos, ...r] of cand) {
+      if (C.some(c => c[0] !== i && hit(r, c))) continue;
+      if (ok.some(o => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1])) continue;
+      ok.push(r); set.set(i, pos); break;
+    }
+  }
+  vd._vong = { k: key, set };
+  return set;
+}
 function drawTexts(ctx, T, vd, z, dark, wb, only) {
   const { a, b, c, d, e, f, s } = T; const [x0, y0, x1, y1] = T.bbox;
   const ids = vd.idxT.search(x0, y0, x1, y1);
@@ -3457,10 +3487,15 @@ function drawTexts(ctx, T, vd, z, dark, wb, only) {
       ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fillStyle = solid ? hex(tc) : '#fff'; ctx.fill();
       ctx.lineWidth = solid ? Math.max(2, fpx * 0.12) : Math.max(1.6, fpx * 0.14); ctx.strokeStyle = solid ? '#fff' : hex(tc); ctx.stroke();
       ctx.fillStyle = solid ? '#fff' : hex(tc); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(lines[0], 0, fpx * 0.04);
-      if (n > 1) {
-        const nf = Math.min(13, Math.max(11, fpx * 0.8)); ctx.font = '600 ' + nf.toFixed(1) + 'px ' + SANS; ctx.textBaseline = 'top';
-        ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = dark ? 'rgba(0,0,0,.65)' : 'rgba(255,255,255,.92)'; ctx.fillStyle = dark ? '#fff' : '#262626';
-        for (let i = 1; i < n; i++) { const y = R + 2 + (i - 1) * nf * 1.15; ctx.strokeText(lines[i], 0, y); ctx.fillText(lines[i], 0, y); }
+      const vp = n > 1 ? vongPick(vd, s).get(id) : null;
+      if (vp) {
+        const nf = solid ? Math.min(16, Math.max(12, fpx * 0.72)) : Math.min(13, Math.max(11, fpx * 0.8));
+        ctx.font = (solid ? '700 ' : '600 ') + nf.toFixed(1) + 'px ' + SANS; ctx.textBaseline = 'top'; ctx.lineJoin = 'round';
+        ctx.lineWidth = solid ? 3.5 : 3; ctx.strokeStyle = dark ? 'rgba(0,0,0,.65)' : 'rgba(255,255,255,.92)'; ctx.fillStyle = solid ? hex(tc) : dark ? '#fff' : '#262626';
+        if (solid && dark) ctx.strokeStyle = 'rgba(255,255,255,.92)';
+        const lh = nf * 1.15, hh = (n - 1) * lh, x0 = vp === 'r' ? R + 3 : vp === 'l' ? -R - 3 : 0, y0 = vp === 'b' ? R + 2 : vp === 't' ? -R - 2 - hh : -hh / 2;
+        ctx.textAlign = vp === 'r' ? 'left' : vp === 'l' ? 'right' : 'center';
+        for (let i = 1; i < n; i++) { const y = y0 + (i - 1) * lh; ctx.strokeText(lines[i], x0, y); ctx.fillText(lines[i], x0, y); }
       }
       ctx.restore(); continue;
     }
@@ -3671,7 +3706,7 @@ function applyLayerState(LY, st) {
 let LOADING = 0;
 function stubLayer(c, st) {
   return { id: c.id, name: (st && st.name) || c.name || c.id, sub: c.sub || '', kind: 'stub', builtIn: true, visible: false, opacity: c.opacity != null ? c.opacity : 0.85,
-    z: c.z, gl: null, cfg: c, group: c.group, parent: c.parent, short: c.short, set: c.set, legend: c.legend || '' };
+    z: c.z, gl: null, cfg: c, group: c.group, parent: c.parent, short: c.short, set: c.set, legend: c.legend || '', legName: c.legname || '' };
 }
 function loadStub(S) {
   if (S._p) return S._p;
@@ -4146,10 +4181,12 @@ async function legPrep(G) {
   return G;
 }
 async function legRender() {
-  const G = await legData(LP.LY);
+  /* lớp có ảnh chú giải riêng (vd 9 cực), không phải tờ chú giải QHTT dùng chung: chỉ hiện ảnh đó, vừa bề ngang bảng */
+  const own = !!(LP.LY && LP.LY.legend && !LP.LY.legUrl && !/qhtt_trinh/.test(LP.LY.legend));
+  const G = own ? null : await legData(LP.LY);
   const el = legEl(), body = el.querySelector('.lp-b'), k = LZ[LP.z];
   const hasImg = !!(LP.LY && (LP.LY.legImg || LP.LY.legend));
-  const tabs = G ? [['a', G.na || 'Sử dụng đất'], ['b', G.nb || 'Ký hiệu chức năng'], ['img', LP.LY && LP.LY.legImg ? 'Cả bảng' : 'Ảnh gốc']].filter(([k]) => k === 'img' ? hasImg : !!G[k]) : [['img', 'Ảnh gốc']];
+  const tabs = G ? [['a', G.na || 'Sử dụng đất'], ['b', G.nb || 'Ký hiệu chức năng'], ['img', LP.LY && LP.LY.legImg ? 'Cả bảng' : 'Ảnh gốc']].filter(([k]) => k === 'img' ? hasImg : !!G[k]) : [['img', (LP.LY && LP.LY.legName) || 'Ảnh gốc']];
   if (!tabs.some(t => t[0] === LP.tab)) LP.tab = tabs[0][0];
   el.querySelector('.lp-ttl').textContent = 'Chú giải' + (LP.LY ? ' — ' + LP.LY.name : '');
   el.querySelector('.lp-tabs').innerHTML = tabs.map(([t, n]) => `<button class="chip ${LP.tab === t ? 'on' : ''}" data-tab="${t}" role="tab" aria-selected="${LP.tab === t}">${n}</button>`).join('');
@@ -4161,7 +4198,7 @@ async function legRender() {
     if (src && typeof src === 'object') { // thẻ ảnh đã giải mã sẵn: gắn lại, không tạo mới
       const w = document.createElement('div'); w.className = 'lp-img'; src.style.width = Math.round(body.clientWidth * 2 * k) + 'px'; w.append(src); body.replaceChildren(w); return;
     }
-    body.innerHTML = src ? `<div class="lp-img"><img src="${esc(src)}" alt="Tờ chú giải gốc" style="width:${Math.round(body.clientWidth * 1.4 * k)}px"></div>` : '<div class="lp-none">Lớp này không có chú giải.</div>';
+    body.innerHTML = src ? `<div class="lp-img"><img src="${esc(src)}" alt="Tờ chú giải gốc" style="width:${Math.round((own ? body.clientWidth - 18 : body.clientWidth * 1.4) * k)}px"></div>` : '<div class="lp-none">Lớp này không có chú giải.</div>';
     return;
   }
   const P = G[LP.tab], q = norm(LP.q), ncol = Math.round(P.sw / P.cw), mob = window.innerWidth <= 760;
@@ -5614,7 +5651,7 @@ async function bootCad(c) {
   if (c.hatch) LY.hatchMode = c.hatch;
   /* mặc định của lớp (độ đậm, kiểu hatch) đổi thì bỏ giá trị cũ đã lưu trên máy người xem */
   if (c.opacity != null || c.hatch) LY.defSig = (c.opacity != null ? c.opacity : '') + '|' + (c.hatch || '');
-  LY.legend = c.legend || ''; LY.z = c.z;
+  LY.legend = c.legend || ''; LY.legName = c.legname || ''; LY.z = c.z;
   if (c.leg) { LY.legUrl = c.leg; LY.legImg = c.legimg || null; }
   applyLayerState(LY, store.get('lay:' + c.id));
   return LY;
