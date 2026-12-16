@@ -1436,10 +1436,10 @@ function vongPick(vd, s) {
   for (let i = 0; i < vd.texts.length; i++) {
     const t = vd.texts[i]; if (!(t[7] & 32) || vd.hidden[t[8]] || t[2] <= 0) continue;
     let fpx = t[2] * sc * 1.4; if (fpx < 3.5) continue;
-    const solid = t[7] & 128; fpx = t[7] & 16 ? Math.min(24, Math.max(13, fpx)) : Math.min(17, Math.max(12, fpx));
-    const R = fpx * (solid ? 0.95 : 0.82), x = t[0] * sc, y = -t[1] * sc; C.push([i, x - R, y - R, x + R, y + R]);
+    const solid = t[7] & 128; if (!solid && zk + 17.15 < 11.5) continue;   // zoom 11 trở xuống: không hiện vòng số, tên xã
+    fpx = t[7] & 16 ? Math.min(24, Math.max(13, fpx)) : Math.min(17, Math.max(12, fpx));
+    const R = fpx * (solid ? 0.95 : 0.82), x = t[0] * sc, y = -t[1] * sc; C.push([i, x - R, y - R, x + R, y + R, solid ? 1 : 0]);
     const lines = String(t[6]).split('\n'); if (lines.length < 2) continue;
-    if (!solid && zk + 17.15 < 11.5) continue;   // zoom 11 trở xuống: chỉ ghi tên cực, không ghi tên xã
     const nf = solid ? Math.min(16, Math.max(12, fpx * 0.72)) : Math.min(13, Math.max(11, fpx * 0.8));
     const w = Math.max(...lines.slice(1).map(l => l.length)) * nf * 0.6 + 4, h = (lines.length - 1) * nf * 1.15 + 2;
     N.push([solid ? 1 : 0, i, x, y, R, w, h]);
@@ -1453,9 +1453,10 @@ function vongPick(vd, s) {
     let best = null;
     for (const [pos, ...r] of cand) {
       if (ok.some(o => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1])) continue;
+      if (C.some(c => c[0] !== i && c[5] && hit(r, c))) continue;   // không đè vòng ký hiệu cực khác
       const a = C.reduce((t, c) => t + (c[0] !== i ? ov(r, c) : 0), 0);
       if (!a) { best = [pos, r]; break; }
-      if (sol && (!best || a < best[2])) best = [pos, r, a];   // tên cực luôn ghi: chỗ nào che ít vòng số nhất
+      if (sol && zk + 17.15 >= 9.5 && (!best || a < best[2])) best = [pos, r, a];   // tên cực luôn ghi (trừ khi thu nhỏ hết cỡ): chỗ nào che ít vòng số nhất
     }
     if (best) { ok.push(best[1]); set.set(i, best[0]); }
   }
@@ -1494,6 +1495,7 @@ function drawTexts(ctx, T, vd, z, dark, wb, only) {
     let off = va === 0 ? 0 : va === 1 ? -(n - 1) * lh / 2 : -(n - 1) * lh;
     let ox = 0;
     if (t[7] & 4) { dotOnly(ctx, 0, 0, tc); ox = 7; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; }
+    if (t[7] & 32 && !(t[7] & 128) && Math.log2(s) + 17.15 < 11.5) { ctx.restore(); continue; }   // zoom 11 trở xuống: chỉ ký hiệu cực
     if (t[7] & 32) { /* số trong vòng tròn (như sơ đồ 9 cực): nền trắng, viền màu chữ; cờ 128: tô kín màu chữ, số trắng (ký hiệu cực);
                         dòng thứ hai trở đi (tên xã) viết dưới vòng tròn */
       const solid = t[7] & 128, R = fpx * (solid ? 0.95 : 0.82);
