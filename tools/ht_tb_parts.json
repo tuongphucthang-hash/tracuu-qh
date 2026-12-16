@@ -16,6 +16,21 @@
    "gon": true
   },
   {
+   "code": "bat_bat",
+   "label": "Bất Bạt",
+   "src": "bat_bat.dwg",
+   "ranh": [
+    "QH_Ranh giới lập quy hoạch"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "bo_nen": true,
+   "gon": true
+  },
+  {
    "code": "co_do",
    "label": "Cổ Đô",
    "src": "co_do.dwg",
@@ -24,6 +39,21 @@
     "BV_Rg_captinh"
    ],
    "chon_ranh": "lo",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "bo_nen": true,
+   "gon": true
+  },
+  {
+   "code": "doai_phuong",
+   "label": "Đoài Phương",
+   "src": "doai_phuong.dwg",
+   "ranh": [
+    "IPU_Ranh giới lập quy hoạch"
+   ],
+   "chon_ranh": "dan",
    "cat": true,
    "to_mau_chuan": false,
    "theo_noi_dung": false,
