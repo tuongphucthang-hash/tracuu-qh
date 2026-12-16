@@ -1439,20 +1439,25 @@ function vongPick(vd, s) {
     const solid = t[7] & 128; fpx = t[7] & 16 ? Math.min(24, Math.max(13, fpx)) : Math.min(17, Math.max(12, fpx));
     const R = fpx * (solid ? 0.95 : 0.82), x = t[0] * sc, y = -t[1] * sc; C.push([i, x - R, y - R, x + R, y + R]);
     const lines = String(t[6]).split('\n'); if (lines.length < 2) continue;
+    if (!solid && zk + 17.15 < 11.5) continue;   // zoom 11 trở xuống: chỉ ghi tên cực, không ghi tên xã
     const nf = solid ? Math.min(16, Math.max(12, fpx * 0.72)) : Math.min(13, Math.max(11, fpx * 0.8));
     const w = Math.max(...lines.slice(1).map(l => l.length)) * nf * 0.6 + 4, h = (lines.length - 1) * nf * 1.15 + 2;
     N.push([solid ? 1 : 0, i, x, y, R, w, h]);
   }
   N.sort((p, q) => q[0] - p[0] || p[1] - q[1]);
   const set = new Map(), ok = [], hit = (r, o) => r[0] < o[3] && r[2] > o[1] && r[1] < o[4] && r[3] > o[2];
-  for (const [, i, x, y, R, w, h] of N) {   // thử dưới, trên, phải, trái vòng số
+  const ov = (r, o) => Math.max(0, Math.min(r[2], o[3]) - Math.max(r[0], o[1])) * Math.max(0, Math.min(r[3], o[4]) - Math.max(r[1], o[2]));
+  for (const [sol, i, x, y, R, w, h] of N) {   // thử dưới, trên, phải, trái vòng số
     const cand = [['b', x - w / 2, y + R + 1, x + w / 2, y + R + 3 + h], ['t', x - w / 2, y - R - 3 - h, x + w / 2, y - R - 1],
       ['r', x + R + 2, y - h / 2, x + R + 4 + w, y + h / 2], ['l', x - R - 4 - w, y - h / 2, x - R - 2, y + h / 2]];
+    let best = null;
     for (const [pos, ...r] of cand) {
-      if (C.some(c => c[0] !== i && hit(r, c))) continue;
       if (ok.some(o => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1])) continue;
-      ok.push(r); set.set(i, pos); break;
+      const a = C.reduce((t, c) => t + (c[0] !== i ? ov(r, c) : 0), 0);
+      if (!a) { best = [pos, r]; break; }
+      if (sol && (!best || a < best[2])) best = [pos, r, a];   // tên cực luôn ghi: chỗ nào che ít vòng số nhất
     }
+    if (best) { ok.push(best[1]); set.set(i, best[0]); }
   }
   vd._vong = { k: key, set };
   return set;
