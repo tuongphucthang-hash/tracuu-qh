@@ -1090,7 +1090,6 @@ body.in3d #rail{bottom:72px}
 body.in3d #rail .leaflet-control-zoom{display:none}
 @media (max-width:760px){
   #rail{right:12px;top:66px;bottom:58px}
-  body:has(#cmpsel.on) #rail{top:114px}
   body.in3d #rail{bottom:72px}
   #rail #opcol .optrack{min-height:48px}
 }
@@ -1169,9 +1168,19 @@ body.in3d #sbar{display:none!important}
 #cmp .hdl{z-index:1;touch-action:none;-webkit-user-select:none;user-select:none}
 #cmp.drag .hdl{transform:scale(1.08)}
 #cmp.drag .bar{background:var(--accent2)}
-@media (max-width:760px),(pointer:coarse){
-  #cmp .hdl{width:52px;height:52px;left:-26px;margin-top:-26px;border:3px solid #fff}
-  #cmp .bar::before{left:-18px;right:-18px}
+@media (max-width:760px),(pointer:coarse){ #cmp .bar::before{left:-18px;right:-18px} }
+
+/* ---- điện thoại: các thanh nổi trên cùng (so sánh, đo, chụp) chừa chỗ cho cột công cụ bên phải, nút không tràn chữ (12/2026) ---- */
+#mbar button{white-space:nowrap;flex:none}
+@media (max-width:760px){
+  #cmpsel{left:12px;right:66px;padding:5px;gap:5px}
+  #cmpsel .cmpb{height:32px;padding:0 6px;font-size:13px;gap:4px}
+  #cmpsel .x{flex:none;width:28px;height:32px}
+  #mbar{left:12px;right:66px;transform:none;padding:6px 6px 6px 10px;gap:6px;font-size:12.5px;line-height:1.3}
+  #mbar #mtxt{flex:1;min-width:0}
+  #mbar button{padding:0 9px;height:32px;font-size:13px}
+  #sbar{left:12px;right:66px;transform:none;max-width:none}
+  #cmpdd{right:-54px}
 }
 
 </style>
