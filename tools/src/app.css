@@ -482,3 +482,14 @@ body.in3d #sbar{display:none!important}
 #layers.filtering > .grp.fold > .lay:not(.nomatch){display:block}
 #layers .nomatch{display:none!important}
 @media (max-width:760px){ #cmpdd{left:0;right:0;transform:none;width:auto;max-height:min(62dvh,480px)} }
+
+/* ---- đường so sánh kéo được trên điện thoại: vùng chạm rộng, tay nắm to, không bị cột công cụ che (12/2026) ---- */
+#cmp .bar{pointer-events:auto;cursor:ew-resize;touch-action:none}
+#cmp .bar::before{content:'';position:absolute;top:0;bottom:0;left:-14px;right:-14px}
+#cmp .hdl{z-index:1;touch-action:none;-webkit-user-select:none;user-select:none}
+#cmp.drag .hdl{transform:scale(1.08)}
+#cmp.drag .bar{background:var(--accent2)}
+@media (max-width:760px),(pointer:coarse){
+  #cmp .hdl{width:52px;height:52px;left:-26px;margin-top:-26px;border:3px solid #fff}
+  #cmp .bar::before{left:-18px;right:-18px}
+}

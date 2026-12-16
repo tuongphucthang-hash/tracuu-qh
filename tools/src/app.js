@@ -2824,7 +2824,7 @@ function cmpOn() {
   let a = on[0], b = on[1];
   if (!a) a = has('trinh') ? 'L:trinh' : 'L:' + all[0].id;
   if (!b) { const c = ['L:moi', 'L:trinh'].find(k => k !== a && has(k.slice(2))); b = c || 'L:' + (all.find(l => 'L:' + l.id !== a) || all[0]).id; }
-  CMP = { l: a, r: b, x: map.getSize().x / 2, hid: [] };
+  const [x0, x1] = cmpRange(); CMP = { l: a, r: b, x: (x0 + x1) / 2, hid: [] };
   $('#cmp').classList.add('on'); $('#cmpsel').classList.add('on'); $('#tCmp').classList.add('on'); cmpFill();
   cmpTurnOn(CMP.l); cmpTurnOn(CMP.r); cmpSolo();
   renderLayerList(); cmpUpdate();
@@ -2845,13 +2845,20 @@ function cmpOff() {
 }
 function cmpUpdate() {
   if (!CMP) return;
-  const size = map.getSize(); CMP.x = Math.max(0, Math.min(size.x, CMP.x));
+  const size = map.getSize(), [x0, x1] = cmpRange(); CMP.x = Math.max(x0, Math.min(x1, CMP.x));
   $('#cmp').style.left = CMP.x + 'px';
   const nw = map.containerPointToLayerPoint([0, 0]), se = map.containerPointToLayerPoint(size), cx = map.containerPointToLayerPoint([CMP.x, 0]).x;
   layers.forEach(LY => { const c = LY.gl && LY.gl.getContainer && LY.gl.getContainer(); if (c) c.style.clip = ''; });
   const R = new Set(CMP.r === CMP.l ? [] : cmpShown(CMP.r));
   for (const LY of cmpShown(CMP.l)) { if (R.has(LY)) continue; const c = LY.gl.getContainer(); if (c) c.style.clip = `rect(${nw.y}px, ${cx}px, ${se.y}px, ${nw.x}px)`; }
   for (const LY of R) { const c = LY.gl.getContainer(); if (c) c.style.clip = `rect(${nw.y}px, ${se.x}px, ${se.y}px, ${cx}px)`; }
+}
+// khoảng kéo được của đường so sánh: không chui xuống dưới cột công cụ bên phải, bảng lớp mở cạnh bên, hay mép màn hình
+function cmpRange() {
+  const mr = map.getContainer().getBoundingClientRect(), pad = 30; let r = mr.width - pad;
+  const rail = $('#rail'); if (rail && rail.offsetParent) { const b = rail.getBoundingClientRect(); if (b.width && b.left > mr.left + mr.width / 3) r = Math.min(r, b.left - mr.left - pad); }
+  const pn = $('#panel'); if (pn && pn.classList.contains('open')) { const b = pn.getBoundingClientRect(); if (b.width && b.height > mr.height * 0.6 && b.left > mr.left + mr.width / 3) r = Math.min(r, b.left - mr.left - pad); }
+  return [pad, Math.max(pad + 40, r)];
 }
 function cmpPick(side, k) {
   CMP[side] = k; cmpClose(); cmpFill();
@@ -2900,6 +2907,8 @@ function cmpOpen(side) {
 }
 function cmpClose() { CMPDD = null; const dd = $('#cmpdd'); if (dd) dd.classList.remove('on'); ['#cmpL', '#cmpR'].forEach(s => $(s) && $(s).setAttribute('aria-expanded', 'false')); }
 map.on('move zoom resize viewreset zoomend', () => CMP && cmpUpdate());
+window.addEventListener('resize', () => CMP && setTimeout(cmpUpdate, 60));
+new MutationObserver(() => CMP && setTimeout(cmpUpdate, 260)).observe($('#panel'), { attributes: true, attributeFilter: ['class'] });
 $('#tCmp').onclick = () => CMP ? cmpOff() : cmpOn();
 $('#cmpX').onclick = cmpOff;
 $('#cmpL').onclick = () => cmpOpen('l'); $('#cmpR').onclick = () => cmpOpen('r');
@@ -2923,9 +2932,14 @@ document.addEventListener('pointerdown', e => { if (CMPDD && !e.target.closest('
 ['pointerdown', 'wheel', 'dblclick', 'touchstart'].forEach(ev => $('#cmpdd').addEventListener(ev, e => e.stopPropagation(), { passive: true }));
 {
   const h = $('#cmpH'); let drag = false;
-  h.addEventListener('pointerdown', e => { drag = true; h.setPointerCapture(e.pointerId); e.preventDefault(); });
-  h.addEventListener('pointermove', e => { if (!drag) return; const r = map.getContainer().getBoundingClientRect(); CMP.x = e.clientX - r.left; cmpUpdate(); });
-  h.addEventListener('pointerup', () => { drag = false; });
+  // kéo bằng tay nắm tròn hoặc bằng chính đường chia (vùng chạm rộng hai bên đường, dễ bấm trên điện thoại)
+  for (const el of [h, $('#cmp .bar')]) {
+    el.addEventListener('pointerdown', e => { if (!CMP) return; drag = true; el.setPointerCapture(e.pointerId); e.preventDefault(); e.stopPropagation(); $('#cmp').classList.add('drag'); });
+    el.addEventListener('pointermove', e => { if (!drag || !CMP) return; const r = map.getContainer().getBoundingClientRect(); CMP.x = e.clientX - r.left; cmpUpdate(); e.preventDefault(); });
+    const end = () => { drag = false; $('#cmp').classList.remove('drag'); };
+    el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end); el.addEventListener('lostpointercapture', end);
+    el.addEventListener('touchstart', e => e.stopPropagation(), { passive: true });
+  }
   h.addEventListener('keydown', e => { if (!CMP) return; if (e.key === 'ArrowLeft') { CMP.x -= 30; cmpUpdate(); } if (e.key === 'ArrowRight') { CMP.x += 30; cmpUpdate(); } });
   L.DomEvent.disableClickPropagation($('#cmp'));
 }
