@@ -45,6 +45,21 @@
    "gon": true
   },
   {
+   "code": "minh_chau",
+   "label": "Minh Châu",
+   "src": "minh_chau.dwg",
+   "ranh": [
+    "RG.QH"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "bo_nen": true,
+   "gon": true
+  },
+  {
    "code": "phuc_loc",
    "label": "Phúc Lộc",
    "src": "phuc_loc.dwg",

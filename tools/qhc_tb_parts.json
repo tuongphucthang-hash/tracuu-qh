@@ -70,6 +70,25 @@
    "lop_tat": []
   },
   {
+   "code": "minh_chau",
+   "label": "Minh Châu",
+   "src": "minh_chau.dwg",
+   "ranh": [
+    "RG.QH"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [
+    "HT_DNN_Trongtrotkhac",
+    "HT_DXD_QuocphongAN",
+    "HT_DXD_congnghiep",
+    "QHNH_DXD_congnghiep",
+    "QHDH_DXD_congnghiep"
+   ]
+  },
+  {
    "code": "phuc_loc",
    "label": "Phúc Lộc",
    "src": "phuc_loc.dwg",
