@@ -47,9 +47,20 @@ if(T.length>150)return;T.sort(function(a,c){return a[0]-c[0]});window.__QH_BP=T.
     except SystemExit: raise
     except Exception as e: print('  (không dựng được đoạn tải sẵn:', e, ')'); pre = ''
     tpl = tpl.replace('<!--PRELOAD-->', pre)
-    html = tpl.replace('<title>Tra cứu quy hoạch</title>', '<title>Tra cứu quy hoạch Hà Nội</title>').replace('/*ENV*/', "window.QH_ENV='host';")
+    html = tpl.replace('<title>Tra cứu quy hoạch</title>', '<title>Tra cứu quy hoạch Hà Nội</title>')
+    # Mã bản trang (h = dấu nội dung, t = lúc dựng) ghi cả vào trang lẫn data/layers.json: trang đang mở (hay trang cũ
+    # trình duyệt giữ trong bộ nhớ đệm) thấy danh sách lớp ghi bản mới hơn thì tự tải lại. Nội dung không đổi thì giữ mã cũ
+    # (dựng lại trang y hệt không làm máy người xem phải tải lại).
+    import hashlib, time, json as _j2
+    from common import catalog, save_catalog
+    main = out is None or os.path.dirname(os.path.abspath(out)) == os.path.abspath(REPO)
+    h = hashlib.sha256(html.encode('utf-8')).hexdigest()[:12]
+    cat = catalog(); pg = cat.get('page') or {}
+    t = pg.get('t') if pg.get('h') == h else int(time.time())
+    html = html.replace('/*ENV*/', "window.QH_ENV='host';window.QH_BUILD=" + _j2.dumps({'h': h, 't': t}) + ';')
+    if main and pg != {'h': h, 't': t}: cat['page'] = {'h': h, 't': t}; save_catalog(cat)
     out = out or f'{REPO}/index.html'
     open(out, 'w', encoding='utf-8').write(html)
-    if out is None or os.path.dirname(os.path.abspath(out)) == os.path.abspath(REPO):
+    if main:
         shutil.copyfile(S + 'sw.js', os.path.join(REPO, 'sw.js'))   # bộ nhớ đệm dữ liệu trên máy người xem
     return out, len(html)

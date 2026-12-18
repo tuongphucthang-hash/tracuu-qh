@@ -162,6 +162,8 @@ def save_catalog(cat):
         if cat.get('bases'): f.write(',"bases":' + json.dumps(cat['bases'], ensure_ascii=False, separators=(',', ':')))
         # bộ lớp (QHPK đang xin ý kiến, QHC xã…): trang gộp các lớp thành viên vào một thẻ
         if cat.get('sets'): f.write(',"sets":' + json.dumps(cat['sets'], ensure_ascii=False, separators=(',', ':')))
+        # mã bản trang mới nhất (tools/lib/page.py ghi): trang cũ hơn bản này thì tự tải lại
+        if cat.get('page'): f.write(',"page":' + json.dumps(cat['page'], ensure_ascii=False, separators=(',', ':')))
         f.write('}\n')
 
 

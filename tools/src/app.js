@@ -107,14 +107,15 @@ async function unwrapKey(w, path) {
   const kek = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: eph, info: new TextEncoder().encode('tracuu-qh-layer') }, hk, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
   return crypto.subtle.importKey('raw', await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, kek, ct), 'AES-GCM', false, ['decrypt']);
 }
-async function catalogKeys(cat) {
+async function catalogKeys(cat) {   // mở khóa các lớp cùng lúc (trình duyệt làm song song), không chờ từng lớp một
+  const one = (w, p, put) => unwrapKey(w, p).then(k => { if (k) put(k); }, e => console.error(e));
+  const jobs = [];
   for (const c of cat.layers || []) {
-    try {
-      if (c.key) { const k = await unwrapKey(c.key, c.dir); if (k) KDIR.push([c.dir, k]); }
-      if (c.lkey && c.legend) { const p = c.legend.replace(/\.jpg$/, '.bin'), k = await unwrapKey(c.lkey, p); if (k) KMAP.set(p, k); }
-      if (c.legk && c.leg) { const k = await unwrapKey(c.legk, c.leg); if (k) KMAP.set(c.leg, k); } // chú giải có khóa riêng
-    } catch (e) { console.error(e); }
+    if (c.key) jobs.push(one(c.key, c.dir, k => KDIR.push([c.dir, k])));
+    if (c.lkey && c.legend) { const p = c.legend.replace(/\.jpg$/, '.bin'); jobs.push(one(c.lkey, p, k => KMAP.set(p, k))); }
+    if (c.legk && c.leg) jobs.push(one(c.legk, c.leg, k => KMAP.set(c.leg, k)));   // chú giải có khóa riêng
   }
+  await Promise.all(jobs);
   KDIR.sort((a, b) => b[0].length - a[0].length);
 }
 async function unlock() {
@@ -830,6 +831,7 @@ function ckIdle(LY) {
 }
 // gói tọa độ tải lỗi: vẽ lại lớp sau 1,5 s, 3 s, 6 s… (tối đa 6 lần) để tải lại gói thiếu, khỏi bị mất nửa lớp
 function ckFail(LY) {
+  freshCheck(false);   // gói không mở được: có thể trang đang mở là bản cũ, lớp đã dựng lại khóa mới
   LY._ckFail = (LY._ckFail || 0) + 1; if (LY._ckRetry || (LY._ckTry || 0) >= 6) return;
   const d = Math.min(15000, 1500 * 2 ** (LY._ckTry || 0)); LY._ckTry = (LY._ckTry || 0) + 1;
   LY._ckRetry = setTimeout(() => { LY._ckRetry = 0; if (LY.gl && LY.visible) LY.gl.redraw(); }, d);
@@ -1110,7 +1112,11 @@ function vwAdd(LY) {
   // lớp chia gói (QHTT mới nhất ~70 MB tọa độ): không chép cả mảng tọa độ sang từng luồng phụ — luồng phụ tự cấp mảng trống,
   // nhận dần từng gói đã tải (trước đây chép 70 MB × 3–4 luồng ngay lúc mở trang: luồng chính đứng hình, tốn vài trăm MB)
   const tiled = !!(LY.tile && v.ckW);
-  const vd = { ox: v.ox, oy: v.oy, C: tiled ? null : v.C, Clen: v.C.length, ringOff: v.ringOff, pRing: v.pRing, pLayer: v.pLayer, pColor: v.pColor, pPat: v.pPat, pBox: v.pBox, lOff: v.lOff, lBox: v.lBox, lColor: v.lColor, lW: v.lW, lLt: v.lLt, lLayer: v.lLayer, lZ: v.lZ, texts: v.texts, pats: v.pats, lts: v.lts, hidden: v.hidden, idxP: v.idxP, idxL: v.idxL, idxT: v.idxT, ckOk: tiled ? new Uint8Array(v.ckOk.length) : v.ckOk, pCk: v.pCk, lCk: v.lCk, pRank: v.pRank, woL: v.woL, lRank: v.lRank };
+  // các mảng chỉ mục (ringOff, pLayer, lOff, lColor…) là khung nhìn trên cùng vùng nhớ ~40 MB với mảng tọa độ: gửi khung nhìn
+  // là trình duyệt chép cả vùng nhớ đó sang từng luồng phụ (mỗi luồng thêm 40 MB, luồng chính đứng hình lúc mở trang).
+  // Lớp chia gói không gửi tọa độ nên tách riêng từng mảng (cả lớp ~2 MB) rồi mới gửi.
+  const own = a => (tiled && a && ArrayBuffer.isView(a) && a.buffer.byteLength > a.byteLength + 65536) ? a.slice() : a;
+  const vd = { ox: v.ox, oy: v.oy, C: tiled ? null : v.C, Clen: v.C.length, ringOff: own(v.ringOff), pRing: own(v.pRing), pLayer: own(v.pLayer), pColor: own(v.pColor), pPat: own(v.pPat), pBox: own(v.pBox), lOff: own(v.lOff), lBox: own(v.lBox), lColor: own(v.lColor), lW: own(v.lW), lLt: own(v.lLt), lLayer: own(v.lLayer), lZ: own(v.lZ), texts: v.texts, pats: v.pats, lts: v.lts, hidden: v.hidden, idxP: v.idxP, idxL: v.idxL, idxT: v.idxT, ckOk: tiled ? new Uint8Array(v.ckOk.length) : v.ckOk, pCk: own(v.pCk), lCk: own(v.lCk), pRank: own(v.pRank), woL: v.woL, lRank: own(v.lRank) };
   for (const W of VW.w) if (!W.dead) { try { W.w.postMessage({ t: 'init', id: LY.id, vd }); (W.sent || (W.sent = new Set())).add(LY.id); } catch (e) { vwKill(W); } }
   if (tiled) for (let k = 0; k < v.ckW.length; k++) if (v.ckW[k]) { // gói đã tải trước đó: gửi lại
     const c = LY.tile.ck[k], n1 = (c[5] - c[4]) * 2, u = v.ckRaw.get(k);
@@ -1876,7 +1882,13 @@ function applyOrder(G) {
   }
 }
 function saveOrder(G) { store.set('order', { g: G.map(x => x.g), u: G.flatMap(x => x.units.map(u => u.key)) }); }
+/* Lúc mở trang có ~50 lớp lần lượt vào danh sách: dựng bảng lớp gộp một lần mỗi khung hình thay vì dựng lại cả bảng
+   sau từng lớp (trước đây ~50 lần dựng + đo thanh độ đậm, điện thoại mất cả nửa giây) */
+let LIST_RAF = 0, LIST_HOLD = false;
+function listSoon() { if (!LIST_RAF) LIST_RAF = requestAnimationFrame(() => { LIST_RAF = 0; renderLayerList(); }); }
 function renderLayerList() {
+  if (LIST_HOLD) { listSoon(); return; }
+  if (LIST_RAF) { cancelAnimationFrame(LIST_RAF); LIST_RAF = 0; }
   const el = $('#layers'), G = orderGroups();
   const fold = new Set(store.get('gfold', []));
   el.innerHTML = G.map(x => {
@@ -3578,12 +3590,55 @@ const CAT0 = { v: 1, layers: [
   { id: 'trinh', kind: 'raster', dir: 'data/qhtt_trinh', name: 'QHTT trình', sub: 'QH-06B SDĐ GĐ 2065 · 55 tờ quét gốc 150 dpi (~1,7 m/điểm ảnh)', legend: 'data/qhtt_trinh/chu_giai.jpg', z: 5, visible: false, opacity: 0.9 },
   { id: 'moi', kind: 'cad', dir: 'data/qhtt_moi', name: 'QHTT mới nhất', sub: 'QH06 SDĐ — xác nhận 25/09/2026 · CAD', legend: 'data/qhtt_trinh/chu_giai.jpg', z: 6 }
 ] };
+let CAT_SIG = '';   // dấu danh sách lớp lúc mở trang: quay lại trang mà danh sách trên máy chủ khác đi là đã có bản mới
 async function loadCatalog() {
   try {
-    if (NET) { const r = await fetch('data/layers.json', { cache: 'no-cache' }); return r.ok ? await r.json() : null; }
+    if (NET) { const r = await fetch('data/layers.json', { cache: 'no-cache' }); if (!r.ok) return null; const t = await r.text(); CAT_SIG = hashStr(t); return JSON.parse(t); }
     await loadScript('data/layers.js'); return (window.QH_DATA && window.QH_DATA.layers) || null;
   } catch (e) { return null; }
 }
+/* ====================== Tự nhận bản mới của trang ======================
+   Điện thoại giữ tab nhiều ngày (mã trang cũ vẫn chạy), hoặc mở lại tab thì trình duyệt lấy trang cũ trong bộ nhớ đệm
+   trong khi danh sách lớp tải mới → bảng lớp dựng theo kiểu cũ (liệt kê hết từng lớp), gói dữ liệu khóa mới không mở được.
+   - Lúc mở: danh sách lớp ghi mã bản trang mới nhất (page: h = dấu nội dung, t = lúc dựng); trang cũ hơn thì tự tải lại.
+   - Quay lại trang (sau ≥ 20 s ẩn, hoặc trình duyệt lấy lại trang từ bộ nhớ): danh sách lớp trên máy chủ khác lúc mở → tải lại.
+   - Đang mở trên máy tính: 10 phút xem lại một lần, có bản mới thì báo, bấm để tải lại.
+   Vị trí đang xem, lớp bật/tắt, độ đậm, nền đã lưu trên máy nên tải lại vẫn như cũ. */
+const BUILD = window.QH_BUILD || null;
+function pageNewer(cat) { return !!(BUILD && cat && cat.page && cat.page.h && cat.page.h !== BUILD.h && +cat.page.t > +BUILD.t); }
+async function reloadFresh(tag) {
+  let n = 0;   // số lần đã thử tải lại cho cùng bản mới (máy chủ GitHub đang cập nhật dở thì có thể còn trả bản cũ: thử 2 lần rồi thôi)
+  try { const o = JSON.parse(sessionStorage.getItem('tcqh:rl') || 'null'); if (o && o.tag === tag) n = o.n; sessionStorage.setItem('tcqh:rl', JSON.stringify({ tag, n: n + 1 })); } catch (e) { return false; }
+  if (n >= 2) return false;
+  busy('Đang tải bản mới của trang…');
+  try { await fetch(location.pathname + location.search, { cache: 'reload' }); } catch (e) { /* mạng lỗi: tải lại như thường */ }
+  if (n === 0) location.reload();
+  else { const u = new URL(location.href); u.searchParams.set('r', tag); location.replace(u.href); }   // lần 2: đổi địa chỉ để chắc chắn không lấy trang cũ
+  return true;
+}
+let FC = { at: 0, busy: false, told: '' };
+async function freshCheck(resumed) {
+  if (!ENC || !CAT_SIG || !window.__QH || !window.__QH.ready || FC.busy || (!resumed && Date.now() - FC.at < 60e3)) return;
+  FC.busy = true; FC.at = Date.now();
+  try {
+    const r = await fetch('data/layers.json', { cache: 'no-cache' }); if (!r.ok) return;
+    const t = await r.text(), sig = hashStr(t); if (sig === CAT_SIG) return;
+    try { JSON.parse(t); } catch (e) { return; }   // tệp đang ghi dở
+    if (resumed) { reloadFresh('c' + sig); return; }
+    if (FC.told === sig) return; FC.told = sig;
+    toastAct('Trang vừa có bản cập nhật.', 'Tải lại', () => reloadFresh('c' + sig), 20000);
+  } catch (e) { /* mất mạng: lần sau xem lại */ } finally { FC.busy = false; }
+}
+function toastAct(msg, act, fn, ms) {
+  const t = $('#toast'); t.textContent = msg + ' ';
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'tact'; b.textContent = act; b.onclick = () => { t.classList.remove('on'); fn(); };
+  t.appendChild(b); t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms || 8000);
+}
+let HID_AT = 0;
+document.addEventListener('visibilitychange', () => { if (document.hidden) { HID_AT = Date.now(); return; } if (HID_AT && Date.now() - HID_AT > 20e3) freshCheck(true); });
+window.addEventListener('pageshow', e => { if (e.persisted) freshCheck(true); });
+setInterval(() => { if (!document.hidden && Date.now() - FC.at > 10 * 60e3) freshCheck(false); }, 60e3);
+(() => { try { const u = new URL(location.href); if (u.searchParams.has('r')) { u.searchParams.delete('r'); history.replaceState(history.state, '', u.pathname + u.search + u.hash); } } catch (e) { } })();
 function addBases(list) {
   for (const b of list) { if (!b || !b.id || BASES.some(x => x.id === b.id)) continue; BASES.splice(BASES.length - 1, 0, b); }
   if (WEB) return;
@@ -3676,10 +3731,16 @@ async function bootCad(c) {
 async function boot() {
   vwInit();
   if (typeof DecompressionStream === 'undefined') { await dialog(`<h3>Trình duyệt quá cũ</h3><p>Hãy mở file bằng Chrome, Edge hoặc Firefox bản mới để dùng đầy đủ.</p><div class="row2"><button class="pri" data-r="x">Đóng</button></div>`); }
-  if (ENC) { try { await unlock(); } catch (e) { busy(false); await dialog(`<h3>Không mở được dữ liệu</h3><p>${esc(e.message)}</p><div class="row2"><button class="pri" data-r="x">Đóng</button></div>`); return; } }
-  /* Các lớp dựng sẵn: đọc từ danh sách lớp (data/layers.bin); không có danh sách thì dùng 2 lớp gốc */
+  const catP = loadCatalog();   // tải danh sách lớp cùng lúc với tệp khóa (bớt một lượt chờ mạng)
+  if (ENC) {
+    const uP = unlock().then(() => null, e => e);
+    const c0 = await catP; if (pageNewer(c0) && await reloadFresh('p' + c0.page.h)) return;   // trang trong bộ nhớ đệm cũ hơn bản trên máy chủ
+    const err = await uP;
+    if (err) { busy(false); await dialog(`<h3>Không mở được dữ liệu</h3><p>${esc(err.message)}</p><div class="row2"><button class="pri" data-r="x">Đóng</button></div>`); return; }
+  }
+  /* Các lớp dựng sẵn: đọc từ danh sách lớp (data/layers.json); không có danh sách thì dùng 2 lớp gốc */
   busy('Đang tải các lớp quy hoạch…');
-  const cat = (await loadCatalog()) || CAT0;
+  const cat = (await catP) || CAT0;
   SETS = new Map((cat.sets || []).map(S => [S.id, S]));
   if (ENC) await catalogKeys(cat);
   catalogVersions(cat);
@@ -3689,7 +3750,9 @@ async function boot() {
   const jobs = (cat.layers || []).filter(c => !c.off).map(c => lazy(c) ? Promise.resolve(stubLayer(c, store.get('lay:' + c.id))) : (c.kind === 'cad' ? bootCad : c.kind === 'xyz' ? bootXyz : bootRaster)(c).catch(e => { console.error(e); toast('Không mở được lớp ' + (c.name || c.id) + ': ' + e.message, 8000); return null; }));
   const ids = (cat.layers || []).filter(c => !c.off).map(c => c.id);
   const cfg = Object.fromEntries((cat.layers || []).map(c => [c.id, c]));
+  LIST_HOLD = true;
   for (let i = 0; i < jobs.length; i++) { const LY = await jobs[i]; if (LY) { const c = cfg[ids[i]]; Object.assign(LY, { group: c.group, parent: c.parent, short: c.short, set: c.set }); setApplyTo(LY); if (LY.kind === 'stub') { layers.push(LY); renderLayerList(); } else attachLayer(LY); } dropPreview(ids[i], LY); }
+  LIST_HOLD = false; renderLayerList();
   /* Lớp đã thêm trước đây */
   try {
     const recs = (await IDB.all()) || [];
@@ -3720,6 +3783,7 @@ window.__QH = { map, layers, identify, STATS, warm: WARM, snap: SNAP, pre: PRE, 
   // dùng khi kiểm tra tự động (tools/qh.py check)
   pending: () => { let n = LOADING; for (const v of PK.values()) if (!v.ok && !v.err) n++; for (const l of layers) if (l.tile) n += l.tile.pend.size; return n; },
   show: (id, v) => { const LY = layers.find(l => l.id === id); if (LY) { setVisible(LY, v !== false); renderLayerList(); } return !!LY; },
+  fresh: (resumed, hidAt) => { if (hidAt != null) { HID_AT = hidAt; return; } FC.at = 0; return freshCheck(resumed); },
   view: (lat, lng, z) => map.setView([lat, lng], z, { animate: false }), base: id => setBase(id), m3: () => M3, m3t: u => m3Tile({ url: u }), vf: (v, o, z, x, y, oz) => (vfWorker(), vfRun(v, o, z, x, y, oz)) };
 // Công cụ dựng sẵn ảnh tổng quan (chỉ chạy khi build, không dùng khi xem)
 if (window.__QH_TILER) window.__QH.tiler = {

@@ -180,6 +180,7 @@ body.web .bsw{display:none}
 #drop span{background:var(--paper);padding:16px 24px;border-radius:12px;box-shadow:var(--shadow)}
 #toast{position:fixed;left:50%;bottom:52px;transform:translateX(-50%);z-index:2600;background:var(--ink);color:#fff;padding:9px 14px;border-radius:10px;font-size:13px;box-shadow:var(--shadow);display:none;max-width:calc(100% - 24px)}
 #toast.on{display:block}
+#toast .tact{margin-left:8px;border:0;border-radius:7px;background:#fff;color:var(--ink);font:inherit;font-weight:700;padding:4px 10px;cursor:pointer}
 
 body.nopanel #panel{display:none}
 body.nopanel .tools{right:12px}
