@@ -503,3 +503,8 @@ body.in3d #sbar{display:none!important}
   #sbar{left:12px;right:66px;transform:none;max-width:none}
   #cmpdd{right:-54px}
 }
+
+/* Chế độ quay video (#quay&ui=0): chỉ còn bản đồ; hộp mật khẩu vẫn hiện */
+body.quay > :not(#map):not(#dlg):not(#quayok){display:none!important}
+body.quay .leaflet-control-container{display:none!important}
+#quayok{position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none;z-index:1;font-size:1px}

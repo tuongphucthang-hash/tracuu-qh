@@ -3,9 +3,39 @@
 /* ====================== Tiện ích ====================== */
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/* ---------- Chế độ quay video ----------
+   Địa chỉ: …/tracuu-qh/#quay&c=21.03,105.84,12&l=moi,cuc9&o=cuc9:0.85&b=ghy&ui=0
+   c = vĩ độ, kinh độ, mức zoom (bước 0,25) · l = các lớp bật (mã lớp, mã bộ lớp, hoặc tiền tố*, vd xa_*) — lớp khác tắt
+   o = độ đậm từng lớp (mã:0..1) · b = bản đồ nền (ghy, gsat, gmap, esri, egray, none) · ui=0 ẩn toàn bộ giao diện
+   Đổi phần sau dấu # thì trang chuyển ngay, không tải lại. Không ghi gì vào máy người xem (trừ khóa đã ghi nhớ).
+   Tải xong khung hình: có dòng ẩn "QUAY SẴN SÀNG n" (n tăng mỗi lần đổi) để công cụ chụp chờ. */
+function quayParse() {
+  const h = location.hash.replace(/^#/, ''), s = location.search.replace(/^\?/, '');
+  const src = /(^|&)quay(=|&|$)/.test(h) ? h : /(^|&)quay(=|&|$)/.test(s) ? s : null;
+  if (src == null) return null;
+  const P = new URLSearchParams(src), Q = { ui: P.get('ui') !== '0', base: P.get('b') || null, want: null, op: {}, c: null };
+  const c = (P.get('c') || '').split(',').map(Number);
+  if (c.length >= 2 && c.every(isFinite)) Q.c = { c: [c[0], c[1]], z: isFinite(c[2]) ? c[2] : 12 };
+  if (P.has('l')) Q.want = P.get('l').split(',').map(x => x.trim()).filter(Boolean);
+  for (const kv of (P.get('o') || '').split(',')) { const [k, v] = kv.split(':'); if (k && isFinite(+v)) Q.op[k] = +v; }
+  return Q;
+}
+let QUAY = quayParse();
+function quayWant(id, set) {
+  if (!QUAY || !QUAY.want) return null;
+  set = set || (QUAY.mem && QUAY.mem[id]);
+  return QUAY.want.some(w => w === id || (set && w === set) || (w.endsWith('*') && id.startsWith(w.slice(0, -1))));
+}
 const store = {
-  get(k, d) { try { const v = localStorage.getItem('tcqh:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem('tcqh:' + k, JSON.stringify(v)); } catch (e) { /* trình duyệt chặn lưu */ } }
+  get(k, d) {
+    if (QUAY) {   // chế độ quay: vị trí, nền, lớp lấy từ địa chỉ, không theo lần xem trước
+      if (k === 'view' && QUAY.c) return QUAY.c;
+      if (k === 'base' && QUAY.base) return QUAY.base;
+      if (k.startsWith('lay:') && QUAY.want) return { visible: !!quayWant(k.slice(4)) };
+    }
+    try { const v = localStorage.getItem('tcqh:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; }
+  },
+  set(k, v) { if (QUAY && !k.startsWith('key:')) return; try { localStorage.setItem('tcqh:' + k, JSON.stringify(v)); } catch (e) { /* trình duyệt chặn lưu */ } }
 };
 const nf = (v, d = 2) => Number(v).toLocaleString('vi-VN', { minimumFractionDigits: d, maximumFractionDigits: d });
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -3727,6 +3757,49 @@ async function bootCad(c) {
   return LY;
 }
 
+/* ---------- Chế độ quay video: áp tham số địa chỉ, báo sẵn sàng ---------- */
+let QUAY_N = 0, QUAY_T = 0;
+function quayUi() {
+  document.body.classList.toggle('quay', !!QUAY && !QUAY.ui);
+  let m = document.getElementById('quayok');
+  if (QUAY && !m) { m = document.createElement('div'); m.id = 'quayok'; m.setAttribute('aria-live', 'polite'); document.body.appendChild(m); }
+  return m;
+}
+function quayApply(first) {
+  if (!QUAY) return;
+  const m = quayUi(); m.textContent = 'QUAY ĐANG TẢI';
+  if (!first) {
+    if (QUAY.base && QUAY.base !== CUR_BASE) setBase(QUAY.base, false);
+    if (QUAY.c) map.setView(QUAY.c.c, QUAY.c.z, { animate: false });
+  }
+  if (QUAY.want) for (const L of layers.slice()) { if (!L.builtIn) continue; const v = !!quayWant(L.id, L.set); if (v !== !!L.visible || (v && L.kind === 'stub')) setVisible(L, v); }
+  renderLayerList();
+  quayWait(++QUAY_N);
+}
+function quayOp() {   // độ đậm theo địa chỉ: mã lớp hoặc mã bộ lớp
+  for (const k in QUAY.op) for (const L of layers) if ((L.id === k || L.set === k) && L.gl && L.kind !== 'stub' && Math.abs(L.opacity - QUAY.op[k]) > 0.004) setOpacity(L, QUAY.op[k], 'set');
+}
+function quayWait(n) {
+  clearTimeout(QUAY_T); let ok = 0;
+  const tick = () => {
+    if (n !== QUAY_N) return;
+    quayOp();
+    const busyNow = window.__QH.pending() > 0 || layers.some(L => L.kind === 'stub' && L._p) || document.querySelector('.leaflet-tile-container .leaflet-tile:not(.leaflet-tile-loaded)');
+    ok = busyNow ? 0 : ok + 1;
+    if (ok >= 3) { $('#quayok').textContent = 'QUAY SẴN SÀNG ' + n; return; }
+    QUAY_T = setTimeout(tick, 250);
+  };
+  QUAY_T = setTimeout(tick, 300);
+}
+window.addEventListener('hashchange', () => {
+  const Q = quayParse(); if (!Q && !QUAY) return;
+  if (!Q) { QUAY = null; quayUi(); return; }
+  const mem = QUAY && QUAY.mem; QUAY = Q; QUAY.mem = mem || {};
+  if (!QUAY.mem || !Object.keys(QUAY.mem).length) for (const S of SETS.values()) for (const id of S.members) QUAY.mem[id] = S.id;
+  if (window.__QH && window.__QH.ready) quayApply(false);
+});
+quayUi();
+
 /* ====================== Khởi động ====================== */
 async function boot() {
   vwInit();
@@ -3742,6 +3815,7 @@ async function boot() {
   busy('Đang tải các lớp quy hoạch…');
   const cat = (await catP) || CAT0;
   SETS = new Map((cat.sets || []).map(S => [S.id, S]));
+  if (QUAY) { QUAY.mem = {}; for (const S of cat.sets || []) for (const m of S.members) QUAY.mem[m] = S.id; }
   if (ENC) await catalogKeys(cat);
   catalogVersions(cat);
   for (const c of cat.layers || []) if (c.kind === 'cad' && !c.off) { prefetchOvr(c); previewOvr(c); }
@@ -3768,6 +3842,7 @@ async function boot() {
   busy(false);
   cmpFill();
   window.__QH.ready = true;
+  if (QUAY) quayApply(true);
   setTimeout(() => { for (const L of layers) if (L.visible && L.legUrl) legData(L, true); }, 4000);
   setTimeout(cachePrune, 20000);
 }
