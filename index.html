@@ -1994,7 +1994,7 @@ body.quay .leaflet-control-container{display:none!important}
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
 </script>
-<script>window.QH_ENV='host';window.QH_BUILD={"h": "1b9625350ccb", "t": 1797731674};</script>
+<script>window.QH_ENV='host';window.QH_BUILD={"h": "6363a4732fef", "t": 1797732440};</script>
 <script>
 {
 'use strict';
@@ -2435,7 +2435,8 @@ function snapTake(how) {
     SNAP.back = bk; if (bk) wr.appendChild(bk); wr.appendChild(cv); SNAP.cv = cv;
     SNAP.el = wr; SNAP.tl = map.containerPointToLatLng([-m, -m]); SNAP.z0 = map.getZoom();
     map.getPane('snap').style.zIndex = 360; map.getPane('snap').appendChild(wr); snapPos(); SNAP.live = true;
-    SNAP.panes = [map.getPane('tilePane'), map.getPane('plan')]; for (const p of SNAP.panes) p.style.visibility = 'hidden';
+    // kéo: lớp nền vẫn hiện bên dưới ảnh chụp và gắn ô vùng mới ngay trong lúc kéo (ngoài mép ảnh chụp không còn trắng)
+    SNAP.panes = how === 'drag' ? [map.getPane('plan')] : [map.getPane('tilePane'), map.getPane('plan')]; for (const p of SNAP.panes) p.style.visibility = 'hidden';
     STATS.snapMs = Math.round(performance.now() - t0);
   } catch (e) { console.warn(e); snapDrop(); }
 }
@@ -2555,12 +2556,15 @@ const BASES = [
   { id: 'egray', name: 'Nền xám nhạt (Esri)', short: 'Xám nhạt', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', max: 16, attr: '© Esri, HERE, Garmin, © OpenStreetMap' },
   { id: 'none', name: 'Nền trắng', short: 'Trắng' }
 ];
+if (window.__QH_TESTBASE) BASES[0].url = window.__QH_TESTBASE;   // chỉ dùng khi kiểm tra tự động (máy chủ ô nền giả, có độ trễ)
 const OLD_BASE = { carto: 'egray' }; // nền cũ đã bỏ (CARTO nay đòi khóa API) → nền thay thế
-let baseLayer = null, CUR_BASE = '';
+let baseLayer = null, baseUnder = null, CUR_BASE = '';
 // Ô nền chỉ gắn vào trang cho đúng khung nhìn (gắn thừa một vòng thì ô đang nhìn phải chia đường mạng, hiện chậm hơn);
 // ô quanh khung nhìn, ô của bậc zoom kề, ô nơi sắp kéo tới / sắp zoom tới được tải trước vào bộ nhớ đệm trình duyệt (xem BP bên dưới).
 // Ô nền hiện dần trong 0,08 s thay vì 0,2 s của Leaflet: ô đã có trong bộ nhớ đệm hiện gần như tức thì.
 const BaseTL = L.TileLayer.extend({ _tileReady(coords, err, tile) { L.TileLayer.prototype._tileReady.call(this, coords, err, tile); const t = this._tiles[this._tileCoordsToKey(coords)]; if (t && t.loaded) t.loaded -= 120; } });
+// lớp nền mờ lót dưới: gắn thêm một vòng 512 px quanh khung nhìn (ô lớn, ít ô) để kéo ra mép vẫn có hình
+const BaseUnder = BaseTL.extend({ _getTiledPixelBounds(center) { const b = L.TileLayer.prototype._getTiledPixelBounds.call(this, center); return L.bounds(b.min.subtract([512, 512]), b.max.add([512, 512])); } });
 /* BP — tải trước ô nền (ảnh vệ tinh Google…) bằng Image(): trình duyệt giữ ô trong bộ nhớ đệm, lúc Leaflet gắn ô thì lấy ngay, khỏi chờ máy chủ.
    Tối đa 6 ô cùng lúc; hàng đợi mới (nơi sắp kéo/zoom tới) thay hàng đợi cũ. */
 const BP = { q: [], act: 0, seen: new Set() };
@@ -2581,7 +2585,7 @@ function bpGo(urls, front) {
   if (!urls.length) return;
   BP.q = front ? urls : BP.q.concat(urls);
   if (BP.seen.size > 5000) BP.seen.clear();
-  while (BP.act < 6 && BP.q.length) {
+  while (BP.act < 10 && BP.q.length) {
     const u = BP.q.shift(); if (BP.seen.has(u)) continue; BP.seen.add(u); BP.act++;
     const im = new Image(); im.decoding = 'async';
     im.onload = im.onerror = () => { BP.act--; bpGo([], false); }; im.src = u;
@@ -2591,16 +2595,27 @@ function bpGo(urls, front) {
 function bpIdle(gen) {
   if (!baseLayer || !baseLayer._map) return;
   if (baseLayer.isLoading()) { baseLayer.once('load', () => { if (gen === WARM.gen) setTimeout(() => bpIdle(gen), 60); }); return; }
-  const c = map.getCenter(), z = map.getZoom(), pad = MOBILE ? 128 : 384;
+  const c = map.getCenter(), z = map.getZoom(), pad = MOBILE ? 256 : 384;
   bpGo(bpList(c, z, pad).concat(bpList(c, z + 1, 0), bpList(c, z - 1, 256)), true);
 }
 // Leaflet bắt đầu gắn ô nền cho khung nhìn mới: bỏ hàng đợi tải trước (ô đang tải dở vẫn chạy tiếp, trình duyệt dùng chung), nhường đường mạng
-function bpHook(l) { l.on('loading', () => { BP.q = []; }); }
+function bpHook(l) { l.on('loading', () => { if (!(map.dragging && map.dragging.moving())) BP.q = []; }); }
 // zoom (con lăn, nút, chụm ngón): biết đích là tải ngay ô nền của đích, trong lúc hoạt cảnh zoom còn chạy
 map.on('zoomanim', e => bpGo(bpList(e.center, e.zoom, 0), true));
 // đang kéo: tải trước ô nền quanh chỗ đang tới (lúc kéo Leaflet chưa gắn ô mới)
-let bpDragT = 0;
-map.on('move', () => { if (!(map.dragging && map.dragging.moving())) return; const t = performance.now(); if (t - bpDragT < 120) return; bpDragT = t; bpGo(bpList(map.getCenter(), map.getZoom(), MOBILE ? 128 : 256), true); });
+// tải trước cả chỗ sắp tới theo hướng và tốc độ kéo (đón trước khoảng 0,4 s), ô gần tâm khung nhìn hiện tại vẫn tải trước tiên
+let bpDragT = 0, bpDragP = null;
+map.on('dragstart', () => { bpDragP = null; });
+map.on('move', () => {
+  if (!(map.dragging && map.dragging.moving())) return; const t = performance.now(); if (t - bpDragT < 100) return;
+  const z = map.getZoom(), c = map.getCenter(), p = map.project(c, z), sz = map.getSize();
+  let list = bpList(c, z, MOBILE ? 192 : 256);
+  if (bpDragP && t > bpDragT) {
+    const k = Math.min(400 / (t - bpDragT), 6), dx = Math.max(-1.5 * sz.x, Math.min(1.5 * sz.x, (p.x - bpDragP.x) * k)), dy = Math.max(-1.5 * sz.y, Math.min(1.5 * sz.y, (p.y - bpDragP.y) * k));
+    if (Math.abs(dx) + Math.abs(dy) > 24) list = list.concat(bpList(map.unproject(p.add([dx, dy]), z), z, 128));
+  }
+  bpDragT = t; bpDragP = p; bpGo(list, true);
+});
 // Màu 7 của CAD (trắng/đen) theo nền như AutoCAD: nền tối (ảnh vệ tinh) → nét trắng; nền sáng → nét đen.
 // Ký hiệu có che nền (wipeout) luôn như bản in: nền trắng, nét đen (giống QHTT trình)
 let BG = 'dark';
@@ -2620,10 +2635,16 @@ function setBase(id, keep = true) {   // keep = false: đổi tạm, không ghi 
   const bg = b.dark ? 'dark' : 'light';
   if (bg !== BG) { BG = bg; try { for (const LY of layers) if (LY.kind === 'vector' && LY.gl) LY.gl.redraw(); } catch (e) { /* lúc khởi động chưa có lớp */ } }
   if (baseLayer) map.removeLayer(baseLayer); baseLayer = null;
+  if (baseUnder) map.removeLayer(baseUnder); baseUnder = null;
   map.getContainer().style.background = b.id === 'none' ? '#ffffff' : '';
   if (b.url) {
-    baseLayer = new BaseTL(b.url, { subdomains: b.sub || 'abc', maxNativeZoom: b.max, maxZoom: 21, attribution: b.attr, keepBuffer: 3, updateWhenZooming: false, updateWhenIdle: true, className: 'base-tiles' });
+    // ô nền gắn ngay trong lúc kéo (mỗi 0,08 s), không đợi dừng tay: ô ảnh nhẹ, phần lớn đã tải sẵn vào bộ nhớ đệm nên hiện tức thì
+    baseLayer = new BaseTL(b.url, { subdomains: b.sub || 'abc', maxNativeZoom: b.max, maxZoom: 21, attribution: b.attr, keepBuffer: 4, updateWhenZooming: false, updateWhenIdle: false, updateInterval: 80, className: 'base-tiles' });
     bpHook(baseLayer); baseLayer.addTo(map); baseLayer.bringToBack();
+    /* Nền mờ lót dưới: ô thấp hơn 2 bậc phóng 4 lần (mỗi ô phủ 4×4 ô nền, cả khung nhìn chỉ vài ô). Kéo nhanh hoặc mạng chậm,
+       chỗ ô nét chưa kịp tải hiện ảnh mờ thay vì để trống; ô nét tải xong che lên. */
+    baseUnder = new BaseUnder(b.url, { subdomains: b.sub || 'abc', tileSize: 1024, zoomOffset: -2, minZoom: 3, maxNativeZoom: b.max, maxZoom: 21, keepBuffer: 2, updateWhenZooming: false, updateWhenIdle: false, updateInterval: 150, zIndex: 0, className: 'base-tiles base-under' });
+    baseUnder.addTo(map); baseUnder.bringToBack();
   }
   if (keep) store.set('base', b.id);
   const btn = $('#bsBtn'); if (btn) { bsPaint(btn.querySelector('i'), b, true); btn.querySelector('span').textContent = b.short || b.name; btn.title = 'Bản đồ nền: ' + b.name + ' (bấm để đổi)'; }
