@@ -1994,7 +1994,7 @@ body.quay .leaflet-control-container{display:none!important}
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
 </script>
-<script>window.QH_ENV='host';window.QH_BUILD={"h": "f427c76e7c91", "t": 1797640409};</script>
+<script>window.QH_ENV='host';window.QH_BUILD={"h": "1b9625350ccb", "t": 1797731674};</script>
 <script>
 {
 'use strict';
@@ -2456,7 +2456,7 @@ function snapBackdrop(sz, wait) {
   const W = sz.x * 4, H = sz.y * 4, f = Math.min(DPR / 3, Math.sqrt(2.2e6 / (W * H))), pb = map.getPixelBounds(), ox = pb.min.x - sz.x * 1.5, oy = pb.min.y - sz.y * 1.5;
   const box = document.createElement('div'); box.style.cssText = `position:absolute;left:${-sz.x * 1.5}px;top:${-sz.y * 1.5}px;width:${W}px;height:${H}px;display:none`;
   const cv = document.createElement('canvas'); cv.width = Math.round(W * f); cv.height = Math.round(H * f); cv.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${H}px`; box.appendChild(cv);
-  const gp = cv.getContext('2d'), base = [], items = [], waits = []; gp.imageSmoothingQuality = 'high';
+  const gp = cv.getContext('2d'), base = [], items = [], waits = []; gp.imageSmoothingQuality = 'low';   // ảnh tạm chỉ hiện lúc thu nhỏ: thu nhanh, đỡ khựng (kiểu 'high' tốn gấp đôi)
   box._f = f; box._sz = sz; box._items = items;
   const tiles = zb => { const b = map.getPixelBounds(c, zb), n = 2 ** zb, out = [];
     for (let x = Math.floor(b.min.x / 256) - 1; x <= Math.floor(b.max.x / 256) + 1; x++) for (let y = Math.max(0, Math.floor(b.min.y / 256) - 1); y <= Math.min(n - 1, Math.floor(b.max.y / 256) + 1); y++) out.push([x, y]);
@@ -3044,6 +3044,7 @@ function vwMain() {
         self.postMessage({ t: 'done', n: m.n, bmp, err }, bmp ? [bmp] : []);
       })();
     }
+    else if (m.t === 'warm') { try { const vd = D[m.id]; if (vd) { const cv = new OffscreenCanvas(m.W, m.W); drawVector(cv.getContext('2d'), vd, m.T, m.o); cv.transferToImageBitmap().close(); } } catch (x) { /* chỉ để làm nóng */ } }
     else if (m.t === 'job') {
       let bmp = null, err = null;
       const t0 = performance.now();
@@ -3101,8 +3102,12 @@ function vwInit() {
   try {
     if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') return;
     const t = new OffscreenCanvas(2, 2).getContext('2d'); if (!t || typeof t.fillText !== 'function' || typeof OffscreenCanvas.prototype.transferToImageBitmap !== 'function') return;
+    /* Số luồng vẽ theo sức máy người xem: chừa 1 nhân cho luồng chính (kéo, phóng bản đồ), còn lại vẽ ô song song.
+       RAM ít thì ít luồng hơn (mỗi luồng giữ một bản tọa độ vùng đã xem). Điện thoại báo "4 GB" (thực tế 4–6 GB) trước chỉ
+       1 luồng, nay 2–3 luồng; máy tính nhiều nhân (≥ 12 luồng) được 6 luồng. Mỗi luồng không còn nhận bản chép 40 MB như trước. */
     const cores = navigator.hardwareConcurrency || 2, mem = navigator.deviceMemory || 8;
-    const n = Math.max(1, Math.min(mem <= 4 ? 1 : cores >= 8 ? 4 : 3, cores - 1));
+    const cap = mem <= 2 ? 1 : mem <= 4 ? (cores >= 8 ? 3 : 2) : cores >= 12 ? 6 : 4;
+    const n = Math.max(1, Math.min(cap, cores - 1));
     const url = URL.createObjectURL(new Blob([vwSource()], { type: 'text/javascript' }));
     for (let i = 0; i < n; i++) {
       const W = { w: new Worker(url), busy: 0, ready: new Set(), dead: false };
@@ -3118,13 +3123,21 @@ function vwKill(W) {
   kick();
 }
 function vwMsg(W, m) {
-  if (m.t === 'ready') { W.ready.add(m.id); kick(); return; }
+  if (m.t === 'ready') { W.ready.add(m.id); kick(); vwWarm(W, m.id); return; }
   if (m.t === 'ckd') { // gói tọa độ luồng phụ đã giải hộ: luồng chính nhận, chép cho các luồng phụ khác
     const LY = layers.find(l => l.id === m.id), vd = LY && LY.vd; if (!vd || !vd.ckOk) return;
     if (!vd.ckOk[m.k]) { const c = LY.tile.ck[m.k], n1 = (c[5] - c[4]) * 2; vd.C.set(m.a.subarray(0, n1), c[4] * 2); vd.C.set(m.a.subarray(n1), c[6] * 2); vd.ckOk[m.k] = 1; vd.ckRaw.delete(m.k); }
     ckSpread(LY, m.k, W); const r = vd.ckWait.get(m.k); if (r) { vd.ckWait.delete(m.k); r(); } return;
   }
   if (m.t === 'done') { const c = VW.cb.get(m.n); if (!c) return; VW.cb.delete(m.n); W.busy--; STATS.drawMs = (STATS.drawMs || 0) + (m.dt || 0); if (m.err) console.warn('Luồng phụ:', m.err); c.res(m.bmp || null); }
+}
+/* Làm nóng luồng vẽ: luồng mới chạy mã vẽ lần đầu thì chậm gấp 2–3 lần (trình duyệt chưa tối ưu mã). Lúc rảnh cho mỗi luồng
+   vẽ thử một ô (bỏ kết quả) để lần phóng to đầu tiên đã vẽ ở tốc độ bình thường. */
+function vwWarm(W, id) {
+  if (W.warmed) return; const LY = layers.find(l => l.id === id); if (!LY || LY.kind !== 'vector' || !LY.vd) return; W.warmed = true;
+  const go = () => { try { if (W.dead) return; const z = Math.max(15, Math.round(map.getZoom())), c = map.project(map.getCenter(), z).divideBy(256).floor();
+    W.w.postMessage({ t: 'warm', id, W: 256 * DPR, T: tileXform(LY.crs, LY.vd.ox, LY.vd.oy, { x: c.x, y: c.y, z }), o: vecOpt(LY) }); } catch (e) { /* bỏ qua */ } };
+  if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 3000 }); else setTimeout(go, 1500);
 }
 function vwPick(id) { let best = null; for (const W of VW.w) if (!W.dead && W.ready.has(id) && W.busy < 2 && (!best || W.busy < best.busy)) best = W; return best; }
 function vwReady(LY) { return VW.w.some(W => !W.dead && W.ready.has(LY.id)); }
