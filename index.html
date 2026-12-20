@@ -1994,7 +1994,7 @@ body.quay .leaflet-control-container{display:none!important}
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
 </script>
-<script>window.QH_ENV='host';window.QH_BUILD={"h": "6363a4732fef", "t": 1797732440};</script>
+<script>window.QH_ENV='host';window.QH_BUILD={"h": "82c8636def5c", "t": 1797734098};</script>
 <script>
 {
 'use strict';
@@ -2038,6 +2038,26 @@ const store = {
 const nf = (v, d = 2) => Number(v).toLocaleString('vi-VN', { minimumFractionDigits: d, maximumFractionDigits: d });
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().replace(/\s+/g, ' ').trim();
 const DPR = Math.min(2, window.devicePixelRatio || 1);
+/* iPhone, iPad (Safari, và mọi trình duyệt trên iOS đều dùng lõi Safari): Safari giới hạn bộ nhớ mỗi trang chặt hơn nhiều so với
+   Chrome; mỗi luồng vẽ trên Safari tốn 100–190 MB. Vượt giới hạn là Safari tắt trang ("Đã có sự cố xảy ra liên tục…"). */
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const COARSE = matchMedia('(pointer:coarse)').matches;   // màn hình cảm ứng (như MOBILE, khai báo sớm để dùng lúc dựng nền)
+/* Chế độ nhẹ: lần mở trước trang bị trình duyệt tắt giữa chừng (đang hiện trên màn hình mà không đóng bình thường) → 3 ngày tới
+   chạy ít luồng vẽ, bộ nhớ đệm nhỏ, không lót nền mờ, để trang không bị tắt lặp lại. Đóng trang/chuyển ứng dụng bình thường thì
+   cờ "đang mở" được xóa, không tính là sự cố. */
+const SAFE = (() => {
+  try {
+    const now = Date.now(), crashed = localStorage.getItem('tcqh:open') === '1';
+    if (crashed) localStorage.setItem('tcqh:safe', String(now));
+    const on = now - (+localStorage.getItem('tcqh:safe') || 0) < 3 * 864e5;
+    const mark = v => { try { localStorage.setItem('tcqh:open', v); } catch (e) { /* bỏ qua */ } };
+    mark('1');
+    document.addEventListener('visibilitychange', () => mark(document.hidden ? '0' : '1'));
+    window.addEventListener('pagehide', () => mark('0'));
+    window.addEventListener('pageshow', () => { if (!document.hidden) mark('1'); });
+    return on;
+  } catch (e) { return false; }
+})();
 const WEB = window.QH_ENV === 'web'; // bản đăng trên Claude: không có nền vệ tinh, GPS, tìm địa chỉ trực tuyến
 const ENC = window.QH_ENV === 'host'; // bản đăng web riêng (Netlify, GitHub Pages…): dữ liệu khóa bằng mật khẩu
 const NET = WEB || ENC; // tải dữ liệu bằng fetch
@@ -2639,12 +2659,12 @@ function setBase(id, keep = true) {   // keep = false: đổi tạm, không ghi 
   map.getContainer().style.background = b.id === 'none' ? '#ffffff' : '';
   if (b.url) {
     // ô nền gắn ngay trong lúc kéo (mỗi 0,08 s), không đợi dừng tay: ô ảnh nhẹ, phần lớn đã tải sẵn vào bộ nhớ đệm nên hiện tức thì
-    baseLayer = new BaseTL(b.url, { subdomains: b.sub || 'abc', maxNativeZoom: b.max, maxZoom: 21, attribution: b.attr, keepBuffer: 4, updateWhenZooming: false, updateWhenIdle: false, updateInterval: 80, className: 'base-tiles' });
+    baseLayer = new BaseTL(b.url, { subdomains: b.sub || 'abc', maxNativeZoom: b.max, maxZoom: 21, attribution: b.attr, keepBuffer: COARSE || SAFE ? 2 : 4, updateWhenZooming: false, updateWhenIdle: false, updateInterval: 80, className: 'base-tiles' });
     bpHook(baseLayer); baseLayer.addTo(map); baseLayer.bringToBack();
     /* Nền mờ lót dưới: ô thấp hơn 2 bậc phóng 4 lần (mỗi ô phủ 4×4 ô nền, cả khung nhìn chỉ vài ô). Kéo nhanh hoặc mạng chậm,
        chỗ ô nét chưa kịp tải hiện ảnh mờ thay vì để trống; ô nét tải xong che lên. */
-    baseUnder = new BaseUnder(b.url, { subdomains: b.sub || 'abc', tileSize: 1024, zoomOffset: -2, minZoom: 3, maxNativeZoom: b.max, maxZoom: 21, keepBuffer: 2, updateWhenZooming: false, updateWhenIdle: false, updateInterval: 150, zIndex: 0, className: 'base-tiles base-under' });
-    baseUnder.addTo(map); baseUnder.bringToBack();
+    if (!COARSE && !IOS && !SAFE) baseUnder = new BaseUnder(b.url, { subdomains: b.sub || 'abc', tileSize: 1024, zoomOffset: -2, minZoom: 3, maxNativeZoom: b.max, maxZoom: 21, keepBuffer: 2, updateWhenZooming: false, updateWhenIdle: false, updateInterval: 150, zIndex: 0, className: 'base-tiles base-under' });
+    if (baseUnder) { baseUnder.addTo(map); baseUnder.bringToBack(); }
   }
   if (keep) store.set('base', b.id);
   const btn = $('#bsBtn'); if (btn) { bsPaint(btn.querySelector('i'), b, true); btn.querySelector('span').textContent = b.short || b.name; btn.title = 'Bản đồ nền: ' + b.name + ' (bấm để đổi)'; }
@@ -2965,7 +2985,7 @@ function runOvr(LY, j, fin) {
 /* ---------- Bộ nhớ đệm ô CAD đã vẽ (zoom ra rồi vào lại hiện ngay, không vẽ lại) ---------- */
 // bộ nhớ đệm đủ chứa ô của khung nhìn hiện tại và hai bậc zoom kề (vẽ sẵn lúc rảnh); điện thoại, máy ít RAM thì nhỏ hơn
 const MEM = navigator.deviceMemory || (MOBILE ? 4 : 8);
-const TC = { m: new Map(), px: 0, max: (MEM <= 4 ? 8e6 : MOBILE ? 14e6 : MEM < 8 ? 20e6 : 32e6) * Math.min(DPR, 2) / 2 };
+const TC = { m: new Map(), px: 0, max: (SAFE ? 4e6 : IOS ? 6e6 : MEM <= 4 ? 8e6 : MOBILE ? 14e6 : MEM < 8 ? 20e6 : 32e6) * Math.min(DPR, 2) / 2 };
 function tcKey(LY, co) { return LY.id + '|' + (LY.ver || 0) + '|' + co.z + '/' + co.x + '/' + co.y; }
 function tcHas(j) { const LY = j.g._qh; return LY.kind === 'vector' && TC.m.has(tcKey(LY, j.coords)); }
 function tcGet(k) { const v = TC.m.get(k); if (v) { TC.m.delete(k); TC.m.set(k, v); } return v; }
@@ -3127,7 +3147,7 @@ function vwInit() {
        RAM ít thì ít luồng hơn (mỗi luồng giữ một bản tọa độ vùng đã xem). Điện thoại báo "4 GB" (thực tế 4–6 GB) trước chỉ
        1 luồng, nay 2–3 luồng; máy tính nhiều nhân (≥ 12 luồng) được 6 luồng. Mỗi luồng không còn nhận bản chép 40 MB như trước. */
     const cores = navigator.hardwareConcurrency || 2, mem = navigator.deviceMemory || 8;
-    const cap = mem <= 2 ? 1 : mem <= 4 ? (cores >= 8 ? 3 : 2) : cores >= 12 ? 6 : 4;
+    const cap = SAFE ? 1 : IOS ? 2 : mem <= 2 ? 1 : mem <= 4 ? 2 : cores >= 12 ? 6 : 4;
     const n = Math.max(1, Math.min(cap, cores - 1));
     const url = URL.createObjectURL(new Blob([vwSource()], { type: 'text/javascript' }));
     for (let i = 0; i < n; i++) {
@@ -3155,7 +3175,7 @@ function vwMsg(W, m) {
 /* Làm nóng luồng vẽ: luồng mới chạy mã vẽ lần đầu thì chậm gấp 2–3 lần (trình duyệt chưa tối ưu mã). Lúc rảnh cho mỗi luồng
    vẽ thử một ô (bỏ kết quả) để lần phóng to đầu tiên đã vẽ ở tốc độ bình thường. */
 function vwWarm(W, id) {
-  if (W.warmed) return; const LY = layers.find(l => l.id === id); if (!LY || LY.kind !== 'vector' || !LY.vd) return; W.warmed = true;
+  if (W.warmed || SAFE) return; const LY = layers.find(l => l.id === id); if (!LY || LY.kind !== 'vector' || !LY.vd) return; W.warmed = true;
   const go = () => { try { if (W.dead) return; const z = Math.max(15, Math.round(map.getZoom())), c = map.project(map.getCenter(), z).divideBy(256).floor();
     W.w.postMessage({ t: 'warm', id, W: 256 * DPR, T: tileXform(LY.crs, LY.vd.ox, LY.vd.oy, { x: c.x, y: c.y, z }), o: vecOpt(LY) }); } catch (e) { /* bỏ qua */ } };
   if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 3000 }); else setTimeout(go, 1500);
