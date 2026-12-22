@@ -54,7 +54,7 @@ const SAFE = (() => {
     ls.removeItem('tcqh:open'); ls.removeItem('tcqh:safe');   // dấu kiểu cũ
     const crashed = ss.getItem('tcqh:open') === '1' || (mob && now - (+ls.getItem('tcqh:hb') || 0) < 90e3);
     let C = []; try { C = JSON.parse(ls.getItem('tcqh:crash') || '[]').filter(t => now - t < 3 * 864e5); } catch (e) { C = []; }
-    if (crashed) C.push(now);
+    if (crashed && !ss.getItem('tcqh:cad')) C.push(now);   // bị tắt vì đọc bản vẽ quá nặng: không phải lỗi của bản đồ, không chuyển chế độ nhẹ
     ls.setItem('tcqh:crash', JSON.stringify(C.slice(-5)));
     const mark = v => { try { ss.setItem('tcqh:open', v ? '1' : '0'); if (mob) ls.setItem('tcqh:hb', v ? String(Date.now()) : '0'); } catch (e) { /* bỏ qua */ } };
     mark(!document.hidden);
@@ -1884,6 +1884,42 @@ function unloadLayer(LY) {
   renderLayerList();
 }
 
+/* ---------- Bảng độ đậm: bấm ô tên lớp ở đầu cột độ đậm. Mỗi lớp đang bật một thanh kéo, kéo thẳng không phải bấm chuyển từng lớp;
+   thanh trên cùng chỉnh tất cả. Đang kéo thì bảng mờ đi để thấy bản đồ. Bấm tên lớp: cột dọc chuyển sang chỉnh lớp đó. ---------- */
+const OPP = { el: null, keys: '' };
+function oppShow(v) {
+  $('#opLay').setAttribute('aria-expanded', !!v);
+  if (!v) { if (OPP.el) OPP.el.remove(); OPP.el = null; return; }
+  const c = $('#opcol').getBoundingClientRect(), el = OPP.el = document.createElement('div'); el.id = 'opp'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Độ đậm các lớp đang bật');
+  el.style.top = c.top + 'px'; el.style.right = (window.innerWidth - c.left + 8) + 'px'; el.style.width = Math.min(300, c.left - 16) + 'px'; el.style.maxHeight = Math.max(180, window.innerHeight - c.top - 60) + 'px';
+  document.body.appendChild(el); OPP.keys = ''; oppSync();
+  const val = (h, e) => { const r = h.getBoundingClientRect(); return (e.clientX - r.left - 13) / (r.width - 26); };
+  const put = (k, x) => { for (const L of visUnits()) if (k === '*' || unitKey(L) === k) setOpacity(L, x, 'bar'); };
+  let D = null;   // chạm rồi kéo ngang mới chỉnh, kéo dọc để cuộn danh sách; chạm vào thanh rồi thả ra: nhảy tới chỗ chạm
+  el.addEventListener('pointerdown', e => { const h = e.target.closest('.oph'); if (h) D = { h, k: h.closest('.opr').dataset.k, x: e.clientX, on: false, id: e.pointerId }; });
+  el.addEventListener('pointermove', e => {
+    if (!D || e.pointerId !== D.id) return;
+    if (!D.on && Math.abs(e.clientX - D.x) > 3) { D.on = true; try { D.h.setPointerCapture(e.pointerId); } catch (x) { /* bỏ qua */ } el.classList.add('drag'); D.h.closest('.opr').classList.add('cur'); }
+    if (D.on) put(D.k, val(D.h, e));
+  });
+  const end = e => { if (!D) return; if (!D.on && e.type === 'pointerup' && e.target.closest('.oph') === D.h) put(D.k, val(D.h, e)); D = null; el.classList.remove('drag'); el.querySelectorAll('.cur').forEach(r => r.classList.remove('cur')); };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  el.addEventListener('click', e => { if (e.target.closest('.opx')) { oppShow(false); return; } const n = e.target.closest('.opn'), k = n && n.closest('.opr').dataset.k, L = k && visUnits().find(l => unitKey(l) === k); if (L) setAct(L); });
+  el.addEventListener('keydown', e => { if (e.key === 'Escape') { oppShow(false); return; } const h = e.target.closest('.oph'), d = { ArrowRight: 0.05, ArrowUp: 0.05, ArrowLeft: -0.05, ArrowDown: -0.05 }[e.key]; if (h && d) { e.preventDefault(); put(h.closest('.opr').dataset.k, +h.getAttribute('aria-valuenow') / 100 + d); } });
+}
+function oppSync() {
+  const el = OPP.el; if (!el) return; const v = visUnits(); if (!v.length) { oppShow(false); return; }
+  const keys = v.map(unitKey).join('|');
+  if (keys !== OPP.keys) {
+    OPP.keys = keys; const row = (k, n) => `<div class="opr" data-k="${esc(k)}"><div class="opt"><button class="opn"${k === '*' ? ' tabindex="-1"' : ` title="Chỉnh lớp này bằng cột bên phải"`}>${esc(n)}</button><b></b></div><div class="oph" role="slider" tabindex="0" aria-label="Độ đậm ${esc(n)}" aria-valuemin="0" aria-valuemax="100"><i></i></div></div>`;
+    el.innerHTML = `<header>Độ đậm<button class="opx" aria-label="Đóng">${$('#panelClose').innerHTML}</button></header><div class="opl">${v.length > 1 ? row('*', 'Tất cả lớp') : ''}${v.map(L => row(unitKey(L), unitName(L))).join('')}</div>`;
+  }
+  const A = actLayer(), ak = A && unitKey(A);
+  el.querySelectorAll('.opr').forEach(r => {
+    const k = r.dataset.k, L = k !== '*' && v.find(l => unitKey(l) === k), x = L ? L.opacity : v.reduce((t, l) => t + l.opacity, 0) / v.length, pct = Math.round(x * 100);
+    r.classList.toggle('act', v.length > 1 && k === ak); r.querySelector('b').textContent = pct + '%'; const h = r.querySelector('.oph'); h.style.setProperty('--v', x); h.setAttribute('aria-valuenow', pct);
+  });
+}
 /* ---------- Cột độ đậm dọc bên phải bản đồ: chỉnh nhanh lớp đang chọn ---------- */
 let ACT = store.get('act', null);
 const visLayers = () => layers.filter(l => l.visible).sort((p, q) => (q.gl.options.zIndex || 0) - (p.gl.options.zIndex || 0));
@@ -1911,10 +1947,10 @@ function opbarSync() {
   document.querySelectorAll('#layers > .grp > h4 small[data-n]').forEach(m => { const t = grpNote(m.closest('.grp').querySelectorAll(':scope > .lay:not(.off)').length, +m.dataset.n); if (m.textContent !== t) m.textContent = t; m.classList.toggle('on', / bật$/.test(t)); });
   document.querySelectorAll('#layers [data-a=kid]').forEach(b => { const k = layers.find(x => x.id === b.dataset.k); const on = !!k && layOn(k); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   const nOn = document.querySelectorAll('#layers > .grp > .lay:not(.off)').length; $('#layn').textContent = nOn ? nOn + ' đang bật' : ''; $('#layOff').hidden = nOn < 2;
-  if (!L) return;
+  oppSync(); if (!L) return;
   const v = visUnits(), b = $('#opLay'), nm = unitName(L);
-  $('#opLayT').textContent = shortName(nm); b.classList.toggle('one', v.length < 2);
-  b.title = v.length < 2 ? 'Đang chỉnh: ' + nm : 'Đang chỉnh: ' + nm + ' — bấm để chuyển sang lớp khác';
+  $('#opLayT').textContent = shortName(nm);
+  b.title = 'Đang chỉnh: ' + nm + ' — bấm để chỉnh độ đậm từng lớp';
   b.setAttribute('aria-label', b.title);
   opShow(L.opacity);
 }
@@ -1923,6 +1959,7 @@ function setOpacity(LY, v, from) {
   LY.opacity = v; LY.gl.setOpacity(v);
   if (from !== 'panel') { const r = document.querySelector(`#layers .lay[data-id="${CSS.escape(LY.id)}"] input[data-a=op]`); if (r) { r.value = v; r.nextElementSibling.textContent = Math.round(v * 100) + '%'; } }
   if (LY.id === ACT) opShow(v);
+  if (from !== 'set') oppSync();
   clearTimeout(LY._st); LY._st = setTimeout(() => saveLayerState(LY), 400);
   // lớp trong bộ (QHPK, QHC xã…): cả bộ cùng độ đậm, kể cả khi chỉnh bằng cột độ đậm bên phải
   const S = from !== 'set' && setOf(LY);
@@ -1952,11 +1989,10 @@ function setOpacity(LY, v, from) {
     ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, stop));
     b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); step(d); } });
   }
-  // ô lớp: bấm để chuyển lớp cần chỉnh (khi đang bật nhiều lớp)
-  $('#opLay').addEventListener('click', () => { const v = visUnits(); if (v.length < 2) { const L = actLayer(); if (L) toast('Đang chỉnh độ đậm: ' + unitName(L), 2000); return; } const A = layers.find(l => l.id === ACT), i = v.findIndex(l => unitKey(l) === unitKey(A)); const L = v[(i + 1) % v.length]; setAct(L); toast('Đang chỉnh độ đậm: ' + unitName(L), 2000); });
+  $('#opLay').addEventListener('click', () => oppShow(!OPP.el));   // mở bảng độ đậm: mỗi lớp đang bật một thanh kéo
   // không để thao tác trên cột lọt xuống bản đồ (kéo, bấm tra cứu, cuộn zoom)
   L.DomEvent.disableClickPropagation(col); L.DomEvent.disableScrollPropagation(col);
-  window.addEventListener('resize', () => { const A = actLayer(); if (A) opShow(A.opacity); });
+  window.addEventListener('resize', () => { const A = actLayer(); if (A) opShow(A.opacity); oppShow(false); });
 })();
 function zoomTo(LY) {
   if (LY.xyz && !LY.xyz.sets) { LY.xyzLoad().then(() => zoomTo(LY)); return; }
@@ -3208,18 +3244,51 @@ document.addEventListener('pointerdown', e => { if (CMPDD && !e.target.closest('
 }
 
 /* ====================== Vị trí của tôi ====================== */
-let meLayer = null;
+/* Bấm nút: hiện chấm vị trí và cập nhật theo bước đi; bấm lại: đưa bản đồ về vị trí, đang ở đúng chỗ thì tắt.
+   Hỏi song song hai kiểu: vị trí gần đúng (wifi, trạm sóng — có ngay) và GPS (chính xác, trong nhà có khi 20–30 giây mới có):
+   cái nào có trước hiện trước, chính xác hơn thì thay. Trước đây chỉ chờ GPS 15 giây nên hay báo không lấy được. */
+let meLayer = null, ME = null;
 if (WEB) $('#tLocate').style.display = 'none';
+function meStop() {
+  if (ME) { clearTimeout(ME.tm); if (ME.id != null) navigator.geolocation.clearWatch(ME.id); } ME = null;
+  if (meLayer) map.removeLayer(meLayer); meLayer = null; $('#tLocate').classList.remove('on'); $('#tLocate').setAttribute('aria-pressed', 'false');
+}
+function meStart() {
+  if (!navigator.geolocation) { toast('Trình duyệt này không hỗ trợ định vị.'); return; }
+  const me = ME = { fail: 0, acc: Infinity, at: 0, ll: null, follow: true, id: null };
+  $('#tLocate').classList.add('on'); $('#tLocate').setAttribute('aria-pressed', 'true'); toast('Đang lấy vị trí…', 30000);
+  const ok = p => {
+    if (ME !== me) return; const c = p.coords, first = !me.ll;
+    if (!first && c.accuracy > me.acc * 2 && Date.now() - me.at < 15e3) return;   // vừa có vị trí chính xác hơn
+    const better = c.accuracy < me.acc * 0.6; Object.assign(me, { acc: c.accuracy, at: Date.now(), ll: [c.latitude, c.longitude] }); clearTimeout(me.tm);
+    if (!meLayer) { const cir = L.circle(me.ll, { radius: c.accuracy, color: '#0e5f78', weight: 1, fillOpacity: 0.1, pane: 'hl', interactive: false }), dot = L.circleMarker(me.ll, { radius: 8, color: '#fff', weight: 3, fillColor: '#1a73e8', fillOpacity: 1, pane: 'hl', interactive: false }); meLayer = L.layerGroup([cir, dot]).addTo(map); me.cir = cir; me.dot = dot; }
+    else { me.cir.setLatLng(me.ll).setRadius(c.accuracy); me.dot.setLatLng(me.ll); }
+    if (first || (better && me.follow)) {
+      map.setView(me.ll, c.accuracy > 400 ? 15 : Math.max(map.getZoom(), 17)); toast(`Vị trí của bạn, sai số khoảng ${c.accuracy < 1000 ? Math.round(c.accuracy) + ' m' : (c.accuracy / 1000).toFixed(1).replace('.', ',') + ' km'}`);
+      if (c.accuracy <= 100 && !me.seen) { me.seen = 1; identify(L.latLng(me.ll)); }
+    }
+    setTimeout(() => { if (ME === me) me.dot.bringToFront(); }, 400);   // chấm xanh nằm trên dấu tra cứu
+  };
+  const bad = e => { if (ME !== me || me.ll) return; if (e.code === 1) { meStop(); meHelp(true); } else if (++me.fail >= 2) { meStop(); meHelp(false); } };
+  navigator.geolocation.getCurrentPosition(ok, bad, { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 });
+  me.id = navigator.geolocation.watchPosition(ok, bad, { enableHighAccuracy: true, timeout: 30000, maximumAge: 5000 });
+  me.tm = setTimeout(() => { if (ME === me && !me.ll) { meStop(); meHelp(false); } }, 60000);   // có máy không báo gì cả (chưa trả lời câu hỏi cho phép…)
+}
+// không lấy được: chỉ rõ chỗ bật, theo từng loại máy
+function meHelp(denied) {
+  $('#toast').classList.remove('on'); const ua = navigator.userAgent, inApp = /Zalo|FBAN|FBAV|Messenger|Instagram|Line\//i.test(ua);
+  const st = inApp ? ['Trang đang mở bên trong ứng dụng khác nên bị chặn định vị. Hãy mở trang bằng ' + (IOS ? 'Safari' : 'Chrome') + '.']
+    : IOS ? ['Mở <b>Cài đặt</b> → <b>Quyền riêng tư &amp; Bảo mật</b> → <b>Dịch vụ định vị</b>, bật lên.', 'Cũng trong mục đó, chọn <b>Trang web Safari</b> → <b>Khi dùng ứng dụng</b>, bật <b>Vị trí chính xác</b>.', 'Quay lại trang này, bấm nút ở đầu ô địa chỉ → <b>Cài đặt trang web</b> → <b>Vị trí</b> → <b>Cho phép</b>.']
+    : /Android/i.test(ua) ? ['Vuốt từ trên màn hình xuống, bật <b>Vị trí</b>.', 'Bấm biểu tượng bên trái địa chỉ trang → <b>Quyền</b> → <b>Vị trí</b> → <b>Cho phép</b>.']
+    : ['Bấm biểu tượng bên trái địa chỉ trang, cho phép <b>Vị trí</b>.', 'Trong cài đặt của máy tính, bật dịch vụ vị trí cho trình duyệt.'];
+  dialog(`<h3>${denied ? 'Trang chưa được phép lấy vị trí' : 'Chưa lấy được vị trí'}</h3>${denied || inApp ? '' : '<p>Nếu đang ở trong nhà, hãy ra gần cửa sổ hoặc ngoài trời rồi thử lại. Nếu vẫn không được, kiểm tra:</p>'}<ol>${st.map(t => `<li>${t}</li>`).join('')}</ol><div class="row2"><button data-r="x">Đóng</button><button class="pri" data-r="ok">Thử lại</button></div>`).then(v => { if (v) meStart(); });
+}
 $('#tLocate').onclick = () => {
-  if (!navigator.geolocation) { toast('Trình duyệt không hỗ trợ định vị'); return; }
-  toast('Đang lấy vị trí…');
-  navigator.geolocation.getCurrentPosition(p => {
-    const ll = [p.coords.latitude, p.coords.longitude];
-    if (meLayer) map.removeLayer(meLayer);
-    meLayer = L.layerGroup([L.circle(ll, { radius: p.coords.accuracy, color: '#0e5f78', weight: 1, fillOpacity: 0.1, pane: 'hl' }), L.circleMarker(ll, { radius: 7, color: '#fff', weight: 3, fillColor: '#0e5f78', fillOpacity: 1, pane: 'hl' })]).addTo(map);
-    map.setView(ll, Math.max(map.getZoom(), 17)); identify(L.latLng(ll));
-  }, err => toast('Không lấy được vị trí: ' + (err.code === 1 ? 'chưa cho phép định vị' : err.message)), { enableHighAccuracy: true, timeout: 15000 });
+  if (!ME) { meStart(); return; } if (!ME.ll) { meStop(); toast('Đã dừng lấy vị trí.'); return; }
+  const a = map.latLngToContainerPoint(ME.ll), b = map.getSize().divideBy(2);
+  if (a.distanceTo(b) > 40) { ME.follow = true; map.setView(ME.ll, Math.max(map.getZoom(), 17)); } else { meStop(); toast('Đã tắt vị trí.'); }
 };
+map.on('dragstart', () => { if (ME) ME.follow = false; });
 
 /* ====================== Chụp ảnh nét cao theo vùng chọn (như "Lưu ảnh" của Google Earth) ======================
    Bấm nút máy ảnh → kéo chọn một vùng trên bản đồ (hoặc lấy cả khung đang xem) → chọn mức chi tiết.
@@ -3477,8 +3546,12 @@ const IDB = {
 };
 
 /* ====================== Thêm file ====================== */
-$('#btnAdd').onclick = () => $('#file').click();
-$('#file').addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; importFiles(fs); });
+// Điện thoại: bỏ lọc đuôi tệp. iPhone, Android không biết đuôi .dwg, .dxf, .kmz nên làm mờ các tệp đó, không cho chọn.
+if (IOS || COARSE) $('#file').removeAttribute('accept');
+let PICK = 0;   // đang mở hộp chọn tệp: quay lại trang không được tự tải lại (mất tệp vừa chọn)
+$('#btnAdd').onclick = () => { PICK = Date.now(); $('#file').click(); };
+$('#file').addEventListener('cancel', () => { PICK = 0; });
+$('#file').addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; PICK = 0; importFiles(fs); });
 {
   let dc = 0; const dz = $('#drop');
   window.addEventListener('dragenter', e => { if ([...(e.dataTransfer.types || [])].includes('Files')) { dc++; dz.classList.add('on'); e.preventDefault(); } });
@@ -3488,14 +3561,21 @@ $('#file').addEventListener('change', e => { const fs = [...e.target.files]; e.t
 }
 async function importFiles(files) {
   for (const f of files) {
-    const ext = (f.name.split('.').pop() || '').toLowerCase();
+    let ext = (f.name.split('.').pop() || '').toLowerCase();
     try {
+      if (!/^(kmz|kml|dwg|dxf)$/.test(ext)) ext = await sniff(f) || ext;
       if (ext === 'kmz' || ext === 'kml') await importKml(f);
       else if (ext === 'dwg' || ext === 'dxf') await importCad(f);
-      else toast('Chưa hỗ trợ loại file .' + ext);
+      else { await dialog(`<h3>Không thêm được “${esc(f.name)}”</h3><p>Trang chỉ đọc được bản vẽ DWG, DXF và tệp KMZ, KML.${/^(zip|rar|7z)$/.test(ext) ? ' Hãy giải nén rồi chọn tệp bên trong.' : ''}</p><div class="row2"><button class="pri" data-r="x">Đóng</button></div>`); continue; }
+      if (window.innerWidth <= 760) { $('#panel').classList.remove('open'); panelSync(); }   // điện thoại: đóng bảng để thấy lớp vừa thêm
     } catch (err) { console.error(err); busy(false); await dialog(`<h3>Không thêm được “${esc(f.name)}”</h3><p>${esc(err.message || err)}</p><div class="row2"><button class="pri" data-r="x">Đóng</button></div>`); }
   }
   busy(false);
+}
+// tệp tải từ Zalo, Drive có khi mất đuôi: nhận loại theo mấy byte đầu
+async function sniff(f) {
+  const t = new TextDecoder('latin1').decode(await f.slice(0, 400).arrayBuffer());
+  return /^AC10\d\d/.test(t) ? 'dwg' : /^PK\x03\x04[\s\S]*\.kml/i.test(t) ? 'kmz' : /<kml/i.test(t) ? 'kml' : /^\s*(0|999)\r?\n[\s\S]*SECTION/.test(t) ? 'dxf' : '';
 }
 const uid = () => 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
@@ -3695,54 +3775,78 @@ function kmlToRes(k) {
 
 /* ---------- CAD (DWG/DXF) ---------- */
 const CRS_LIST = [['105', "105°00' — Hà Nội"], ['104.5', "104°30'"], ['104.75', "104°45'"], ['105.5', "105°30'"], ['105.75', "105°45'"], ['106', "106°00'"], ['106.25', "106°15'"], ['106.5', "106°30'"], ['107', "107°00'"], ['107.25', "107°15'"], ['107.5', "107°30'"], ['107.75', "107°45'"], ['108', "108°00'"], ['108.25', "108°15'"], ['108.5', "108°30'"], ['103', "103°00'"], ['104', "104°00'"]];
-async function askCrs(name) {
+async function askCrs(name, size) {
   return dialog(`<h3>Thêm bản vẽ ${esc(name)}</h3><p>Chọn hệ tọa độ của bản vẽ. Mặc định là VN-2000 Hà Nội.</p>
     <label for="crsS">Kinh tuyến trục</label><select id="crsS">${CRS_LIST.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}<option value="wgs">Tọa độ độ WGS84 (kinh độ, vĩ độ)</option></select>
     <label for="crsZ">Múi chiếu</label><select id="crsZ"><option value="0.9999">Múi 3° (k = 0,9999)</option><option value="0.9996">Múi 6° (k = 0,9996)</option></select>
-    <p>Bản vẽ lớn (vài chục MB) có thể mất 20–60 giây để đọc.</p>
+    <p>${COARSE && size > 10e6 ? `Bản vẽ ${(size / 1e6).toFixed(0)} MB khá nặng với điện thoại, trang có thể bị tắt giữa chừng. Nên thêm trên máy tính.` : COARSE ? 'Bản vẽ vài MB mất khoảng 5–20 giây để đọc.' : 'Bản vẽ lớn (vài chục MB) có thể mất 20–60 giây để đọc.'}</p>
     <div class="row2"><button data-r="x">Hủy</button><button class="pri" data-r="ok">Đọc bản vẽ</button></div>`,
     { value: () => { const v = $('#crsS').value; return v === 'wgs' ? { type: 'wgs84' } : { type: 'vn2000', lon0: +v, k0: +$('#crsZ').value }; } });
+}
+/* Bộ đọc CAD biên dịch sẵn xin ngay 1 GB bộ nhớ lúc khởi động: iPhone không cấp → không thêm được bản vẽ nào.
+   Sửa số trang bộ nhớ ban đầu trong tệp wasm (mục 5, số LEB128 luôn dài 3 byte) theo cỡ bản vẽ; thiếu thì bộ đọc tự xin thêm (tối đa 4 GB). */
+function wasmMem(u8, mb) {
+  const leb = i => { let r = 0, sh = 0, c; do { c = u8[i++]; r |= (c & 127) << sh; sh += 7; } while (c > 127); return [r >>> 0, i]; };
+  for (let i = 8; i < u8.length;) {
+    const id = u8[i], [n, j] = leb(i + 1);
+    if (id === 5) { const p = mb * 16; if (n === 8 && u8[j + 2] > 127 && u8[j + 3] > 127) { u8[j + 2] = p & 127 | 128; u8[j + 3] = p >> 7 & 127 | 128; u8[j + 4] = p >> 14 & 127; } return; }
+    i = j + n;
+  }
 }
 function workerMain() {
   self.onmessage = async ev => {
     const m = ev.data; const post = (o) => self.postMessage(o);
     try {
       post({ stage: 'Đang khởi động bộ đọc CAD…' });
-      const bin = Uint8Array.from(atob(m.wasm), c => c.charCodeAt(0));
-      const mod = await self.LDWG.createModule({ wasmBinary: bin, locateFile: f => f, print: () => {}, printErr: () => {} });
-      const lib = self.LDWG.LibreDwg.createByWasmInstance(mod); self.CadConv.fixWipeout(lib);
+      let mod = null;
+      for (const mb of [Math.min(768, Math.max(64, Math.ceil(m.file.byteLength / 1048576 * 32))), 32]) {   // máy không cấp đủ thì thử lại với mức nhỏ nhất
+        wasmMem(m.wasm, mb);
+        try { mod = await self.LDWG.createModule({ wasmBinary: m.wasm, locateFile: f => f, print: () => {}, printErr: () => {} }); break; } catch (e) { if (mb === 32) throw new Error('Máy không đủ bộ nhớ để mở bộ đọc CAD. Hãy đóng bớt ứng dụng, tab khác rồi thử lại.'); }
+      }
+      m.wasm = null;
+      let lib = self.LDWG.LibreDwg.createByWasmInstance(mod); self.CadConv.fixWipeout(lib); mod = null;
       post({ stage: 'Đang đọc bản vẽ…' });
       const dwg = lib.dwg_read_data(new Uint8Array(m.file), m.dxf ? self.LDWG.Dwg_File_Type.DXF : self.LDWG.Dwg_File_Type.DWG);
       if (!dwg) throw new Error('Không đọc được bản vẽ (file hỏng hoặc phiên bản chưa hỗ trợ).');
       post({ stage: 'Đang chuyển dữ liệu…' });
       const db = lib.convert(dwg); const sortKeys = self.CadConv.readSortKeys(lib, dwg, db), offLayers = self.CadConv.readLayerFlags(lib, dwg); try { lib.dwg_free(dwg); } catch (e) { /* bỏ qua */ }
+      lib = m.file = null;   // trả bộ nhớ bộ đọc trước khi dựng hình
       const res = self.CadConv.convert(db, { sortKeys, offLayers, dxf: !!m.dxf, progress: p => post({ stage: 'Đang dựng hình…', p }) });
       const { header, buf } = self.CadConv.pack(res, { name: m.name, src: m.name });
       self.postMessage({ done: true, header, buf }, [buf]);
     } catch (e) { post({ error: String(e && e.message || e) }); }
   };
 }
+const CADV = '?v=2';   // đổi số khi thay bộ đọc trong lib/ (sw.js giữ các tệp có ?v= trên máy người xem)
+async function cadWasm() {
+  if (NET) return gunzip(await fetchBytes('lib/libredwg.wasm.gz' + CADV));
+  if (!self.__LIBREDWG_WASM) await loadScript('lib/libredwg-wasm.js'); return b64ToU8(self.__LIBREDWG_WASM);   // bản chạy từ thư mục trên máy
+}
 async function importCad(file) {
-  const crs = await askCrs(file.name); if (!crs) return;
+  const crs = await askCrs(file.name, file.size); if (!crs) return;
+  try { sessionStorage.setItem('tcqh:cad', file.name); } catch (e) { /* bỏ qua */ }   // trang bị tắt khi đang đọc thì lần mở lại báo rõ lý do
+  try { await readCad(file, crs); } finally { try { sessionStorage.removeItem('tcqh:cad'); } catch (e) { /* bỏ qua */ } }
+}
+async function readCad(file, crs) {
   busy('Đang tải bộ đọc CAD…');
-  if (!self.__LIBREDWG_FACTORY) await loadScript('lib/libredwg.js');
-  if (!self.__LIBREDWG_WASM) await loadScript('lib/libredwg-wasm.js');
+  if (!self.__LIBREDWG_FACTORY) await loadScript('lib/libredwg.js' + (NET ? CADV : ''));
+  const wasm = await cadWasm();
   const buf = await file.arrayBuffer();
   const isDxf = /\.dxf$/i.test(file.name);
   let result;
-  const src = '(' + self.__LIBREDWG_FACTORY.toString() + ')();\n' + document.getElementById('cadconv').textContent + '\n(' + workerMain.toString() + ')();';
+  const src = '(' + self.__LIBREDWG_FACTORY.toString() + ')();\n' + wasmMem.toString() + '\n' + document.getElementById('cadconv').textContent + '\n(' + workerMain.toString() + ')();';
   let worker = null;
   try { worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))); } catch (e) { worker = null; }
   if (worker) {
     result = await new Promise((res, rej) => {
       worker.onmessage = ev => { const m = ev.data; if (m.error) rej(new Error(m.error)); else if (m.done) res(m); else if (m.stage) busy(m.stage, m.p); };
       worker.onerror = e => rej(new Error(e.message || 'Lỗi khi đọc bản vẽ'));
-      worker.postMessage({ wasm: self.__LIBREDWG_WASM, file: buf, name: file.name, dxf: isDxf }, [buf]);
+      worker.postMessage({ wasm, file: buf, name: file.name, dxf: isDxf }, [buf, wasm.buffer]);
     }).finally(() => worker.terminate());
   } else {
     busy('Đang đọc bản vẽ (có thể treo trang ít phút)…'); await sleep(50);
     if (!self.LDWG) self.__LIBREDWG_FACTORY();
-    const mod = await self.LDWG.createModule({ wasmBinary: b64ToU8(self.__LIBREDWG_WASM), locateFile: f => f });
+    wasmMem(wasm, 64); const mod = await self.LDWG.createModule({ wasmBinary: wasm, locateFile: f => f });
     const lib = self.LDWG.LibreDwg.createByWasmInstance(mod); CadConv.fixWipeout(lib);
     const dwg = lib.dwg_read_data(new Uint8Array(buf), isDxf ? self.LDWG.Dwg_File_Type.DXF : self.LDWG.Dwg_File_Type.DWG);
     if (!dwg) throw new Error('Không đọc được bản vẽ.');
@@ -3818,7 +3922,7 @@ async function reloadFresh(tag) {
   return true;
 }
 // đang làm dở (đo, chụp, so sánh, 3D, hộp thoại, gõ chữ, đang tải): không tự tải lại trang
-function midWork() { const a = document.activeElement; return !!(MEAS || SHOT.sel || SHOT.busy || CMP || M3.on || LOADING || $('#dlg').classList.contains('on') || $('#busy').classList.contains('on') || (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.type !== 'checkbox' && a.type !== 'range' && a.value)); }
+function midWork() { const a = document.activeElement; return !!(Date.now() - PICK < 3e5 || MEAS || SHOT.sel || SHOT.busy || CMP || M3.on || LOADING || $('#dlg').classList.contains('on') || $('#busy').classList.contains('on') || (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.type !== 'checkbox' && a.type !== 'range' && a.value)); }
 let FC = { at: 0, busy: false, told: '' };
 async function freshCheck(resumed) {
   if (!ENC || !CAT_SIG || !window.__QH || !window.__QH.ready || FC.busy || (!resumed && Date.now() - FC.at < 60e3)) return;
@@ -4018,6 +4122,7 @@ async function boot() {
   busy(false);
   cmpFill();
   window.__QH.ready = true;
+  try { const f = sessionStorage.getItem('tcqh:cad'); if (f) { sessionStorage.removeItem('tcqh:cad'); dialog(`<h3>Chưa thêm được “${esc(f)}”</h3><p>Bản vẽ quá nặng nên trình duyệt đã tắt trang giữa chừng. Hãy thêm trên máy tính, hoặc chuyển bản vẽ sang KMZ rồi thêm trên điện thoại.</p><div class="row2"><button class="pri" data-r="x">Đóng</button></div>`); } } catch (e) { /* bỏ qua */ }
   if (QUAY) quayApply(true);
   setTimeout(() => { for (const L of layers) if (L.visible && L.legUrl) legData(L, true); }, 4000);
   setTimeout(() => { window.__QH_PRE = null; cachePrune(); }, 20000);
@@ -4025,8 +4130,8 @@ async function boot() {
 // nút Lớp bản đồ (đầu cột công cụ bên phải): bấm để mở/đóng bảng lớp; nút tô màu khi bảng đang mở
 function panelShown() { return window.innerWidth <= 760 ? $('#panel').classList.contains('open') : !document.body.classList.contains('nopanel'); }
 function panelSync() { $('#btnPanel').setAttribute('aria-expanded', panelShown() ? 'true' : 'false'); }
-$('#btnPanel').onclick = () => { if (window.innerWidth <= 760) $('#panel').classList.toggle('open'); else document.body.classList.toggle('nopanel'); panelSync(); };
-$('#panelClose').onclick = () => { if (window.innerWidth <= 760) $('#panel').classList.remove('open'); else document.body.classList.add('nopanel'); panelSync(); };
+$('#btnPanel').onclick = () => { oppShow(false); if (window.innerWidth <= 760) $('#panel').classList.toggle('open'); else document.body.classList.toggle('nopanel'); panelSync(); };
+$('#panelClose').onclick = () => { oppShow(false); if (window.innerWidth <= 760) $('#panel').classList.remove('open'); else document.body.classList.add('nopanel'); panelSync(); };
 window.addEventListener('resize', panelSync); panelSync();
 (() => {   // điện thoại: vuốt đầu bảng lớp xuống để đóng
   const P = $('#panel'), h = P.querySelector('header'); let y0 = null, dy = 0;

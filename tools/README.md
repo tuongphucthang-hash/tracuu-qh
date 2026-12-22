@@ -12,3 +12,5 @@ python3 tools/qh.py check --view 21.03,105.85,13 --shot /tmp/kt.png
 ENG=webkit N=6 python3 tools/kiem_tra_o.py   # sửa phần vẽ ô thì chạy thêm: lõi Safari phải ra "ô sai hình 0 lần"
 python3 tools/qh.py -h           # đầy đủ
 ```
+
+Bộ đọc CAD trên trang: `lib/libredwg.js` + `lib/libredwg.wasm.gz` (wasm nén gzip của gói @mlightcad/libredwg-web; `libredwg-wasm.js` là bản base64 cho trang chạy từ thư mục). Thay bộ đọc thì đổi `CADV` trong `src/app.js`.

@@ -3,6 +3,7 @@
       mở lại trang lần sau đọc thẳng từ máy, không phải tải lại.
    2. Trang, danh sách lớp, tệp khóa: LUÔN lấy từ mạng; chỉ khi mất mạng mới dùng bản lưu lần trước → đi hiện trường mất sóng vẫn mở được
       trang và xem được những vùng đã xem (nền Google cần mạng).
+   Bộ đọc CAD (lib/…?v=) cũng giữ như mục 1.
    Các yêu cầu khác đi thẳng ra mạng như thường. */
 const C = 'qh-data-1', P = 'qh-page-1';
 self.addEventListener('install', () => self.skipWaiting());
@@ -21,7 +22,7 @@ self.addEventListener('fetch', e => {
     }, err => caches.open(P).then(c => c.match(key)).then(hit => { if (hit) return hit; throw err; })));
     return;
   }
-  if (!u.searchParams.has('v') || u.pathname.indexOf('/data/') < 0) return;
+  if (!u.searchParams.has('v') || !/\/(data|lib)\//.test(u.pathname)) return;
   e.respondWith(caches.open(C).then(async c => {
     const hit = await c.match(r); if (hit) return hit;
     const res = await fetch(r);
