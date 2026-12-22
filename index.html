@@ -719,7 +719,7 @@ button,input,select{font:inherit;color:inherit}
 .mbtn{display:none}
 
 /* bảng lớp */
-#panel{position:absolute;top:12px;right:12px;bottom:46px;z-index:1000;width:340px;display:flex;flex-direction:column;background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);overflow:hidden}
+#panel{position:absolute;top:12px;right:12px;bottom:46px;z-index:1000;width:358px;display:flex;flex-direction:column;background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);overflow:hidden}
 #panel header{display:flex;align-items:center;justify-content:space-between;padding:10px 12px 8px 14px;border-bottom:1px solid var(--line)}
 #panel header h2{margin:0;font-size:15px}
 #panel .scroll{overflow:auto;flex:1;padding:4px 0 10px}
@@ -743,7 +743,7 @@ button,input,select{font:inherit;color:inherit}
 body.web .bsw{display:none}
 .chip{border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:5px 10px;font-size:12px;cursor:pointer;min-height:32px}
 .chip{text-decoration:none;color:var(--ink);display:inline-flex;align-items:center}
-.chip:hover{border-color:var(--accent2);color:var(--accent2)}
+@media (hover:hover){.chip:hover{border-color:var(--accent2);color:var(--accent2)}}
 .chip.on{background:var(--accent2);border-color:var(--accent2);color:#fff}
 .tg{position:relative;width:40px;height:24px;flex:none}
 .tg input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
@@ -768,7 +768,7 @@ body.web .bsw{display:none}
 .x:hover{background:var(--paper2);color:var(--ink)}
 
 /* công cụ */
-.tools{position:absolute;right:364px;bottom:150px;z-index:1000;display:flex;flex-direction:column;gap:6px}
+.tools{position:absolute;right:382px;bottom:150px;z-index:1000;display:flex;flex-direction:column;gap:6px}
 .tools button{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--paper);box-shadow:var(--shadow);cursor:pointer;display:grid;place-items:center;color:var(--ink)}
 .tools button:hover{color:var(--accent2)}
 .tools button.on{background:var(--accent2);color:#fff;border-color:var(--accent2)}
@@ -859,7 +859,7 @@ body.nopanel .mbtn{display:grid;place-items:center;width:44px;height:44px;border
 
 /* điện thoại */
 /* Bảng chú giải nổi: không che bản đồ, chữ và ô mẫu phóng to được */
-#legp{position:absolute;left:12px;top:70px;bottom:46px;z-index:1100;width:460px;display:none;flex-direction:column;background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);overflow:hidden;resize:horizontal;min-width:320px;max-width:calc(100vw - 380px)}
+#legp{position:absolute;left:12px;top:70px;bottom:46px;z-index:1100;width:460px;display:none;flex-direction:column;background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);overflow:hidden;resize:horizontal;min-width:320px;max-width:calc(100vw - 398px)}
 #legp.on{display:flex}
 @media (min-width:761px){body.legon #info{left:484px;width:min(400px,calc(100% - 860px))}}
 .lp-h{flex:none;padding:8px 12px 8px;border-bottom:1px solid var(--line);background:var(--paper)}
@@ -921,7 +921,7 @@ body.nopanel .mbtn{display:grid;place-items:center;width:44px;height:44px;border
 }
 
 /* Cột độ đậm dọc bên phải bản đồ (giống guland): trên rõ, dưới mờ; ô trên cùng là lớp đang chỉnh */
-#opcol{--R:364px;position:absolute;top:12px;right:var(--R);z-index:1000;width:46px;box-sizing:border-box;display:none;flex-direction:column;align-items:center;gap:2px;padding:4px 0 5px;background:var(--paper);border:1px solid var(--line);border-radius:23px;box-shadow:var(--shadow);touch-action:none;user-select:none;-webkit-user-select:none}
+#opcol{--R:382px;position:absolute;top:12px;right:var(--R);z-index:1000;width:46px;box-sizing:border-box;display:none;flex-direction:column;align-items:center;gap:2px;padding:4px 0 5px;background:var(--paper);border:1px solid var(--line);border-radius:23px;box-shadow:var(--shadow);touch-action:none;user-select:none;-webkit-user-select:none}
 #opcol{display:flex}
 #opcol:not(.on)>:not(#b3d){display:none}
 body.nopanel #opcol{--R:12px}
@@ -1024,7 +1024,7 @@ body.in3d .leaflet-control-container{display:none}
 /* ---- Cột công cụ bên phải (12/2026): mọi nút thao tác dồn về một cạnh, từ trên xuống:
    nút Lớp bản đồ → cột độ đậm → (khoảng trống) → nhóm công cụ (chú giải, vị trí, đo, so sánh, chụp ảnh) → phóng to/thu nhỏ.
    Cột tự co theo chiều cao màn hình: thiếu chỗ thì thanh độ đậm ngắn lại, không chồng lên nhau. */
-#rail{position:absolute;top:12px;right:364px;bottom:58px;z-index:999;width:46px;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
+#rail{position:absolute;top:12px;right:382px;bottom:58px;z-index:999;width:46px;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
 #rail>*{pointer-events:auto;flex:none}
 body.nopanel #rail{right:12px}
 #rail .rsp{flex:1 1 0;min-height:0;pointer-events:none}
@@ -1120,22 +1120,19 @@ body.quay .leaflet-control-container{display:none!important}
 
 /* ==== Bảng "Lớp bản đồ" (12/2026) ====
    Mỗi lớp một dòng phẳng, không khung; lớp đang bật nổi thành thẻ trắng nên nhìn là biết đang bật gì.
-   Độ đậm, hatch, chữ, lớp CAD… giấu trong phần tùy chỉnh (.adj), chỉ một lớp mở một lúc. Tay nắm kéo ⠿ chỉ hiện ở chế độ sắp xếp. */
+   Độ đậm, hatch, chữ, lớp CAD… giấu trong phần tùy chỉnh (.adj), chỉ một lớp mở một lúc. Tay nắm kéo ⠿ luôn hiện để ai cũng biết là đổi được thứ tự. */
 #panel header{gap:4px;padding:8px 8px 8px 14px}
 #panel header h2{flex:1;white-space:nowrap}
 #panel header h2 small{font-size:12px;font-weight:500;color:var(--accent2);margin-left:4px}
 #panel section{padding:8px 10px}
 .hint{font-size:12px;color:var(--mute);margin:0 4px 8px}
 .lk{border:0;background:none;padding:0 8px;min-height:34px;border-radius:8px;font-size:12.5px;font-weight:600;color:var(--accent2);cursor:pointer;white-space:nowrap}
-.lk:hover{background:var(--paper2)}
 .ib{flex:none;width:34px;height:34px;border:0;border-radius:8px;background:none;color:var(--mute);display:grid;place-items:center;cursor:pointer}
-.ib:hover{background:var(--paper2);color:var(--accent2)}
 .ib[aria-expanded=true],.ib[aria-pressed=true]{background:#dfecef;color:var(--accent2)}
 #layq{width:100%;height:36px;border:1px solid var(--line);border-radius:9px;padding:0 11px;font-size:13.5px;background:#fff;margin:0 0 6px}
 #layers>.grp{margin-bottom:6px}
 #layers>.grp>h4{display:flex;align-items:center;margin:0 2px;color:var(--mute)}
 #layers .gf{flex:1;display:flex;align-items:center;gap:6px;border:0;background:none;padding:0 4px;min-height:28px;font-size:12px;font-weight:600;cursor:pointer;text-align:left}
-#layers .gf:hover{color:var(--accent2)}
 #layers .gf>i,#layers .sx>i{flex:none;width:6px;height:6px;margin:-3px 3px 0 1px;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(45deg);transition:transform .15s}
 #layers .gf small{margin-left:auto;font-weight:400}
 #layers>.grp:not(.fold) .gf small{display:none}
@@ -1143,7 +1140,6 @@ body.quay .leaflet-control-container{display:none!important}
 #layers>.grp.fold>.lay{display:none}
 .lay{border:1px solid transparent;border-radius:10px;margin-bottom:2px}
 .lay:not(.off){background:#fff;border-color:var(--line);margin-bottom:5px}
-.lay.off:not(.open):hover{background:var(--paper2)}
 .lay.off.open{background:#fff;border-color:var(--line);margin-bottom:5px}
 .lay.act{border-color:var(--accent2)}
 .lay .hd{display:flex;align-items:center;gap:4px;min-height:42px;padding:2px 4px 2px 8px}
@@ -1153,7 +1149,6 @@ body.quay .leaflet-control-container{display:none!important}
 .lay .nm small{font-weight:400;font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lay.off .nm small,.lay.off .hd>.ib{display:none}
 .lay .sx{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);font-size:12px;color:var(--mute);cursor:pointer;white-space:nowrap;margin-right:4px}
-.lay .sx:hover{border-color:var(--accent2);color:var(--accent2)}
 .lay.off .sx{border-color:transparent;background:none;padding:0 6px;margin-right:0}
 .lay:not(.off) .sx{color:var(--accent2);font-weight:600}
 .lay.open .sx>i{transform:rotate(-135deg);margin-top:3px}
@@ -1188,28 +1183,36 @@ body.quay .leaflet-control-container{display:none!important}
 #layers.filtering>.grp>h4{display:none}
 #layers.filtering .qopen .pbar{display:none}
 #layers .nomatch{display:none!important}
-/* chế độ sắp xếp */
-#layers:not(.sorting) .grip{display:none}
-#layers.sorting :is(.subl,.pick,.adj,.sx,.ib,.nm small){display:none!important}
-#layers.sorting .lay{background:#fff;border-color:var(--line);margin-bottom:4px}
-.grip{flex:none;display:inline-grid;place-items:center;width:30px;height:36px;margin-left:-6px;color:var(--mute);font-size:17px;line-height:1;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;border-radius:6px}
+/* tay nắm kéo đổi thứ tự: luôn hiện, màu nhạt, thẳng một cột */
+#layers.filtering .grip{display:none}
+.grip{flex:none;display:inline-grid;place-items:center;width:18px;height:36px;margin-left:-4px;color:#9aa19b;font-size:15px;line-height:1;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;border-radius:6px}
 .grip:hover,.grip:focus-visible{color:var(--accent);background:#eef1ea;outline:none}
-.grp>h4 .grip{height:28px;margin-left:0}
-.lay.dragging,.grp.dragging{position:relative;z-index:5;box-shadow:0 8px 22px rgba(0,0,0,.22);opacity:.96;cursor:grabbing}
+.grp>h4 .grip{height:28px;margin-left:3px}
+#sortHint b{color:var(--ink);font-weight:400}
+.lay.dragging,.grp.dragging{position:relative;background:var(--paper);border-radius:10px;z-index:5;box-shadow:0 8px 22px rgba(0,0,0,.22);opacity:.96;cursor:grabbing}
 .lay.drop-b,.grp.drop-b{box-shadow:0 -3px 0 0 var(--accent2)}
 .grp.drop-end>.lay:last-of-type,#layers.drop-end>.grp:last-child{box-shadow:0 3px 0 0 var(--accent2)}
 .add{width:100%;min-height:40px;margin-top:4px;border:1px dashed #b9b8ab;background:none;color:var(--mute);border-radius:10px;font-size:13px;font-weight:600;cursor:pointer}
-.add:hover{border-color:var(--accent2);color:var(--accent2)}
 .note{margin:0 14px;font-size:12px;color:var(--mute)}
 .note summary{cursor:pointer;min-height:32px;line-height:32px}
 .note p{margin:0 0 8px}
+/* rê chuột: chỉ máy có chuột; trên điện thoại màu này dính lại sau khi chạm, nhìn như nút đang bật */
+@media (hover:hover){
+  .lk:hover{background:var(--paper2)}
+  .ib:hover{background:var(--paper2);color:var(--accent2)}
+  #layers .gf:hover{color:var(--accent2)}
+  .lay.off:not(.open):hover{background:var(--paper2)}
+  .lay .sx:hover{border-color:var(--accent2);color:var(--accent2)}
+  .add:hover{border-color:var(--accent2);color:var(--accent2)}
+}
 @media (max-width:760px),(pointer:coarse){
   #layq{height:42px;font-size:16px}
   .lay .hd{min-height:44px}
   .lay .kid{min-height:40px;font-size:13.5px}
   .lay .sx,.lay .seg .chip,.lay .acts .chip{min-height:38px}
   .ib,.lk{min-width:40px;min-height:40px}
-  .grip{width:38px;height:44px}
+  .grip{width:30px;height:40px;margin-left:-6px;font-size:17px}
+  .grp>h4 .grip{height:32px;margin-left:1px}
 }
 
 </style>
@@ -1231,11 +1234,11 @@ body.quay .leaflet-control-container{display:none!important}
 </div>
 
 <aside id="panel" aria-label="Lớp bản đồ">
-  <header><h2>Lớp bản đồ <small id="layn"></small></h2><button class="lk" id="layOff" title="Tắt tất cả lớp đang bật" hidden>Tắt hết</button><button class="ib" id="laySort" aria-pressed="false" title="Sắp xếp thứ tự lớp" aria-label="Sắp xếp thứ tự lớp"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v16M8 4L4.5 7.5M8 4l3.5 3.5M16 20V4M16 20l-3.5-3.5M16 20l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button class="x" id="panelClose" aria-label="Đóng">×</button></header>
+  <header><h2>Lớp bản đồ <small id="layn"></small></h2><button class="lk" id="layOff" title="Tắt tất cả lớp đang bật" hidden>Tắt hết</button><button class="x" id="panelClose" aria-label="Đóng">×</button></header>
   <div class="scroll">
     <section>
       <input type="search" id="layq" placeholder="Tìm lớp, xã, phân khu…" aria-label="Tìm lớp theo tên" autocomplete="off"><p class="hint" id="layqn" hidden>Không có lớp nào khớp.</p>
-      <p class="hint" id="sortHint" hidden>Kéo ⠿ để đổi chỗ. Lớp ở trên vẽ đè lên lớp ở dưới. Bấm lại nút sắp xếp khi xong.</p>
+      <p class="hint" id="sortHint">Kéo <b>⠿</b> để đổi thứ tự, lớp trên đè lên lớp dưới</p>
       <div id="layers"></div>
       <button class="add" id="btnAdd">+ Thêm lớp KMZ, KML, DXF, DWG</button>
       <input type="file" id="file" multiple accept=".kmz,.kml,.dxf,.dwg" hidden>
@@ -2018,7 +2021,7 @@ body.quay .leaflet-control-container{display:none!important}
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
 </script>
-<script>window.QH_ENV='host';window.QH_BUILD={"h": "6cfbd5484160", "t": 1797946367};</script>
+<script>window.QH_ENV='host';window.QH_BUILD={"h": "3ce001bca8cb", "t": 1797948102};</script>
 <script>
 {
 'use strict';
@@ -4067,7 +4070,7 @@ function grpNote(on, n) { return on ? `${on}/${n} đang bật` : `${n} lớp`; }
 // ô tìm lớp trên đầu bảng: ẩn thẻ không khớp; bộ lớp khớp theo tên xã/phân khu thì chỉ hiện các nút khớp
 function layFilter() {
   const q = norm(($('#layq') || {}).value), el = $('#layers');
-  el.classList.toggle('filtering', !!q);
+  el.classList.toggle('filtering', !!q); $('#sortHint').hidden = !!q;   // đang lọc thì không kéo đổi thứ tự (bảng chỉ hiện một phần)
   for (const g of el.querySelectorAll(':scope > .grp')) {
     let any = false; const gm = q && norm(g.dataset.g).includes(q);
     for (const c of g.querySelectorAll(':scope > .lay')) {
@@ -4087,21 +4090,22 @@ function layFilter() {
   }
   const none = $('#layqn'); if (none) none.hidden = !q || !!el.querySelector(':scope > .grp:not(.nomatch)');
 }
-// đầu bảng: tắt hết các lớp (có Hoàn tác) và chế độ sắp xếp (hiện tay nắm ⠿ để kéo đổi thứ tự)
+// đầu bảng: tắt hết các lớp (có Hoàn tác)
 $('#layOff').onclick = () => {
   if (CMP) cmpOff();
   const on = layers.filter(layOn), n = visUnits().length; for (const L of on) setVisible(L, false);
   for (const S of SETS.values()) { const c = setMembers(S).filter(l => on.includes(l)).map(l => l.id); if (c.length) setSave(S, { last: c.length < S.members.length ? c : null }); }
   renderLayerList(); toastAct(`Đã tắt ${n} lớp.`, 'Hoàn tác', () => { for (const o of on) { const L = layers.find(l => l.id === o.id); if (L && !layOn(L)) setVisible(L, true); } renderLayerList(); }, 8000);
 };
-$('#laySort').onclick = () => { const v = $('#layers').classList.toggle('sorting'); $('#laySort').setAttribute('aria-pressed', v); $('#sortHint').hidden = !v; };
 $('#layq').addEventListener('input', layFilter);
 $('#layq').addEventListener('keydown', e => { if (e.key === 'Escape' && e.target.value) { e.target.value = ''; layFilter(); e.stopPropagation(); } });
 // kéo tay nắm ⠿: thẻ đổi chỗ trong nhóm, tên nhóm đổi chỗ cả nhóm; phím mũi tên lên/xuống khi tay nắm đang được chọn
 (() => {
   const el = $('#layers'), sc = () => el.closest('.scroll');
   let D = null, raf = 0;
-  const itemOf = h => h.dataset.drag === 'g' ? h.closest('.grp') : h.closest('.lay');
+  // nhóm chỉ có một lớp: kéo lớp đó là kéo cả nhóm (trong nhóm không có gì để đổi chỗ)
+  const kindOf = h => h.dataset.drag === 'g' || h.closest('.grp').querySelectorAll(':scope > .lay').length < 2 ? 'g' : 'u';
+  const itemOf = h => h.closest(kindOf(h) === 'g' ? '.grp' : '.lay');
   const keyOf = it => it.classList.contains('grp') ? it.dataset.g : it.dataset.set ? 'S:' + it.dataset.set : it.dataset.id;
   function move(kind, key, gKey, to) {   // to: vị trí mới (chỉ số trong danh sách anh em, tính khi chưa bỏ phần tử đang kéo)
     const G = orderGroups();
@@ -4123,10 +4127,10 @@ $('#layq').addEventListener('keydown', e => { if (e.key === 'Escape' && e.target
   }
   el.addEventListener('pointerdown', e => {
     const h = e.target.closest('.grip'); if (!h || e.button > 0) return;
-    const item = itemOf(h), box = item.parentElement, sel = h.dataset.drag === 'g' ? ':scope > .grp' : ':scope > .lay';
+    const item = itemOf(h), box = item.parentElement, sel = kindOf(h) === 'g' ? ':scope > .grp' : ':scope > .lay';
     const sibs = [...box.querySelectorAll(sel)]; if (sibs.length < 2) return;
     e.preventDefault(); h.setPointerCapture(e.pointerId);
-    D = { h, item, box, sibs, idx: sibs.indexOf(item), kind: h.dataset.drag, key: keyOf(item), g: item.closest('.grp') && item.closest('.grp').dataset.g, y0: e.clientY, s0: sc().scrollTop, y: e.clientY, id: e.pointerId, to: -1 };
+    D = { h, item, box, sibs, idx: sibs.indexOf(item), kind: kindOf(h), key: keyOf(item), g: item.closest('.grp') && item.closest('.grp').dataset.g, y0: e.clientY, s0: sc().scrollTop, y: e.clientY, id: e.pointerId, to: -1 };
     item.classList.add('dragging');
   });
   el.addEventListener('pointermove', e => {
@@ -4141,14 +4145,15 @@ $('#layq').addEventListener('keydown', e => { if (e.key === 'Escape' && e.target
     if (!D || e.pointerId !== D.id) return; cancelAnimationFrame(raf);
     const d = D; D = null; d.item.classList.remove('dragging'); d.item.style.transform = '';
     d.sibs.forEach(x => x.classList.remove('drop-b')); d.box.classList.remove('drop-end'); el.classList.remove('drop-end');
+    if (e.type === 'pointerup' && d.kind === 'u') { const r = d.box.getBoundingClientRect(); if (d.y < r.top - 12 || d.y > r.bottom + 12) toast('Lớp đổi chỗ trong nhóm của nó. Muốn đưa lên trên hoặc xuống dưới nhóm khác, kéo ⠿ ở tên nhóm.', 5000); }
     if (e.type === 'pointerup' && d.to >= 0 && d.to !== d.idx && d.to !== d.idx + 1) move(d.kind, d.key, d.g, d.to);
   };
   el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
   el.addEventListener('keydown', e => {
     const h = e.target.closest && e.target.closest('.grip'); if (!h || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
-    e.preventDefault(); const item = itemOf(h), box = item.parentElement, sibs = [...box.querySelectorAll(h.dataset.drag === 'g' ? ':scope > .grp' : ':scope > .lay')], i = sibs.indexOf(item);
+    e.preventDefault(); const item = itemOf(h), box = item.parentElement, sibs = [...box.querySelectorAll(kindOf(h) === 'g' ? ':scope > .grp' : ':scope > .lay')], i = sibs.indexOf(item);
     const to = e.key === 'ArrowUp' ? i - 1 : i + 2; if (to < 0 || to > sibs.length) return;
-    move(h.dataset.drag, keyOf(item), item.closest('.grp') && item.closest('.grp').dataset.g, to);
+    move(kindOf(h), keyOf(item), item.closest('.grp') && item.closest('.grp').dataset.g, to);
   });
 })();
 /* ---------- Bộ lớp (QHPK đang xin ý kiến, QHC xã…): mỗi phân khu/xã một lớp CAD riêng, gộp vào MỘT thẻ ----------

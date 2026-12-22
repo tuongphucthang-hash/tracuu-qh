@@ -2045,7 +2045,7 @@ function grpNote(on, n) { return on ? `${on}/${n} đang bật` : `${n} lớp`; }
 // ô tìm lớp trên đầu bảng: ẩn thẻ không khớp; bộ lớp khớp theo tên xã/phân khu thì chỉ hiện các nút khớp
 function layFilter() {
   const q = norm(($('#layq') || {}).value), el = $('#layers');
-  el.classList.toggle('filtering', !!q);
+  el.classList.toggle('filtering', !!q); $('#sortHint').hidden = !!q;   // đang lọc thì không kéo đổi thứ tự (bảng chỉ hiện một phần)
   for (const g of el.querySelectorAll(':scope > .grp')) {
     let any = false; const gm = q && norm(g.dataset.g).includes(q);
     for (const c of g.querySelectorAll(':scope > .lay')) {
@@ -2065,21 +2065,22 @@ function layFilter() {
   }
   const none = $('#layqn'); if (none) none.hidden = !q || !!el.querySelector(':scope > .grp:not(.nomatch)');
 }
-// đầu bảng: tắt hết các lớp (có Hoàn tác) và chế độ sắp xếp (hiện tay nắm ⠿ để kéo đổi thứ tự)
+// đầu bảng: tắt hết các lớp (có Hoàn tác)
 $('#layOff').onclick = () => {
   if (CMP) cmpOff();
   const on = layers.filter(layOn), n = visUnits().length; for (const L of on) setVisible(L, false);
   for (const S of SETS.values()) { const c = setMembers(S).filter(l => on.includes(l)).map(l => l.id); if (c.length) setSave(S, { last: c.length < S.members.length ? c : null }); }
   renderLayerList(); toastAct(`Đã tắt ${n} lớp.`, 'Hoàn tác', () => { for (const o of on) { const L = layers.find(l => l.id === o.id); if (L && !layOn(L)) setVisible(L, true); } renderLayerList(); }, 8000);
 };
-$('#laySort').onclick = () => { const v = $('#layers').classList.toggle('sorting'); $('#laySort').setAttribute('aria-pressed', v); $('#sortHint').hidden = !v; };
 $('#layq').addEventListener('input', layFilter);
 $('#layq').addEventListener('keydown', e => { if (e.key === 'Escape' && e.target.value) { e.target.value = ''; layFilter(); e.stopPropagation(); } });
 // kéo tay nắm ⠿: thẻ đổi chỗ trong nhóm, tên nhóm đổi chỗ cả nhóm; phím mũi tên lên/xuống khi tay nắm đang được chọn
 (() => {
   const el = $('#layers'), sc = () => el.closest('.scroll');
   let D = null, raf = 0;
-  const itemOf = h => h.dataset.drag === 'g' ? h.closest('.grp') : h.closest('.lay');
+  // nhóm chỉ có một lớp: kéo lớp đó là kéo cả nhóm (trong nhóm không có gì để đổi chỗ)
+  const kindOf = h => h.dataset.drag === 'g' || h.closest('.grp').querySelectorAll(':scope > .lay').length < 2 ? 'g' : 'u';
+  const itemOf = h => h.closest(kindOf(h) === 'g' ? '.grp' : '.lay');
   const keyOf = it => it.classList.contains('grp') ? it.dataset.g : it.dataset.set ? 'S:' + it.dataset.set : it.dataset.id;
   function move(kind, key, gKey, to) {   // to: vị trí mới (chỉ số trong danh sách anh em, tính khi chưa bỏ phần tử đang kéo)
     const G = orderGroups();
@@ -2101,10 +2102,10 @@ $('#layq').addEventListener('keydown', e => { if (e.key === 'Escape' && e.target
   }
   el.addEventListener('pointerdown', e => {
     const h = e.target.closest('.grip'); if (!h || e.button > 0) return;
-    const item = itemOf(h), box = item.parentElement, sel = h.dataset.drag === 'g' ? ':scope > .grp' : ':scope > .lay';
+    const item = itemOf(h), box = item.parentElement, sel = kindOf(h) === 'g' ? ':scope > .grp' : ':scope > .lay';
     const sibs = [...box.querySelectorAll(sel)]; if (sibs.length < 2) return;
     e.preventDefault(); h.setPointerCapture(e.pointerId);
-    D = { h, item, box, sibs, idx: sibs.indexOf(item), kind: h.dataset.drag, key: keyOf(item), g: item.closest('.grp') && item.closest('.grp').dataset.g, y0: e.clientY, s0: sc().scrollTop, y: e.clientY, id: e.pointerId, to: -1 };
+    D = { h, item, box, sibs, idx: sibs.indexOf(item), kind: kindOf(h), key: keyOf(item), g: item.closest('.grp') && item.closest('.grp').dataset.g, y0: e.clientY, s0: sc().scrollTop, y: e.clientY, id: e.pointerId, to: -1 };
     item.classList.add('dragging');
   });
   el.addEventListener('pointermove', e => {
@@ -2119,14 +2120,15 @@ $('#layq').addEventListener('keydown', e => { if (e.key === 'Escape' && e.target
     if (!D || e.pointerId !== D.id) return; cancelAnimationFrame(raf);
     const d = D; D = null; d.item.classList.remove('dragging'); d.item.style.transform = '';
     d.sibs.forEach(x => x.classList.remove('drop-b')); d.box.classList.remove('drop-end'); el.classList.remove('drop-end');
+    if (e.type === 'pointerup' && d.kind === 'u') { const r = d.box.getBoundingClientRect(); if (d.y < r.top - 12 || d.y > r.bottom + 12) toast('Lớp đổi chỗ trong nhóm của nó. Muốn đưa lên trên hoặc xuống dưới nhóm khác, kéo ⠿ ở tên nhóm.', 5000); }
     if (e.type === 'pointerup' && d.to >= 0 && d.to !== d.idx && d.to !== d.idx + 1) move(d.kind, d.key, d.g, d.to);
   };
   el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
   el.addEventListener('keydown', e => {
     const h = e.target.closest && e.target.closest('.grip'); if (!h || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
-    e.preventDefault(); const item = itemOf(h), box = item.parentElement, sibs = [...box.querySelectorAll(h.dataset.drag === 'g' ? ':scope > .grp' : ':scope > .lay')], i = sibs.indexOf(item);
+    e.preventDefault(); const item = itemOf(h), box = item.parentElement, sibs = [...box.querySelectorAll(kindOf(h) === 'g' ? ':scope > .grp' : ':scope > .lay')], i = sibs.indexOf(item);
     const to = e.key === 'ArrowUp' ? i - 1 : i + 2; if (to < 0 || to > sibs.length) return;
-    move(h.dataset.drag, keyOf(item), item.closest('.grp') && item.closest('.grp').dataset.g, to);
+    move(kindOf(h), keyOf(item), item.closest('.grp') && item.closest('.grp').dataset.g, to);
   });
 })();
 /* ---------- Bộ lớp (QHPK đang xin ý kiến, QHC xã…): mỗi phân khu/xã một lớp CAD riêng, gộp vào MỘT thẻ ----------
