@@ -805,7 +805,11 @@ function pump() {
 }
 const STATS = { n: 0, ms: 0, max: 0, wk: 0, hit: 0 };
 // Ô hiển thị bằng ImageBitmap (bitmaprenderer): trình duyệt không phải sao chép lại nội dung canvas mỗi khung hình
-const BR = typeof OffscreenCanvas !== 'undefined' && typeof ImageBitmapRenderingContext !== 'undefined' && typeof OffscreenCanvas.prototype.transferToImageBitmap === 'function';
+/* Lõi Safari (Safari, và mọi trình duyệt trên iPhone, iPad): KHÔNG chuyển ImageBitmap từ luồng phụ sang. Kiểm tra bằng vân tay từng ô
+   (12/2026) thấy ảnh chuyển kiểu đó thỉnh thoảng trắng hoặc mang hình của Ô KHÁC → hiện sai quy hoạch. Thay bằng chép điểm ảnh:
+   luồng phụ vẽ trên canvas thường (không tăng tốc), gửi mảng điểm ảnh; luồng chính dựng lại thành canvas (vwCanvas) rồi vẽ vào ô. */
+const WKIT = IOS || (/AppleWebKit\//.test(navigator.userAgent) && !/Chrom(e|ium)\//.test(navigator.userAgent));
+const BR = !WKIT && typeof OffscreenCanvas !== 'undefined' && typeof ImageBitmapRenderingContext !== 'undefined' && typeof OffscreenCanvas.prototype.transferToImageBitmap === 'function';
 function showBmp(j, bmp) { if (j.dead) { bmp.close && bmp.close(); return; } if (j.m3 || j.cap) { if (j.bmp && j.bmp.close) j.bmp.close(); j.bmp = bmp; return; } try { j.t.getContext('bitmaprenderer').transferFromImageBitmap(bmp); } catch (e) { /* ô đã gỡ */ } }
 /* Ô vừa gỡ khỏi bản đồ: trả bộ nhớ ngay (mỗi ô 1 MB trên điện thoại). Để trình duyệt tự dọn thì Safari giữ rất lâu,
    kéo vài lượt là dồn thêm hàng trăm MB rồi tắt trang. */
@@ -838,7 +842,7 @@ function runJob(j) {
       vwRun(LY, tileXform(LY.crs, LY.vd.ox, LY.vd.oy, j.coords), vecOpt(LY)).then(async bmp => {
         if (bmp) {
           if (BR) { let cp = null; try { cp = await createImageBitmap(bmp); } catch (e) { /* không sao chép được */ } if (cp && !j._inc) tcPut(key, cp); showBmp(j, bmp); }
-          else { if (!j.dead) getCtx().drawImage(bmp, 0, 0); if (!j._inc) tcPut(key, bmp); }
+          else { if (!j.dead) getCtx().drawImage(bmp, 0, 0); if (!j._inc) tcPut(key, bmp); else bmp.close && bmp.close(); }
           fin();
         } else if (!j.dead) { try { LY.render(getCtx(), j.coords, j); } catch (e) { console.error(e); } out(); }
         else fin();
@@ -1093,6 +1097,7 @@ function vwMain() {
   const D = {};
   // dùng lại một khung vẽ cho mọi ô (tạo khung mới cho từng ô thì Safari giữ lại khung cũ rất lâu, dồn hàng trăm MB); đặt lại cỡ là xóa sạch hình và trạng thái vẽ
   let CV = null; const canvas = w => { if (CV) CV.width = CV.height = w; else CV = new OffscreenCanvas(w, w); return CV; };
+  const ctx2d = (cv, px) => cv.getContext('2d', px ? { willReadFrequently: true } : undefined);
   self.onmessage = e => {
     const m = e.data;
     if (m.t === 'init') { const v = m.vd; for (const k of ['idxP', 'idxL', 'idxT']) Object.setPrototypeOf(v[k], RIndex.prototype); if (!v.C) v.C = new Float32Array(v.Clen); D[m.id] = v; self.postMessage({ t: 'ready', id: m.id }); }
@@ -1114,11 +1119,13 @@ function vwMain() {
         self.postMessage({ t: 'done', n: m.n, bmp, err }, bmp ? [bmp] : []);
       })();
     }
-    else if (m.t === 'warm') { try { const vd = D[m.id]; if (vd) { const cv = canvas(m.W); drawVector(cv.getContext('2d'), vd, m.T, m.o); cv.transferToImageBitmap().close(); } } catch (x) { /* chỉ để làm nóng */ } }
+    else if (m.t === 'warm') { try { const vd = D[m.id]; if (vd) { const cv = canvas(m.W); drawVector(ctx2d(cv, m.px), vd, m.T, m.o); if (!m.px) cv.transferToImageBitmap().close(); } } catch (x) { /* chỉ để làm nóng */ } }
     else if (m.t === 'job') {
       let bmp = null, err = null;
       const t0 = performance.now();
-      try { const vd = D[m.id]; if (!vd) throw new Error('chưa có dữ liệu'); const cv = canvas(m.W); drawVector(cv.getContext('2d'), vd, m.T, m.o); bmp = cv.transferToImageBitmap(); }
+      try { const vd = D[m.id]; if (!vd) throw new Error('chưa có dữ liệu'); const cv = canvas(m.W), c = ctx2d(cv, m.px); drawVector(c, vd, m.T, m.o);
+        if (m.px) { const b = c.getImageData(0, 0, m.W, m.W).data.buffer; self.postMessage({ t: 'done', n: m.n, buf: b, W: m.W, dt: performance.now() - t0 }, [b]); return; }
+        bmp = cv.transferToImageBitmap(); }
       catch (x) { err = String((x && x.message) || x); }
       self.postMessage({ t: 'done', n: m.n, bmp, err, dt: performance.now() - t0 }, bmp ? [bmp] : []);
     }
@@ -1199,14 +1206,20 @@ function vwMsg(W, m) {
     if (!vd.ckOk[m.k]) { const c = LY.tile.ck[m.k], n1 = (c[5] - c[4]) * 2; vd.C.set(m.a.subarray(0, n1), c[4] * 2); vd.C.set(m.a.subarray(n1), c[6] * 2); vd.ckOk[m.k] = 1; vd.ckRaw.delete(m.k); }
     ckSpread(LY, m.k, W); const r = vd.ckWait.get(m.k); if (r) { vd.ckWait.delete(m.k); r(); } return;
   }
-  if (m.t === 'done') { const c = VW.cb.get(m.n); if (!c) return; VW.cb.delete(m.n); W.busy--; STATS.drawMs = (STATS.drawMs || 0) + (m.dt || 0); if (m.err) console.warn('Luồng phụ:', m.err); c.res(m.bmp || null); }
+  if (m.t === 'done') { const c = VW.cb.get(m.n); if (!c) return; VW.cb.delete(m.n); W.busy--; STATS.drawMs = (STATS.drawMs || 0) + (m.dt || 0); if (m.err) console.warn('Luồng phụ:', m.err); c.res(m.buf ? vwCanvas(m.buf, m.W) : m.bmp || null); }
+}
+// điểm ảnh từ luồng phụ (Safari) → canvas; có close() như ImageBitmap để bộ nhớ đệm trả lại bộ nhớ
+function vwCanvas(buf, W) {
+  const c = document.createElement('canvas'); c.width = c.height = W;
+  c.getContext('2d', { willReadFrequently: true }).putImageData(new ImageData(new Uint8ClampedArray(buf), W, W), 0, 0);
+  c.close = () => { c.width = c.height = 0; }; return c;
 }
 /* Làm nóng luồng vẽ: luồng mới chạy mã vẽ lần đầu thì chậm gấp 2–3 lần (trình duyệt chưa tối ưu mã). Lúc rảnh cho mỗi luồng
    vẽ thử một ô (bỏ kết quả) để lần phóng to đầu tiên đã vẽ ở tốc độ bình thường. */
 function vwWarm(W, id) {
   if (W.warmed || SAFE) return; const LY = layers.find(l => l.id === id); if (!LY || LY.kind !== 'vector' || !LY.vd) return; W.warmed = true;
   const go = () => { try { if (W.dead) return; const z = Math.max(15, Math.round(map.getZoom())), c = map.project(map.getCenter(), z).divideBy(256).floor();
-    W.w.postMessage({ t: 'warm', id, W: 256 * DPR, T: tileXform(LY.crs, LY.vd.ox, LY.vd.oy, { x: c.x, y: c.y, z }), o: vecOpt(LY) }); } catch (e) { /* bỏ qua */ } };
+    W.w.postMessage({ t: 'warm', id, px: WKIT, W: 256 * DPR, T: tileXform(LY.crs, LY.vd.ox, LY.vd.oy, { x: c.x, y: c.y, z }), o: vecOpt(LY) }); } catch (e) { /* bỏ qua */ } };
   if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 3000 }); else setTimeout(go, 1500);
 }
 function vwPick(id) { let best = null; for (const W of VW.w) if (!W.dead && W.ready.has(id) && W.busy < 2 && (!best || W.busy < best.busy)) best = W; return best; }
@@ -1216,7 +1229,7 @@ function vwRun(LY, T, o) {
   const W = vwPick(LY.id); if (!W) return Promise.resolve(null);
   const n = ++VW.seq; W.busy++;
   const t0 = performance.now();
-  return new Promise(res => { VW.cb.set(n, { res: b => { STATS.wkMs = (STATS.wkMs || 0) + performance.now() - t0; res(b); }, W }); W.w.postMessage({ t: 'job', n, id: LY.id, W: 256 * DPR, T, o }); });
+  return new Promise(res => { VW.cb.set(n, { res: b => { STATS.wkMs = (STATS.wkMs || 0) + performance.now() - t0; res(b); }, W }); W.w.postMessage({ t: 'job', n, id: LY.id, px: WKIT, W: 256 * DPR, T, o }); });
 }
 function vwAdd(LY) {
   if (!VW.w.length) return; const v = LY.vd;
@@ -1895,7 +1908,7 @@ function opShow(v) {
 function opbarSync() {
   const col = $('#opcol'), L = actLayer(); col.classList.toggle('on', !!L);
   document.querySelectorAll('#layers .lay').forEach(c => { c.classList.toggle('act', !!L && (c.dataset.id === L.id || (!!c.dataset.set && c.dataset.set === L.set))); const l = layers.find(x => x.id === c.dataset.id), S = c.dataset.set && SETS.get(c.dataset.set); c.classList.toggle('off', l ? !l.visible : S ? !setMembers(S).some(m => m.visible) : false); }); // lớp tắt: thẻ thu gọn
-  document.querySelectorAll('#layers > .grp > h4 small[data-n]').forEach(m => { const t = grpNote(m.closest('.grp').querySelectorAll(':scope > .lay:not(.off)').length, +m.dataset.n); if (m.textContent !== t) m.textContent = t; });
+  document.querySelectorAll('#layers > .grp > h4 small[data-n]').forEach(m => { const t = grpNote(m.closest('.grp').querySelectorAll(':scope > .lay:not(.off)').length, +m.dataset.n); if (m.textContent !== t) m.textContent = t; m.classList.toggle('on', / bật$/.test(t)); });
   document.querySelectorAll('#layers [data-a=kid]').forEach(b => { const k = layers.find(x => x.id === b.dataset.k); const on = !!k && layOn(k); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   const nOn = document.querySelectorAll('#layers > .grp > .lay:not(.off)').length; $('#layn').textContent = nOn ? nOn + ' đang bật' : ''; $('#layOff').hidden = nOn < 2;
   if (!L) return;
@@ -1961,7 +1974,16 @@ function zoomTo(LY) {
 let TUNE = null;
 const IC_ZOOM = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>';
 const IC_TUNE = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="16" cy="7" r="2.6" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="8" cy="17" r="2.6" fill="none" stroke="currentColor" stroke-width="1.9"/></svg>';
-const GRIP = '<span class="grip" data-drag="u" tabindex="0" role="button" aria-label="Kéo để đưa lớp lên trên hoặc xuống dưới (phím mũi tên lên/xuống)" title="Kéo lên/xuống: lớp ở trên vẽ đè lên lớp ở dưới">⠿</span>';
+const IC_DOTS = '<svg width="14" height="20" viewBox="0 0 14 20" aria-hidden="true"><g fill="currentColor"><circle cx="4" cy="4" r="1.6"/><circle cx="10" cy="4" r="1.6"/><circle cx="4" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="4" cy="16" r="1.6"/><circle cx="10" cy="16" r="1.6"/></g></svg>';
+const GRIP = '<span class="grip" data-drag="u" tabindex="0" role="button" aria-label="Kéo để đưa lớp lên trên hoặc xuống dưới (phím mũi tên lên/xuống)" title="Kéo lên/xuống: lớp ở trên vẽ đè lên lớp ở dưới">' + IC_DOTS + '</span>';
+const GRIP_G = '<span class="grip" data-drag="g" tabindex="0" role="button" aria-label="Kéo để đưa cả nhóm lên trên hoặc xuống dưới" title="Kéo lên/xuống cả nhóm">' + IC_DOTS + '</span>';
+/* biểu tượng nhóm lớp, chọn theo tên nhóm */
+const GI = d => '<span class="gi"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg></span>';
+const groupIcon = g => GI(/tổng thể/i.test(g) ? '<path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/>'
+  : /phân khu/i.test(g) ? '<path d="M4 4h16v16H4z"/><path d="M4 11h9M13 4v16M13 14h7"/>'
+  : /xã|phường/i.test(g) ? '<path d="M4 11l8-6.5 8 6.5V20H4z"/><path d="M10 20v-5.5h4V20"/>'
+  : /ranh giới|phân vùng/i.test(g) ? '<path d="M5 5l9-1.5L20.500 10 18 19.500 7 20.500 3.500 13z" stroke-dasharray="3.200 3"/>'
+  : '<path d="M12 3.500l9 5-9 5-9-5zM3 13.500l9 5 9-5"/>');
 const btnZoom = (a, n) => `<button class="ib" data-a="${a}" title="Phóng tới" aria-label="Phóng tới ${esc(n)}">${IC_ZOOM}</button>`;
 const btnTune = (k, n) => `<button class="ib" data-a="tune" aria-expanded="${TUNE === k}" title="Tùy chỉnh: độ đậm, hatch, chữ…" aria-label="Tùy chỉnh ${esc(n)}">${IC_TUNE}</button>`;
 const kidBtn = (k, wide) => `<button class="chip kid${wide ? ' w2' : ''} ${layOn(k) ? 'on' : ''}" data-a="kid" data-k="${esc(k.id)}" aria-pressed="${layOn(k)}" title="${esc(k.sub || k.name)}">${esc(k.short || k.name)}</button>`;
@@ -1971,8 +1993,8 @@ function layCard(LY) {
   const kids = layers.filter(k => k.parent === LY.id);
   return `
     <div class="lay${LY.visible ? '' : ' off'}${TUNE === LY.id ? ' tune' : ''}" data-id="${esc(LY.id)}">
-      <div class="hd">${GRIP}<label class="tg" title="Bật/tắt lớp"><input type="checkbox" data-a="vis" ${layOn(LY) ? 'checked' : ''} aria-label="Bật tắt ${esc(LY.name)}"><span></span></label>
-        <div class="nm" title="${esc(LY.name + (LY.sub ? ' — ' + LY.sub : ''))}">${esc(LY.name)}<small>${esc(LY.sub || '')}</small></div>${btnZoom('zoom', LY.name)}${btnTune(LY.id, LY.name)}</div>
+      <div class="hd"><label class="tg" title="Bật/tắt lớp"><input type="checkbox" data-a="vis" ${layOn(LY) ? 'checked' : ''} aria-label="Bật tắt ${esc(LY.name)}"><span></span></label>
+        <div class="nm" title="${esc(LY.name + (LY.sub ? ' — ' + LY.sub : ''))}">${esc(LY.name)}<small>${esc(LY.sub || '')}</small></div>${btnZoom('zoom', LY.name)}${btnTune(LY.id, LY.name)}${GRIP}</div>
       ${kids.length ? `<div class="subl" role="group" aria-label="Lớp kèm theo">${kids.map(k => kidBtn(k)).join('')}</div>` : ''}
       <div class="adj">
         ${LY.sub ? `<p class="full">${esc(LY.sub)}</p>` : ''}
@@ -2035,13 +2057,13 @@ function renderLayerList() {
   const fold = new Set(store.get('gfold', []));
   el.innerHTML = G.map(x => {
     const on = x.units.filter(u => (u.S ? setMembers(u.S) : [u.LY]).some(l => l.visible)).length, f = fold.has(x.g);
-    return `<div class="grp${f ? ' fold' : ''}" data-g="${esc(x.g)}"><h4>${G.length > 1 ? '<span class="grip" data-drag="g" tabindex="0" role="button" aria-label="Kéo để đưa cả nhóm lên trên hoặc xuống dưới" title="Kéo lên/xuống cả nhóm">⠿</span>' : ''}<button class="gf" data-gf aria-expanded="${!f}" title="${f ? 'Mở nhóm' : 'Thu gọn nhóm'}"><i></i>${esc(x.g)}<small data-n="${x.units.length}">${grpNote(on, x.units.length)}</small></button></h4>${x.units.map(u => u.S ? setCard(u.S) : layCard(u.LY)).join('')}</div>`;
+    return `<div class="grp${f ? ' fold' : ''}" data-g="${esc(x.g)}"><h4><button class="gf" data-gf aria-expanded="${!f}" title="${f ? 'Mở nhóm' : 'Thu gọn nhóm'}">${groupIcon(x.g)}<span class="gt">${esc(x.g)}</span><small data-n="${x.units.length}" class="${on ? 'on' : ''}">${grpNote(on, x.units.length)}</small><i></i></button>${G.length > 1 ? GRIP_G : ''}</h4>${x.units.map(u => u.S ? setCard(u.S) : layCard(u.LY)).join('')}</div>`;
   }).join('');
   applyOrder(G);
   layFilter();
   opbarSync();
 }
-function grpNote(on, n) { return on ? `${on}/${n} đang bật` : `${n} lớp`; }
+function grpNote(on, n) { return on ? `${on} bật` : `${n} lớp`; }
 // ô tìm lớp trên đầu bảng: ẩn thẻ không khớp; bộ lớp khớp theo tên xã/phân khu thì chỉ hiện các nút khớp
 function layFilter() {
   const q = norm(($('#layq') || {}).value), el = $('#layers');
@@ -2151,14 +2173,14 @@ function setHasTrien(S) { return setMembers(S).some(L => L.kind !== 'stub' ? L.v
 function setCard(S) {
   const M = setMembers(S), on = M.filter(layOn), V = on.filter(l => l.kind === 'vector'), F = V[0] || null, st = setState(S), u = S.unit.toLowerCase();
   const op = F ? F.opacity : (M[0] && M[0].opacity != null ? M[0].opacity : 0.85), hm = F ? (F.hatchMode || 'cad') : 'cad', txt = F ? !!F.showText : true;
-  const nm = k => String(k.short || k.name), sub = !on.length ? (S.sub || '') : on.length === M.length ? `Cả ${M.length} ${u}` : on.map(nm).join(', ');
+  const nm = k => String(k.short || k.name), sub = !on.length ? `${M.length} ${u}` : on.length === M.length ? `Cả ${M.length} ${u}` : on.map(nm).join(', ');
   const open = !!SOPEN.get(S.id), key = 'S:' + S.id;   // bảng chọn xã/phân khu: chỉ mở khi người xem bấm; đang gọn thì dòng dưới tên ghi rõ những xã/phân khu đang bật
   const len = M.map(k => nm(k).length).sort((a, b) => a - b), c4 = len[len.length >> 1] <= 5;   // tên ngắn (C1, SH-1…) xếp 4 cột, tên xã 3 cột
   return `
     <div class="lay set${on.length ? '' : ' off'}${open ? ' open' : ''}${TUNE === key ? ' tune' : ''}" data-set="${esc(S.id)}">
-      <div class="hd">${GRIP}<label class="tg" title="Bật/tắt cả bộ"><input type="checkbox" data-a="svis" ${on.length ? 'checked' : ''} aria-label="Bật tắt ${esc(S.name)}"><span></span></label>
+      <div class="hd"><label class="tg" title="Bật/tắt cả bộ"><input type="checkbox" data-a="svis" ${on.length ? 'checked' : ''} aria-label="Bật tắt ${esc(S.name)}"><span></span></label>
         <div class="nm" title="${esc(S.name + (sub ? ' — ' + sub : ''))}">${esc(S.name)}<small>${esc(sub)}</small></div>
-        <button class="sx" data-a="sopen" aria-expanded="${open}" title="${open ? 'Thu gọn' : 'Chọn từng ' + esc(u)}">${on.length ? `${on.length}/${M.length}` : `${M.length} ${esc(u)}`}<i></i></button></div>
+        <button class="sx" data-a="sopen" aria-expanded="${open}" title="${open ? 'Thu gọn' : 'Chọn từng ' + esc(u)}" aria-label="${open ? 'Thu gọn' : 'Chọn từng ' + esc(u)}">${on.length ? `<span>${on.length}/${M.length}</span>` : ''}<i></i></button>${GRIP}</div>
       <div class="pick">
         <div class="subl${c4 ? ' c4' : ''}" role="group" aria-label="${esc(S.unit)}">${M.map(k => kidBtn(k, nm(k).length > (c4 ? 8 : 12))).join('')}</div>
         <div class="pbar"><button class="lk" data-a="sall">Chọn tất cả</button><button class="lk" data-a="snone">Bỏ chọn</button><i></i>${btnZoom('szoom', S.name)}${btnTune(key, S.name)}</div>
@@ -4006,6 +4028,13 @@ function panelSync() { $('#btnPanel').setAttribute('aria-expanded', panelShown()
 $('#btnPanel').onclick = () => { if (window.innerWidth <= 760) $('#panel').classList.toggle('open'); else document.body.classList.toggle('nopanel'); panelSync(); };
 $('#panelClose').onclick = () => { if (window.innerWidth <= 760) $('#panel').classList.remove('open'); else document.body.classList.add('nopanel'); panelSync(); };
 window.addEventListener('resize', panelSync); panelSync();
+(() => {   // điện thoại: vuốt đầu bảng lớp xuống để đóng
+  const P = $('#panel'), h = P.querySelector('header'); let y0 = null, dy = 0;
+  h.addEventListener('pointerdown', e => { if (window.innerWidth > 760 || e.target.closest('button')) return; y0 = e.clientY; dy = 0; h.setPointerCapture(e.pointerId); P.style.transition = 'none'; });
+  h.addEventListener('pointermove', e => { if (y0 == null) return; dy = Math.max(0, e.clientY - y0); P.style.transform = `translateY(${dy}px)`; });
+  const end = () => { if (y0 == null) return; y0 = null; P.style.transition = P.style.transform = ''; if (dy > 70) { P.classList.remove('open'); panelSync(); } };
+  h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end);
+})();
 new MutationObserver(panelSync).observe($('#panel'), { attributes: true, attributeFilter: ['class'] });
 boot();
 window.__QH = { map, layers, identify, STATS, warm: WARM, snap: SNAP, pre: PRE, qlen: () => Q.length, vw: () => VW.w.map(W => [W.dead ? 'x' : W.busy, [...W.ready].join('+')]),

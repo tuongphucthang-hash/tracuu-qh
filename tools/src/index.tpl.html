@@ -32,13 +32,13 @@
 </div>
 
 <aside id="panel" aria-label="Lớp bản đồ">
-  <header><h2>Lớp bản đồ <small id="layn"></small></h2><button class="lk" id="layOff" title="Tắt tất cả lớp đang bật" hidden>Tắt hết</button><button class="x" id="panelClose" aria-label="Đóng">×</button></header>
+  <header><h2>Lớp bản đồ <small id="layn"></small></h2><button class="lk" id="layOff" title="Tắt tất cả lớp đang bật" hidden>Tắt hết</button><button id="panelClose" aria-label="Đóng"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></header>
   <div class="scroll">
     <section>
       <input type="search" id="layq" placeholder="Tìm lớp, xã, phân khu…" aria-label="Tìm lớp theo tên" autocomplete="off"><p class="hint" id="layqn" hidden>Không có lớp nào khớp.</p>
-      <p class="hint" id="sortHint">Kéo <b>⠿</b> để đổi thứ tự, lớp trên đè lên lớp dưới</p>
+      <p class="hint" id="sortHint">Kéo <b><svg width="14" height="20" viewBox="0 0 14 20" aria-hidden="true"><g fill="currentColor"><circle cx="4" cy="4" r="1.6"/><circle cx="10" cy="4" r="1.6"/><circle cx="4" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="4" cy="16" r="1.6"/><circle cx="10" cy="16" r="1.6"/></g></svg></b> để đổi thứ tự, lớp trên đè lên lớp dưới</p>
       <div id="layers"></div>
-      <button class="add" id="btnAdd">+ Thêm lớp KMZ, KML, DXF, DWG</button>
+      <button class="add" id="btnAdd"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Thêm lớp KMZ, KML, DXF, DWG</button>
       <input type="file" id="file" multiple accept=".kmz,.kml,.dxf,.dwg" hidden>
     </section>
     <details class="note"><summary>Ghi chú sử dụng</summary>

@@ -9,5 +9,6 @@ python3 tools/qh.py cad BAN_VE.dwg --id moi                 # thay lớp QHTT m�
 python3 tools/qh.py raster BAN_DO.kmz --id ten --name "…"   # thêm lớp ảnh
 python3 tools/qh.py page         # dựng lại index.html sau khi sửa src/
 python3 tools/qh.py check --view 21.03,105.85,13 --shot /tmp/kt.png
+ENG=webkit N=6 python3 tools/kiem_tra_o.py   # sửa phần vẽ ô thì chạy thêm: lõi Safari phải ra "ô sai hình 0 lần"
 python3 tools/qh.py -h           # đầy đủ
 ```
