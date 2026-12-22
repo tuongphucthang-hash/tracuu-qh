@@ -3546,8 +3546,10 @@ const IDB = {
 };
 
 /* ====================== Thêm file ====================== */
-// Điện thoại: bỏ lọc đuôi tệp. iPhone, Android không biết đuôi .dwg, .dxf, .kmz nên làm mờ các tệp đó, không cho chọn.
-if (IOS || COARSE) $('#file').removeAttribute('accept');
+// Điện thoại không biết đuôi .dwg, .dxf, .kmz nên lọc theo đuôi là các tệp đó bị làm mờ, không chọn được.
+// iPhone, iPad: khai "application/octet-stream" (iOS hiểu là mọi loại tệp) → mở thẳng mục Tệp, không hỏi Thư viện ảnh / Chụp ảnh; bỏ trống thì iOS luôn hỏi.
+// Android: bỏ lọc. Chọn nhầm loại tệp thì importFiles báo rõ.
+if (IOS) $('#file').setAttribute('accept', 'application/octet-stream'); else if (COARSE) $('#file').removeAttribute('accept');
 let PICK = 0;   // đang mở hộp chọn tệp: quay lại trang không được tự tải lại (mất tệp vừa chọn)
 $('#btnAdd').onclick = () => { PICK = Date.now(); $('#file').click(); };
 $('#file').addEventListener('cancel', () => { PICK = 0; });
