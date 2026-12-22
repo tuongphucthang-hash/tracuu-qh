@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tra cứu quy hoạch Hà Nội</title>
 <script>(function(P,B){var g=function(k){try{var v=localStorage.getItem('tcqh:'+k);return v==null?null:JSON.parse(v)}catch(e){return null}};
-try{P.forEach(function(p){var s=g('lay:'+p[0]);if(s&&s.visible!=null?s.visible:p[2]){var l=document.createElement('link');l.rel='preload';l.as='fetch';l.href=p[1];l.crossOrigin='anonymous';document.head.appendChild(l);}});
+var R=window.__QH_PRE={},q=function(u,o){try{(R[u]=fetch(u,o)).catch(function(){})}catch(e){}};
+try{q('data/layers.json',{cache:'no-cache'});q('data/key.json');P.forEach(function(p){var s=g('lay:'+p[0]);if(s&&s.visible!=null?s.visible:p[2])q(p[1]);});
 var b=B[g('base')||'ghy'],vw=g('view')||{c:[21.0285,105.8542],z:11};if(!b||!vw.c)return;
 var z=Math.max(0,Math.min(b[2],Math.round(vw.z))),sc=Math.pow(2,z-vw.z),n=Math.pow(2,z),S=256*n,x=(vw.c[1]+180)/360*S,sy=Math.sin(vw.c[0]*Math.PI/180),y=(0.5-Math.log((1+sy)/(1-sy))/(4*Math.PI))*S,hx=innerWidth*sc/2,hy=innerHeight*sc/2,T=[];
 for(var i=Math.floor((x-hx)/256);i<=Math.floor((x+hx)/256);i++)for(var j=Math.max(0,Math.floor((y-hy)/256));j<=Math.min(n-1,Math.floor((y+hy)/256));j++){var ii=((i%n)+n)%n;T.push([Math.pow(i+.5-x/256,2)+Math.pow(j+.5-y/256,2),b[0].replace('{s}',b[1][Math.abs(ii+j)%b[1].length]).replace('{x}',ii).replace('{y}',j).replace('{z}',z)]);}
@@ -1994,7 +1995,7 @@ body.quay .leaflet-control-container{display:none!important}
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
 </script>
-<script>window.QH_ENV='host';window.QH_BUILD={"h": "0aa688e95f49", "t": 1797911171};</script>
+<script>window.QH_ENV='host';window.QH_BUILD={"h": "bc3279725dcf", "t": 1797944709};</script>
 <script>
 {
 'use strict';
@@ -2042,20 +2043,25 @@ const DPR = Math.min(2, window.devicePixelRatio || 1);
    Chrome; mỗi luồng vẽ trên Safari tốn 100–190 MB. Vượt giới hạn là Safari tắt trang ("Đã có sự cố xảy ra liên tục…"). */
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const COARSE = matchMedia('(pointer:coarse)').matches;   // màn hình cảm ứng (như MOBILE, khai báo sớm để dùng lúc dựng nền)
-/* Chế độ nhẹ: lần mở trước trang bị trình duyệt tắt giữa chừng (đang hiện trên màn hình mà không đóng bình thường) → 3 ngày tới
-   chạy ít luồng vẽ, bộ nhớ đệm nhỏ, không lót nền mờ, để trang không bị tắt lặp lại. Đóng trang/chuyển ứng dụng bình thường thì
-   cờ "đang mở" được xóa, không tính là sự cố. */
+/* Chế độ nhẹ: trang vừa bị trình duyệt tắt giữa chừng (thiếu bộ nhớ) → 3 ngày tới chạy 1 luồng vẽ, bộ nhớ đệm nhỏ, để không bị tắt lặp lại.
+   Nhận biết theo TỪNG TAB (sessionStorage còn nguyên khi trình duyệt tự mở lại tab bị tắt): mở nhiều cửa sổ, tắt máy đột ngột, đóng trình duyệt
+   không bị tính nhầm. Điện thoại: thêm dấu "đang mở" cập nhật 20 giây một lần, phòng khi tab bị tắt rồi mở lại bằng tab khác.
+   Máy tính phải bị 2 lần mới chuyển chế độ nhẹ. */
 const SAFE = (() => {
   try {
-    const now = Date.now(), crashed = localStorage.getItem('tcqh:open') === '1';
-    if (crashed) localStorage.setItem('tcqh:safe', String(now));
-    const on = now - (+localStorage.getItem('tcqh:safe') || 0) < 3 * 864e5;
-    const mark = v => { try { localStorage.setItem('tcqh:open', v); } catch (e) { /* bỏ qua */ } };
-    mark('1');
-    document.addEventListener('visibilitychange', () => mark(document.hidden ? '0' : '1'));
-    window.addEventListener('pagehide', () => mark('0'));
-    window.addEventListener('pageshow', () => { if (!document.hidden) mark('1'); });
-    return on;
+    const now = Date.now(), ss = sessionStorage, ls = localStorage, mob = IOS || COARSE;
+    ls.removeItem('tcqh:open'); ls.removeItem('tcqh:safe');   // dấu kiểu cũ
+    const crashed = ss.getItem('tcqh:open') === '1' || (mob && now - (+ls.getItem('tcqh:hb') || 0) < 90e3);
+    let C = []; try { C = JSON.parse(ls.getItem('tcqh:crash') || '[]').filter(t => now - t < 3 * 864e5); } catch (e) { C = []; }
+    if (crashed) C.push(now);
+    ls.setItem('tcqh:crash', JSON.stringify(C.slice(-5)));
+    const mark = v => { try { ss.setItem('tcqh:open', v ? '1' : '0'); if (mob) ls.setItem('tcqh:hb', v ? String(Date.now()) : '0'); } catch (e) { /* bỏ qua */ } };
+    mark(!document.hidden);
+    document.addEventListener('visibilitychange', () => mark(!document.hidden));
+    window.addEventListener('pagehide', () => mark(false));
+    window.addEventListener('pageshow', () => mark(!document.hidden));
+    if (mob) setInterval(() => { if (!document.hidden) mark(true); }, 20e3);
+    return C.length >= (mob ? 1 : 2);
   } catch (e) { return false; }
 })();
 const WEB = window.QH_ENV === 'web'; // bản đăng trên Claude: không có nền vệ tinh, GPS, tìm địa chỉ trực tuyến
@@ -2104,10 +2110,19 @@ async function cachePrune() {   // bỏ bản cũ (mã phiên bản không còn 
 }
 if (NET && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1'))
   navigator.serviceWorker.register('sw.js').catch(() => { });
+// yêu cầu đã gửi sớm từ đầu trang (tools/lib/page.py): lấy kết quả đó, khỏi gửi lại
+function preFetch(u) { const P = window.__QH_PRE, p = P && P[u]; if (!p) return null; delete P[u]; return p.then(r => r && r.ok ? r : null, () => null); }
+async function fetchSmall(u, opt) {   // tệp nhỏ cần lúc mở trang: rớt mạng thì thử lại 3 lần
+  let r = await preFetch(u); if (r) return r;
+  for (let a = 0; ; a++) {
+    try { r = await fetch(u, opt); if (r.ok || r.status === 404 || a >= 3) return r; } catch (e) { if (a >= 3) throw e; }
+    await sleep(400 * (a + 1) * (a + 1));
+  }
+}
 async function fetchBytes(url, label) {
-  let r = null; const fu = verUrl(url);
-  for (let a = 0; ; a++) {   // thử lại 2 lần khi lỗi mạng/máy chủ (điện thoại hay rớt mạng giữa chừng)
-    try { r = await fetch(fu); if (r.ok || r.status === 404 || a >= 2) break; } catch (e) { if (a >= 2) throw e; }
+  const fu = verUrl(url); let r = await preFetch(fu);
+  for (let a = 0; !r; a++) {   // thử lại 2 lần khi lỗi mạng/máy chủ (điện thoại hay rớt mạng giữa chừng)
+    try { r = await fetch(fu); if (r.ok || r.status === 404 || a >= 2) break; } catch (e) { if (a >= 2) throw e; } r = null;
     await sleep(500 * (a + 1) * (a + 1));
   }
   if (!r.ok) throw new Error('Không tải được ' + url);
@@ -2168,7 +2183,7 @@ async function catalogKeys(cat) {   // mở khóa các lớp cùng lúc (trình 
 }
 async function unlock() {
   if (!window.crypto || !crypto.subtle) throw new Error('Trang cần mở qua https để giải khóa dữ liệu.');
-  const kj = await (await fetch('data/key.json')).json();
+  const kr = await fetchSmall('data/key.json'); if (!kr.ok) throw new Error('Không tải được tệp khóa của trang.'); const kj = await kr.json();
   const salt = b64ToU8(kj.salt), check = b64ToU8(kj.check);
   if (window.__QH_TESTKEYS && !store.get('key:' + kj.salt)) return; // kiểm tra tự động: chỉ mở các lớp có khóa thử
   const test = async () => { try { return new TextDecoder().decode(await decBytes(check)) === 'tracuu-qh-ok'; } catch (e) { return false; } };
@@ -2505,7 +2520,7 @@ function snapBackdrop(sz, wait) {
           const oc = TC.m.get('o|' + tcKey(LY, { x, y, z: zb })); if (oc) { it.b = oc; it.tc = true; items.push(it); continue; }
           const g = (ov.gz && ov.gz[zb]) || ov.g || 8, pr = getPack(ovrUrl(LY, zb, x, y, g));
           items.push(it);
-          waits.push((pr.ok || pr.err ? Promise.resolve() : pr.p).then(() => { const bl = pr.ok && pr.tiles.get(key); return bl ? ovrDecode(bl, LY.tile.odir === 'o1').then(b => { it.b = b; }, () => {}) : null; }));
+          waits.push((pr.ok || pr.err ? Promise.resolve() : pr.p).then(() => { const bl = pr.ok && pr.tiles.get(key); return bl && !box._done ? ovrDecode(bl, LY.tile.odir === 'o1').then(b => { if (box._done) { b.close && b.close(); } else it.b = b; }, () => {}) : null; }));
         } else { const b = TC.m.get(tcKey(LY, { x, y, z: zb })); if (b) { it.b = b; it.tc = true; items.push(it); } }
       }
     }
@@ -2521,7 +2536,7 @@ function snapBackdrop(sz, wait) {
     gp.globalAlpha = 1;
   };
   if (!wait) { draw(); return box; }
-  return Promise.race([Promise.allSettled(waits), new Promise(r => setTimeout(r, 2500))]).then(() => { draw(); return box; });
+  return Promise.race([Promise.allSettled(waits), new Promise(r => setTimeout(r, 2500))]).then(() => { draw(); box._done = true; bdFree(box); base.length = 0; return box; });   // ghép xong: bỏ ngay các ảnh đã giải mã (vài chục MB)
 }
 function bdPutSnap(box, snap, m) { // chép ảnh chụp (nét, kể cả vòng quanh m px) vào giữa nền rộng
   const f = box._f, sz = box._sz, g = box.firstChild.getContext('2d');
@@ -2532,7 +2547,7 @@ function bdFree(box) { if (box && box._items) for (const it of box._items) if (i
 // dựng sẵn nền rộng khi đã rảnh hẳn (vẽ sẵn xong)
 // part: dựng sớm (vẽ sẵn chưa xong, dùng tạm những gì đã có); khi vẽ sẵn xong dựng lại bản đủ
 function bdPrebuild(part) {
-  if (PRE.busy || SNAP.el || CMP || (M3.on && M3.map)) return;
+  if (COARSE || PRE.busy || SNAP.el || CMP || (M3.on && M3.map)) return;
   const gen = WARM.gen, sig = bdSig(); if (preOk() && (part || !PRE.part)) return;
   bdFree(PRE.box); PRE.box = null; PRE.busy = true;
   const p = snapBackdrop(map.getSize(), true);
@@ -2583,6 +2598,11 @@ let baseLayer = null, baseUnder = null, CUR_BASE = '';
 // ô quanh khung nhìn, ô của bậc zoom kề, ô nơi sắp kéo tới / sắp zoom tới được tải trước vào bộ nhớ đệm trình duyệt (xem BP bên dưới).
 // Ô nền hiện dần trong 0,08 s thay vì 0,2 s của Leaflet: ô đã có trong bộ nhớ đệm hiện gần như tức thì.
 const BaseTL = L.TileLayer.extend({ _tileReady(coords, err, tile) { L.TileLayer.prototype._tileReady.call(this, coords, err, tile); const t = this._tiles[this._tileCoordsToKey(coords)]; if (t && t.loaded) t.loaded -= 120; } });
+// ô nền tải hỏng (rớt mạng, máy chủ bận): thử lại 3 lần, mỗi lần đổi máy chủ mt0…mt3 — trước đây để trống cho tới khi kéo đi chỗ khác
+function baseRetry(l) {
+  l.on('tileerror', ev => { const t = ev.tile, n = t._rt = (t._rt || 0) + 1, u = t.src; if (n > 3 || !/^https?:/.test(u)) return;
+    setTimeout(() => { if (t.parentNode && l._map) t.src = u.replace(/\/\/mt(\d)\./, (m, d) => '//mt' + (+d + 1) % 4 + '.'); }, 700 * n * n); });
+}
 // lớp nền mờ lót dưới: gắn thêm một vòng 512 px quanh khung nhìn (ô lớn, ít ô) để kéo ra mép vẫn có hình
 const BaseUnder = BaseTL.extend({ _getTiledPixelBounds(center) { const b = L.TileLayer.prototype._getTiledPixelBounds.call(this, center); return L.bounds(b.min.subtract([512, 512]), b.max.add([512, 512])); } });
 /* BP — tải trước ô nền (ảnh vệ tinh Google…) bằng Image(): trình duyệt giữ ô trong bộ nhớ đệm, lúc Leaflet gắn ô thì lấy ngay, khỏi chờ máy chủ.
@@ -2660,7 +2680,7 @@ function setBase(id, keep = true) {   // keep = false: đổi tạm, không ghi 
   if (b.url) {
     // ô nền gắn ngay trong lúc kéo (mỗi 0,08 s), không đợi dừng tay: ô ảnh nhẹ, phần lớn đã tải sẵn vào bộ nhớ đệm nên hiện tức thì
     baseLayer = new BaseTL(b.url, { subdomains: b.sub || 'abc', maxNativeZoom: b.max, maxZoom: 21, attribution: b.attr, keepBuffer: COARSE || SAFE ? 2 : 4, updateWhenZooming: false, updateWhenIdle: false, updateInterval: 80, className: 'base-tiles' });
-    bpHook(baseLayer); baseLayer.addTo(map); baseLayer.bringToBack();
+    bpHook(baseLayer); baseRetry(baseLayer); baseLayer.addTo(map); baseLayer.bringToBack();
     /* Nền mờ lót dưới: ô thấp hơn 2 bậc phóng 4 lần (mỗi ô phủ 4×4 ô nền, cả khung nhìn chỉ vài ô). Kéo nhanh hoặc mạng chậm,
        chỗ ô nét chưa kịp tải hiện ảnh mờ thay vì để trống; ô nét tải xong che lên. */
     if (!COARSE && !IOS && !SAFE) baseUnder = new BaseUnder(b.url, { subdomains: b.sub || 'abc', tileSize: 1024, zoomOffset: -2, minZoom: 3, maxNativeZoom: b.max, maxZoom: 21, keepBuffer: 2, updateWhenZooming: false, updateWhenIdle: false, updateInterval: 150, zIndex: 0, className: 'base-tiles base-under' });
@@ -2786,6 +2806,12 @@ const STATS = { n: 0, ms: 0, max: 0, wk: 0, hit: 0 };
 // Ô hiển thị bằng ImageBitmap (bitmaprenderer): trình duyệt không phải sao chép lại nội dung canvas mỗi khung hình
 const BR = typeof OffscreenCanvas !== 'undefined' && typeof ImageBitmapRenderingContext !== 'undefined' && typeof OffscreenCanvas.prototype.transferToImageBitmap === 'function';
 function showBmp(j, bmp) { if (j.dead) { bmp.close && bmp.close(); return; } if (j.m3 || j.cap) { if (j.bmp && j.bmp.close) j.bmp.close(); j.bmp = bmp; return; } try { j.t.getContext('bitmaprenderer').transferFromImageBitmap(bmp); } catch (e) { /* ô đã gỡ */ } }
+/* Ô vừa gỡ khỏi bản đồ: trả bộ nhớ ngay (mỗi ô 1 MB trên điện thoại). Để trình duyệt tự dọn thì Safari giữ rất lâu,
+   kéo vài lượt là dồn thêm hàng trăm MB rồi tắt trang. */
+function tileFree(t) {
+  if (!t || t.tagName !== 'CANVAS') return;
+  setTimeout(() => { try { const c = BR && t.getContext('bitmaprenderer'); if (c) c.transferFromImageBitmap(null); } catch (e) { /* trình duyệt cũ */ } t.width = t.height = 0; }, 0);
+}
 function runJob(j) {
   const LY = j.g._qh; const t0 = performance.now();
   const fin = () => { try { j.done(null, j.t); } catch (e) { /* ô đã bị gỡ */ } };
@@ -2861,7 +2887,7 @@ function ckLoad(LY, k) {
   const t = LY.tile, vd = LY.vd; if (vd.ckW[k]) return null; let p = t.pend.get(k); if (p) return p;
   p = (async () => {
     const pr = getPack(ckUrl(LY, k)); await pr.p; if (!pr.ok) throw new Error('không tải được gói ' + k);
-    const u = await gunzip(new Uint8Array(await pr.tiles.get(k + '_0').arrayBuffer()));
+    const u = await gunzip(new Uint8Array(await pr.tiles.get(k + '_0').arrayBuffer())); PK.delete(ckUrl(LY, k));   // giải xong thì không giữ bản nén (tệp đã có trong bộ nhớ đệm trên máy)
     const c = t.ck[k], n1 = (c[5] - c[4]) * 2, n = n1 + (c[7] - c[6]) * 2;
     // một luồng phụ giải mã rồi chuyển giao bản đã giải cho luồng chính (không chép); luồng chính chép tiếp cho các luồng phụ còn lại.
     // Tổng cộng chỉ giải mã 1 lần, luồng chính không phải giải (trước đây giải ở luồng chính: khựng khi kéo tới vùng mới)
@@ -2907,7 +2933,7 @@ function ckFail(LY) {
 }
 // các gói còn thiếu để vẽ (main=false: luồng phụ có là đủ) / tra cứu (main=true: luồng chính phải giải xong) trong khung [x0,y0,x1,y1]
 function ckNeed(LY, x0, y0, x1, y1, main) {
-  const vd = LY.vd, need = new Set(), hid = vd.hidden; main = main || !VW.w.length; const F = main ? vd.ckOk : vd.ckW;
+  const vd = LY.vd, need = new Set(), hid = vd.hidden; main = main || !VW.w.some(W => !W.dead); const F = main ? vd.ckOk : vd.ckW;
   for (const id of vd.idxP.search(x0, y0, x1, y1)) { const k = vd.pCk[id]; if (!F[k] && !hid[vd.pLayer[id]]) need.add(k); }
   for (const id of vd.idxL.search(x0, y0, x1, y1)) { const k = vd.lCk[id]; if (!F[k] && !hid[vd.lLayer[id]]) need.add(k); }
   if (!need.size) return null;
@@ -3064,6 +3090,8 @@ function tcDrop(id) { for (const [k, v] of TC.m) if (k.startsWith(id + '|')) { T
 const VW = { w: [], seq: 0, cb: new Map() };
 function vwMain() {
   const D = {};
+  // dùng lại một khung vẽ cho mọi ô (tạo khung mới cho từng ô thì Safari giữ lại khung cũ rất lâu, dồn hàng trăm MB); đặt lại cỡ là xóa sạch hình và trạng thái vẽ
+  let CV = null; const canvas = w => { if (CV) CV.width = CV.height = w; else CV = new OffscreenCanvas(w, w); return CV; };
   self.onmessage = e => {
     const m = e.data;
     if (m.t === 'init') { const v = m.vd; for (const k of ['idxP', 'idxL', 'idxT']) Object.setPrototypeOf(v[k], RIndex.prototype); if (!v.C) v.C = new Float32Array(v.Clen); D[m.id] = v; self.postMessage({ t: 'ready', id: m.id }); }
@@ -3085,11 +3113,11 @@ function vwMain() {
         self.postMessage({ t: 'done', n: m.n, bmp, err }, bmp ? [bmp] : []);
       })();
     }
-    else if (m.t === 'warm') { try { const vd = D[m.id]; if (vd) { const cv = new OffscreenCanvas(m.W, m.W); drawVector(cv.getContext('2d'), vd, m.T, m.o); cv.transferToImageBitmap().close(); } } catch (x) { /* chỉ để làm nóng */ } }
+    else if (m.t === 'warm') { try { const vd = D[m.id]; if (vd) { const cv = canvas(m.W); drawVector(cv.getContext('2d'), vd, m.T, m.o); cv.transferToImageBitmap().close(); } } catch (x) { /* chỉ để làm nóng */ } }
     else if (m.t === 'job') {
       let bmp = null, err = null;
       const t0 = performance.now();
-      try { const vd = D[m.id]; if (!vd) throw new Error('chưa có dữ liệu'); const cv = new OffscreenCanvas(m.W, m.W); drawVector(cv.getContext('2d'), vd, m.T, m.o); bmp = cv.transferToImageBitmap(); }
+      try { const vd = D[m.id]; if (!vd) throw new Error('chưa có dữ liệu'); const cv = canvas(m.W); drawVector(cv.getContext('2d'), vd, m.T, m.o); bmp = cv.transferToImageBitmap(); }
       catch (x) { err = String((x && x.message) || x); }
       self.postMessage({ t: 'done', n: m.n, bmp, err, dt: performance.now() - t0 }, bmp ? [bmp] : []);
     }
@@ -3146,8 +3174,8 @@ function vwInit() {
     /* Số luồng vẽ theo sức máy người xem: chừa 1 nhân cho luồng chính (kéo, phóng bản đồ), còn lại vẽ ô song song.
        RAM ít thì ít luồng hơn (mỗi luồng giữ một bản tọa độ vùng đã xem). Điện thoại báo "4 GB" (thực tế 4–6 GB) trước chỉ
        1 luồng, nay 2–3 luồng; máy tính nhiều nhân (≥ 12 luồng) được 6 luồng. Mỗi luồng không còn nhận bản chép 40 MB như trước. */
-    const cores = navigator.hardwareConcurrency || 2, mem = navigator.deviceMemory || 8;
-    const cap = SAFE ? 1 : IOS ? 2 : mem <= 2 ? 1 : mem <= 4 ? 2 : cores >= 12 ? 6 : 4;
+    const cores = navigator.hardwareConcurrency || 2, mem = navigator.deviceMemory || (COARSE ? 4 : 8);   // Firefox, Safari không báo RAM
+    const cap = SAFE || IOS ? 1 : mem <= 2 ? 1 : mem <= 4 ? 2 : cores >= 12 ? 6 : 4;
     const n = Math.max(1, Math.min(cap, cores - 1));
     const url = URL.createObjectURL(new Blob([vwSource()], { type: 'text/javascript' }));
     for (let i = 0; i < n; i++) {
@@ -3634,12 +3662,13 @@ function getImg(url) {
 /* ---------- Lớp ảnh dạng lưới nhiều cấp (tờ quét) ---------- */
 // Gói ô ảnh: mỗi tệp chứa một khối g×g ô (bản web/host), giảm số tệp và số lần tải
 const PK = new Map(); let PKTYPE = 'image/avif';
+const PKMAX = IOS || SAFE ? 20 : 44;   // số gói ảnh giữ lại trong bộ nhớ
 function getPack(url, type) {
   let r = PK.get(url);
   if (r) { PK.delete(url); PK.set(url, r); return r; }
-  if (PK.size > 44) {
+  if (PK.size > PKMAX) {
     for (const [k, v] of PK) {
-      if (PK.size <= 36) break; if (!v.ok && !v.err) continue;
+      if (PK.size <= PKMAX * 0.8) break; if (!v.ok && !v.err) continue;
       PK.delete(k); if (v.tiles) for (const kk of v.tiles.keys()) bmDrop(k + '#' + kk);
     }
   }
@@ -3777,7 +3806,7 @@ const layers = [];
 let zTop = 10;
 function attachLayer(LY, at) {
   LY.gl = new Grid(Object.assign({ zIndex: LY.z || (zTop += 1) }, LY.xyz ? { maxNativeZoom: LY.xyz.z1, minNativeZoom: LY.xyz.z0 } : {})); LY.gl._qh = LY;
-  LY.gl.on('tileunload', ev => { if (ev.tile._job) ev.tile._job.dead = true; });
+  LY.gl.on('tileunload', ev => { if (ev.tile._job) ev.tile._job.dead = true; tileFree(ev.tile); });
   LY.gl.setOpacity(LY.opacity);
   LY.render = LY.kind === 'vector' ? (ctx, co, j) => renderVector(LY, ctx, co, j) : LY.pyr ? (ctx, co, j) => renderPyramid(LY, ctx, co, j) : (ctx, co, j) => renderRaster(LY, ctx, co, j);
   if (LY.pyr) vwAddRaster(LY);
@@ -3811,19 +3840,35 @@ function stubLayer(c, st) {
   return { id: c.id, name: (st && st.name) || c.name || c.id, sub: c.sub || '', kind: 'stub', builtIn: true, visible: false, opacity: c.opacity != null ? c.opacity : 0.85,
     z: c.z, gl: null, cfg: c, group: c.group, parent: c.parent, short: c.short, set: c.set, legend: c.legend || '', legName: c.legname || '' };
 }
+// lớp đang bật, kể cả lớp vừa bấm bật còn đang tải
+const layOn = L => L.kind === 'stub' ? !!(L._p && L.want) : !!L.visible;
 function loadStub(S) {
-  if (S._p) return S._p;
+  S.want = true; if (S._p) return S._p;
   LOADING++; busy('Đang tải lớp ' + S.name + '…');
   return S._p = bootCad(S.cfg).then(LY => {
-    Object.assign(LY, { group: S.group, parent: S.parent, short: S.short, set: S.set, visible: true }); setApplyTo(LY);
+    Object.assign(LY, { group: S.group, parent: S.parent, short: S.short, set: S.set, visible: S.want, cfg: S.cfg }); setApplyTo(LY);   // bấm tắt trong lúc đang tải: tải xong vẫn tắt
     const SS = setOf(LY), F = SS && setMembers(SS).find(l => l !== LY && l.visible && l.kind === 'vector');   // lớp trong bộ: theo độ đậm, hatch, chữ của lớp đang bật
     if (F) { LY.opacity = F.opacity; LY.hatchMode = F.hatchMode; LY.showText = F.showText; }
-    attachLayer(LY, layers.indexOf(S)); saveLayerState(LY); setAct(LY); if (CMP) cmpUpdate(); cmpFill();
+    attachLayer(LY, layers.indexOf(S)); saveLayerState(LY); if (LY.visible) setAct(LY); else unloadSoon(LY); if (CMP) cmpUpdate(); cmpFill();
     return LY;
-  }, e => { console.error(e); toast('Không mở được lớp ' + S.name + ': ' + e.message, 8000); S._p = null; renderLayerList(); })
-    .finally(() => { LOADING--; busy(false); });
+  }, e => { console.error(e); toast('Không mở được lớp ' + S.name + ': ' + e.message, 8000); S._p = null; S.want = false; renderLayerList(); })
+    .finally(() => { if (!--LOADING) busy(false); });
 }
-function setVisible(LY, v) { if (LY.kind === 'stub') { if (v) loadStub(LY); return; } if (v && LY.warn) toast(LY.warn, 8000); LY.visible = v; if (v) LY.gl.addTo(map); else map.removeLayer(LY.gl); saveLayerState(LY); if (CMP) cmpUpdate(); if (v) setAct(LY); else opbarSync(); }
+// tmp: tắt/bật tạm (lúc so sánh), không ghi nhớ trên máy
+function setVisible(LY, v, tmp) { if (LY.kind === 'stub') { if (v) loadStub(LY); else LY.want = false; return; } if (v && LY.warn) toast(LY.warn, 8000); LY.visible = v; if (v) LY.gl.addTo(map); else { map.removeLayer(LY.gl); unloadSoon(LY); } if (!tmp) saveLayerState(LY); if (CMP) cmpUpdate(); if (v) setAct(LY); else opbarSync(); }
+
+/* Lớp CAD đã tắt một lúc thì trả bộ nhớ (tọa độ, chỉ mục, bản trong luồng vẽ, ô đã vẽ): về lại "lớp chờ", bật lên là mở lại từ bộ nhớ đệm trên máy,
+   cách hiển thị đã chỉnh vẫn còn (lưu theo mã lớp). Điện thoại: sau 45 giây; máy tính: sau 5 phút. */
+function unloadSoon(LY, ms) { if (!LY.cfg || LY.kind !== 'vector') return; clearTimeout(LY._ul); LY._ul = setTimeout(() => unloadLayer(LY), ms || (IOS || COARSE || SAFE ? 45e3 : 300e3)); }
+function unloadLayer(LY) {
+  const at = layers.indexOf(LY); if (at < 0 || LY.visible || LY.kind !== 'vector') return;
+  // đang so sánh, đang mở danh sách lớp CAD, đang kéo sắp thứ tự, còn gói đang tải: để sau
+  if (CMP || (LY.tile && LY.tile.pend.size) || document.querySelector('#layers .cadl.on, #layers .dragging')) { unloadSoon(LY, 30e3); return; }
+  const S = stubLayer(LY.cfg, store.get('lay:' + LY.id)); S.name = LY.name; S.opacity = LY.opacity;
+  layers.splice(at, 1, S); clearTimeout(LY._ckRetry); vwDrop(LY); tcDrop(LY.id); tcDrop('o|' + LY.id);
+  if (LP.LY === LY && !(LP.el && LP.el.classList.contains('on'))) LP.LY = null;
+  renderLayerList();
+}
 
 /* ---------- Cột độ đậm dọc bên phải bản đồ: chỉnh nhanh lớp đang chọn ---------- */
 let ACT = store.get('act', null);
@@ -3850,7 +3895,7 @@ function opbarSync() {
   const col = $('#opcol'), L = actLayer(); col.classList.toggle('on', !!L);
   document.querySelectorAll('#layers .lay').forEach(c => { c.classList.toggle('act', !!L && (c.dataset.id === L.id || (!!c.dataset.set && c.dataset.set === L.set))); const l = layers.find(x => x.id === c.dataset.id), S = c.dataset.set && SETS.get(c.dataset.set); c.classList.toggle('off', l ? !l.visible : S ? !setMembers(S).some(m => m.visible) : false); }); // lớp tắt: thẻ thu gọn
   document.querySelectorAll('#layers > .grp > h4 small[data-n]').forEach(m => { const t = grpNote(m.closest('.grp').querySelectorAll(':scope > .lay:not(.off)').length, +m.dataset.n); if (m.textContent !== t) m.textContent = t; });
-  document.querySelectorAll('#layers [data-a=kid]').forEach(b => { const k = layers.find(x => x.id === b.dataset.k); const on = !!k && k.visible; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  document.querySelectorAll('#layers [data-a=kid]').forEach(b => { const k = layers.find(x => x.id === b.dataset.k); const on = !!k && layOn(k); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   if (!L) return;
   const v = visUnits(), b = $('#opLay'), nm = unitName(L);
   $('#opLayT').textContent = shortName(nm); b.classList.toggle('one', v.length < 2);
@@ -3913,9 +3958,9 @@ function layCard(LY) {
   const kids = layers.filter(k => k.parent === LY.id);
   return `
     <div class="lay${LY.visible ? '' : ' off'}" data-id="${esc(LY.id)}">
-      <div class="hd"><span class="grip" data-drag="u" tabindex="0" role="button" aria-label="Kéo để đưa lớp lên trên hoặc xuống dưới (phím mũi tên lên/xuống)" title="Kéo lên/xuống: lớp ở trên vẽ đè lên lớp ở dưới">⠿</span><label class="tg" title="Bật/tắt lớp"><input type="checkbox" data-a="vis" ${LY.visible ? 'checked' : ''} aria-label="Bật tắt ${esc(LY.name)}"><span></span></label>
+      <div class="hd"><span class="grip" data-drag="u" tabindex="0" role="button" aria-label="Kéo để đưa lớp lên trên hoặc xuống dưới (phím mũi tên lên/xuống)" title="Kéo lên/xuống: lớp ở trên vẽ đè lên lớp ở dưới">⠿</span><label class="tg" title="Bật/tắt lớp"><input type="checkbox" data-a="vis" ${layOn(LY) ? 'checked' : ''} aria-label="Bật tắt ${esc(LY.name)}"><span></span></label>
         <div class="nm" title="${esc(LY.sub || '')}">${esc(LY.name)}<small>${esc(LY.sub || '')}</small></div></div>
-      ${kids.length ? `<div class="subl" role="group" aria-label="Lớp kèm theo">${kids.map(k => `<button class="chip kid ${k.visible ? 'on' : ''}" data-a="kid" data-k="${esc(k.id)}" aria-pressed="${k.visible}" title="${esc(k.sub || '')}">${esc(k.short || k.name)}</button>`).join('')}</div>` : ''}
+      ${kids.length ? `<div class="subl" role="group" aria-label="Lớp kèm theo">${kids.map(k => `<button class="chip kid ${layOn(k) ? 'on' : ''}" data-a="kid" data-k="${esc(k.id)}" aria-pressed="${layOn(k)}" title="${esc(k.sub || '')}">${esc(k.short || k.name)}</button>`).join('')}</div>` : ''}
       <div class="op">Độ đậm <input type="range" min="0" max="1" step="0.01" value="${LY.opacity}" data-a="op" aria-label="Độ đậm của lớp"><span>${Math.round(LY.opacity * 100)}%</span></div>
       <div class="acts">
         <button class="chip" data-a="zoom">Phóng tới</button>
@@ -4078,7 +4123,7 @@ function setApplyTo(LY) {
 }
 function setHasTrien(S) { return setMembers(S).some(L => L.kind !== 'stub' ? L.vd && L.vd.layers.some(l => l.n.startsWith(TRIEN)) : true); }
 function setCard(S) {
-  const M = setMembers(S), on = M.filter(l => l.visible), V = on.filter(l => l.kind === 'vector'), F = V[0] || null, st = setState(S);
+  const M = setMembers(S), on = M.filter(layOn), V = on.filter(l => l.kind === 'vector'), F = V[0] || null, st = setState(S);
   const op = F ? F.opacity : (M[0] && M[0].opacity != null ? M[0].opacity : 0.85), hm = F ? (F.hatchMode || 'cad') : 'cad', txt = F ? !!F.showText : true;
   const sub = on.length ? `Đang bật ${on.length}/${M.length} ${S.unit.toLowerCase()}` : (S.sub || '');
   const open = SOPEN.has(S.id) ? SOPEN.get(S.id) : on.length > 0;   // nút từng xã/phân khu: mặc định mở khi bộ đang bật, gọn khi tắt
@@ -4087,7 +4132,7 @@ function setCard(S) {
       <div class="hd"><span class="grip" data-drag="u" tabindex="0" role="button" aria-label="Kéo để đưa lớp lên trên hoặc xuống dưới (phím mũi tên lên/xuống)" title="Kéo lên/xuống: lớp ở trên vẽ đè lên lớp ở dưới">⠿</span><label class="tg" title="Bật/tắt cả bộ"><input type="checkbox" data-a="svis" ${on.length ? 'checked' : ''} aria-label="Bật tắt ${esc(S.name)}"><span></span></label>
         <div class="nm" title="${esc(S.sub || '')}">${esc(S.name)}<small>${esc(sub)}</small></div>
         <button class="sx" data-a="sopen" aria-expanded="${open}" title="${open ? 'Thu gọn' : 'Chọn từng'} ${esc(S.unit.toLowerCase())}">${on.length ? `${on.length}/${M.length}` : M.length} ${esc(S.unit.toLowerCase())} <i>${open ? '▴' : '▾'}</i></button></div>
-      <div class="subl" role="group" aria-label="${esc(S.unit)}">${M.map(k => `<button class="chip kid ${k.visible ? 'on' : ''}" data-a="kid" data-k="${esc(k.id)}" aria-pressed="${k.visible}" title="${esc(k.sub || '')}">${esc(k.short || k.name)}</button>`).join('')}</div>
+      <div class="subl" role="group" aria-label="${esc(S.unit)}">${M.map(k => `<button class="chip kid ${layOn(k) ? 'on' : ''}" data-a="kid" data-k="${esc(k.id)}" aria-pressed="${layOn(k)}" title="${esc(k.sub || '')}">${esc(k.short || k.name)}</button>`).join('')}</div>
       <div class="op">Độ đậm <input type="range" min="0" max="1" step="0.01" value="${op}" data-a="sop" aria-label="Độ đậm của bộ lớp"><span>${Math.round(op * 100)}%</span></div>
       <div class="acts">
         <button class="chip" data-a="szoom">Phóng tới</button>
@@ -4103,7 +4148,7 @@ function setCard(S) {
 function setShow(S, v) {
   const M = setMembers(S), st = setState(S), F = M.find(l => l.visible && l.kind === 'vector');
   for (const L of M) {
-    if (!!L.visible === v) continue;
+    if (layOn(L) === v) continue;
     if (v && F && L.kind === 'vector') { L.opacity = F.opacity; L.hatchMode = F.hatchMode; L.showText = F.showText; L.gl.setOpacity(L.opacity); }
     setVisible(L, v);
   }
@@ -4159,7 +4204,7 @@ $('#layers').addEventListener('click', e => {
     const K = layers.find(l => l.id === btn.dataset.k); if (!K) return;
     const S = setOf(K), F = S && setMembers(S).find(l => l.visible && l.kind === 'vector' && l !== K);
     if (F && !K.visible && K.kind === 'vector') { K.opacity = F.opacity; K.hatchMode = F.hatchMode; K.showText = F.showText; K.gl.setOpacity(K.opacity); }
-    setVisible(K, !K.visible); if (S) renderLayerList(); return;
+    setVisible(K, !layOn(K)); if (S || K.kind === 'stub') renderLayerList(); return;
   }
   if (card.dataset.set) { const S = SETS.get(card.dataset.set); if (S) setClick(S, a, btn, card); return; }
   if (a === 'zoom') zoomTo(LY);
@@ -4227,14 +4272,14 @@ async function legImgSrc(LY, quiet) {
     const p = (async () => {
       if (!quiet) busy('Đang mở chú giải…');
       try { const src = await encUrl(LY.legImg, 'image/webp'); const im = new Image(); im.alt = 'Bảng chú giải (vẽ lại từ CAD)'; im.src = src; try { await im.decode(); } catch (e) { /* hiện rồi giải mã */ } return im; }
-      catch (e) { console.error(e); LP.img.delete(key); LY.legImg = null; return ''; } finally { if (!quiet) busy(false); }
+      catch (e) { console.warn(e); LP.img.delete(key); return ''; } finally { if (!quiet) busy(false); }
     })();
     LP.img.set(LY.legImg, p); return p;
   }
   if (!LY || !LY.legend) return '';
   if (LP.img.has(LY.legend)) return LP.img.get(LY.legend);
   let src = LY.legend;
-  if (ENC && LY.builtIn) { busy('Đang mở chú giải…'); try { src = await encUrl(LY.legend.replace(/\.jpg$/, '.bin'), 'image/jpeg'); } finally { busy(false); } }
+  if (ENC && LY.builtIn) { busy('Đang mở chú giải…'); try { src = await encUrl(LY.legend.replace(/\.jpg$/, '.bin'), 'image/jpeg'); } catch (e) { console.warn(e); return ''; } finally { busy(false); } }
   LP.img.set(LY.legend, src); return src;
 }
 function legEl() {
@@ -4269,7 +4314,7 @@ async function legData(LY, quiet) {
     if (!LY._legP) LY._legP = (async () => {
       if (!quiet) busy('Đang mở chú giải…');
       try { let u = await decBytes(await fetchBytes(LY.legUrl), LY.legUrl); if (u[0] === 0x1f && u[1] === 0x8b) u = await gunzip(u); LY.leg = await legPrep(JSON.parse(new TextDecoder().decode(u))); }
-      catch (e) { console.error(e); LY.legUrl = null; LY.legImg = null; } finally { if (!quiet) busy(false); }
+      catch (e) { console.warn(e); LY._legP = null; } finally { if (!quiet) busy(false); }   // hỏng mạng: lần sau mở tải lại
     })();
     await LY._legP;
     if (LY.leg) return LY.leg;
@@ -4307,7 +4352,7 @@ async function legRender() {
     if (src && typeof src === 'object') { // thẻ ảnh đã giải mã sẵn: gắn lại, không tạo mới
       const w = document.createElement('div'); w.className = 'lp-img'; src.style.width = Math.round(body.clientWidth * 2 * k) + 'px'; w.append(src); body.replaceChildren(w); return;
     }
-    body.innerHTML = src ? `<div class="lp-img"><img src="${esc(src)}" alt="Tờ chú giải gốc" style="width:${Math.round((own ? body.clientWidth - 18 : body.clientWidth * 1.4) * k)}px"></div>` : '<div class="lp-none">Lớp này không có chú giải.</div>';
+    body.innerHTML = src ? `<div class="lp-img"><img src="${esc(src)}" alt="Tờ chú giải gốc" style="width:${Math.round((own ? body.clientWidth - 18 : body.clientWidth * 1.4) * k)}px"></div>` : `<div class="lp-none">${hasImg ? 'Không tải được ảnh chú giải. Kiểm tra mạng rồi mở lại.' : 'Lớp này không có chú giải.'}</div>`;
     return;
   }
   const P = G[LP.tab], q = norm(LP.q), ncol = Math.round(P.sw / P.cw), mob = window.innerWidth <= 760;
@@ -4372,12 +4417,12 @@ function polyLatLngs(LY, id) {
   }
   return out;
 }
-let lastPick = null;
+let lastPick = null, idSeq = 0;
 function identify(ll) {
-  const ps = [];
+  const ps = [], seq = ++idSeq;
   for (const LY of layers) if (LY.visible && LY.tile) { const [X, Y] = Geo.fromWGS(LY.crs, ll.lat, ll.lng); const x = X - LY.vd.ox, y = Y - LY.vd.oy; const p = ckNeed(LY, x, y, x, y, true); if (p) ps.push(p); }
   if (!ps.length) return identifyNow(ll);
-  busy('Đang tải dữ liệu tại điểm bấm…'); Promise.all(ps).finally(() => { busy(false); identifyNow(ll); });
+  busy('Đang tải dữ liệu tại điểm bấm…'); Promise.all(ps).catch(() => {}).then(() => { if (seq !== idSeq) return; if (!LOADING) busy(false); identifyNow(ll); });
 }
 function identifyNow(ll) {
   const [E, N] = Geo.fromWGS(HN, ll.lat, ll.lng);
@@ -4979,7 +5024,7 @@ function cmpOn() {
 // đang so sánh: tạm tắt các lớp không thuộc hai bên (nhớ mã lớp để bật lại khi thôi so sánh); người dùng vẫn tự bật thêm được trong bảng lớp
 function cmpSolo() {
   const keep = new Set([...cmpUnitLayers(CMP.l), ...cmpUnitLayers(CMP.r)].map(L => L.id));
-  for (const LY of layers) if (!keep.has(LY.id) && LY.visible && LY.kind !== 'stub') { setVisible(LY, false); if (!CMP.hid.includes(LY.id)) CMP.hid.push(LY.id); }
+  for (const LY of layers) if (!keep.has(LY.id) && LY.visible && LY.kind !== 'stub') { setVisible(LY, false, true); if (!CMP.hid.includes(LY.id)) CMP.hid.push(LY.id); }
   CMP.hid = CMP.hid.filter(id => !keep.has(id));
 }
 function cmpOff() {
@@ -5490,7 +5535,7 @@ async function importKml(file) {
       for (let i = 0; i < k.overlays.length; i++) {
         const o = k.overlays[i]; busy(`Đang xử lý ảnh ${i + 1}/${k.overlays.length}…`, i / k.overlays.length);
         let blob = null;
-        if (zip) { let href = decodeURIComponent(o.href.replace(/^\.\//, '')); const nm2 = zip.find(base + href) || zip.find(href); if (nm2) blob = new Blob([await zip.get(nm2)]); }
+        if (zip) { let href = o.href.replace(/^\.\//, ''); try { href = decodeURIComponent(href); } catch (e) { /* tên tệp có dấu % */ } const nm2 = zip.find(base + href) || zip.find(href); if (nm2) blob = new Blob([await zip.get(nm2)]); }
         if (!blob) continue;
         const corners = ovCorners(o); if (!corners) continue;
         const pr = await processImage(blob, rw.rw);
@@ -5500,6 +5545,7 @@ async function importKml(file) {
       if (ovs.length) {
         const rec = { id: uid(), kind: 'raster', name: nm + (k.pms.length ? ' (ảnh)' : ''), src: file.name, created: Date.now(), ovs: ovs.map(o => ({ n: o.n, tl: o.tl, tr: o.tr, bl: o.bl, W: o.W, H: o.H, blobs: o.blobs })) };
         const LY = rasterFromRec(rec); attachLayer(LY); added++;
+        for (const o of rec.ovs) o.blobs = await Promise.all(o.blobs.map(async b => ({ type: b.type, buf: await b.arrayBuffer() })));
         IDB.put(rec).catch(() => toast('Trình duyệt không cho lưu lớp; lớp chỉ dùng trong lần mở này.'));
         zoomTo(LY);
       }
@@ -5653,7 +5699,9 @@ function vectorLayer(rec, header, buf, pre) {
 }
 function rasterFromRec(rec) {
   const ovs = rec.ovs.map(o => {
-    const src = o.blobs.map(b => URL.createObjectURL(b)); const ws = o.blobs.map((b, i) => i === 0 ? o.W : Math.round(o.W / (i === 1 ? 4 : 16)));
+    // bản lưu cũ là Blob, bản mới là dãy byte
+    const src = o.blobs.map(b => URL.createObjectURL(b instanceof Blob ? b : new Blob([b.buf], { type: b.type })));
+    const ws = o.blobs.map((b, i) => i === 0 ? o.W : Math.round(o.W / (i === 1 ? 4 : 16)));
     return mkOv(o.tl, o.tr, o.bl, src, ws);
   });
   const LY = { id: rec.id, name: rec.name, sub: (rec.src || '') + ' · ảnh', kind: 'raster', crs: HN, builtIn: false, visible: true, opacity: 0.85, ovs };
@@ -5675,7 +5723,7 @@ const CAT0 = { v: 1, layers: [
 let CAT_SIG = '';   // dấu danh sách lớp lúc mở trang: quay lại trang mà danh sách trên máy chủ khác đi là đã có bản mới
 async function loadCatalog() {
   try {
-    if (NET) { const r = await fetch('data/layers.json', { cache: 'no-cache' }); if (!r.ok) return null; const t = await r.text(); CAT_SIG = hashStr(t); return JSON.parse(t); }
+    if (NET) { const r = await fetchSmall('data/layers.json', { cache: 'no-cache' }); if (!r.ok) return null; const t = await r.text(); CAT_SIG = hashStr(t); return JSON.parse(t); }
     await loadScript('data/layers.js'); return (window.QH_DATA && window.QH_DATA.layers) || null;
   } catch (e) { return null; }
 }
@@ -5698,6 +5746,8 @@ async function reloadFresh(tag) {
   else { const u = new URL(location.href); u.searchParams.set('r', tag); location.replace(u.href); }   // lần 2: đổi địa chỉ để chắc chắn không lấy trang cũ
   return true;
 }
+// đang làm dở (đo, chụp, so sánh, 3D, hộp thoại, gõ chữ, đang tải): không tự tải lại trang
+function midWork() { const a = document.activeElement; return !!(MEAS || SHOT.sel || SHOT.busy || CMP || M3.on || LOADING || $('#dlg').classList.contains('on') || $('#busy').classList.contains('on') || (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.type !== 'checkbox' && a.type !== 'range' && a.value)); }
 let FC = { at: 0, busy: false, told: '' };
 async function freshCheck(resumed) {
   if (!ENC || !CAT_SIG || !window.__QH || !window.__QH.ready || FC.busy || (!resumed && Date.now() - FC.at < 60e3)) return;
@@ -5706,8 +5756,8 @@ async function freshCheck(resumed) {
     const r = await fetch('data/layers.json', { cache: 'no-cache' }); if (!r.ok) return;
     const t = await r.text(), sig = hashStr(t); if (sig === CAT_SIG) return;
     try { JSON.parse(t); } catch (e) { return; }   // tệp đang ghi dở
-    if (resumed) { reloadFresh('c' + sig); return; }
-    if (FC.told === sig) return; FC.told = sig;
+    if (resumed && !midWork()) { reloadFresh('c' + sig); return; }
+    if (FC.told === sig && !resumed) return; FC.told = sig;
     toastAct('Trang vừa có bản cập nhật.', 'Tải lại', () => reloadFresh('c' + sig), 20000);
   } catch (e) { /* mất mạng: lần sau xem lại */ } finally { FC.busy = false; }
 }
@@ -5756,16 +5806,15 @@ async function bootXyz(c) {
     Object.assign(X, { z0: m.z0, z1: m.z1, g: m.g || 4, sets, type: m.fmt === 'webp' ? 'image/webp' : 'image/avif' });
     if (!c.name && m.name) LY.name = m.name;
     if (m.fmt === 'webp') LY.warn = '';
-  })());
+  })().catch(e => { LY._xl = null; throw e; }));   // hỏng mạng: lần sau tải lại
   avifOk().then(ok => { if (!ok && LY.xyz.type === 'image/avif') LY.warn = 'Trình duyệt này chưa đọc được ảnh AVIF của lớp ' + LY.name + '. Hãy cập nhật iOS (16.4 trở lên) hoặc Chrome/Edge/Firefox bản mới.'; });
   applyLayerState(LY, store.get('lay:' + c.id));
-  if (LY.visible || c.z1 == null) await LY.xyzLoad();
-  else LY._xl_lazy = true;
+  if (c.z1 == null) await LY.xyzLoad(); else if (LY.visible) LY.xyzLoad().catch(() => { /* ô bản đồ sẽ gọi tải lại */ });
   return LY;
 }
 function xyzJob(LY, j, fin) {
   const X = LY.xyz, { x, y, z } = j.coords, key = x + '_' + y;
-  if (!X.sets) { LY.xyzLoad().then(() => xyzJob(LY, j, fin), e => { console.error(e); fin(); }); return; }
+  if (!X.sets) { LY.xyzLoad().then(() => xyzJob(LY, j, fin), e => { console.warn(e); fin(); if (!LY._xt) LY._xt = setTimeout(() => { LY._xt = 0; if (LY.visible && !X.sets) LY.gl.redraw(); }, 5000); }); return; }
   if (!X.sets[z] || !X.sets[z].has(key)) { fin(); return; }
   const pr = getPack(`${X.dir}/${z}/p${Math.floor(x / X.g)}_${Math.floor(y / X.g)}.${NET ? 'bin' : 'js'}`, X.type);
   const go = () => {
@@ -5861,7 +5910,11 @@ async function boot() {
     const uP = unlock().then(() => null, e => e);
     const c0 = await catP; if (pageNewer(c0) && await reloadFresh('p' + c0.page.h)) return;   // trang trong bộ nhớ đệm cũ hơn bản trên máy chủ
     const err = await uP;
-    if (err) { busy(false); await dialog(`<h3>Không mở được dữ liệu</h3><p>${esc(err.message)}</p><div class="row2"><button class="pri" data-r="x">Đóng</button></div>`); return; }
+    if (err || !c0) {
+      busy(false); const net = !c0 || err instanceof TypeError;
+      const again = await dialog(`<h3>Không mở được dữ liệu</h3><p>${net ? 'Không tải được danh sách lớp. Kiểm tra mạng rồi bấm Thử lại.' : esc(err.message)}</p><div class="row2"><button data-r="x">Đóng</button><button class="pri" data-r="ok">Thử lại</button></div>`);
+      if (again) location.reload(); return;
+    }
   }
   /* Các lớp dựng sẵn: đọc từ danh sách lớp (data/layers.json); không có danh sách thì dùng 2 lớp gốc */
   busy('Đang tải các lớp quy hoạch…');
@@ -5873,11 +5926,11 @@ async function boot() {
   for (const c of cat.layers || []) if (c.kind === 'cad' && !c.off) { prefetchOvr(c); previewOvr(c); }
   if (cat.bases && cat.bases.length) addBases(cat.bases);
   const lazy = c => { if (c.kind !== 'cad') return false; const st = store.get('lay:' + c.id); return !(st && st.visible != null ? st.visible : c.visible !== false); };
-  const jobs = (cat.layers || []).filter(c => !c.off).map(c => lazy(c) ? Promise.resolve(stubLayer(c, store.get('lay:' + c.id))) : (c.kind === 'cad' ? bootCad : c.kind === 'xyz' ? bootXyz : bootRaster)(c).catch(e => { console.error(e); toast('Không mở được lớp ' + (c.name || c.id) + ': ' + e.message, 8000); return null; }));
+  const jobs = (cat.layers || []).filter(c => !c.off).map(c => lazy(c) ? Promise.resolve(stubLayer(c, store.get('lay:' + c.id))) : (c.kind === 'cad' ? bootCad : c.kind === 'xyz' ? bootXyz : bootRaster)(c).catch(e => { console.error(e); toast('Không mở được lớp ' + (c.name || c.id) + ': ' + e.message + '. Bật lại lớp để thử lại.', 8000); return c.kind === 'cad' ? stubLayer(c, store.get('lay:' + c.id)) : null; }));   // lớp tải hỏng vẫn còn trong bảng để bật lại
   const ids = (cat.layers || []).filter(c => !c.off).map(c => c.id);
   const cfg = Object.fromEntries((cat.layers || []).map(c => [c.id, c]));
   LIST_HOLD = true;
-  for (let i = 0; i < jobs.length; i++) { const LY = await jobs[i]; if (LY) { const c = cfg[ids[i]]; Object.assign(LY, { group: c.group, parent: c.parent, short: c.short, set: c.set }); setApplyTo(LY); if (LY.kind === 'stub') { layers.push(LY); renderLayerList(); } else attachLayer(LY); } dropPreview(ids[i], LY); }
+  for (let i = 0; i < jobs.length; i++) { const LY = await jobs[i]; if (LY) { const c = cfg[ids[i]]; Object.assign(LY, { group: c.group, parent: c.parent, short: c.short, set: c.set }); setApplyTo(LY); if (LY.kind === 'stub') { layers.push(LY); renderLayerList(); } else { if (c.kind === 'cad') LY.cfg = c; attachLayer(LY); } } dropPreview(ids[i], LY); }
   LIST_HOLD = false; renderLayerList();
   /* Lớp đã thêm trước đây */
   try {
@@ -5896,7 +5949,7 @@ async function boot() {
   window.__QH.ready = true;
   if (QUAY) quayApply(true);
   setTimeout(() => { for (const L of layers) if (L.visible && L.legUrl) legData(L, true); }, 4000);
-  setTimeout(cachePrune, 20000);
+  setTimeout(() => { window.__QH_PRE = null; cachePrune(); }, 20000);
 }
 // nút Lớp bản đồ (đầu cột công cụ bên phải): bấm để mở/đóng bảng lớp; nút tô màu khi bảng đang mở
 function panelShown() { return window.innerWidth <= 760 ? $('#panel').classList.contains('open') : !document.body.classList.contains('nopanel'); }
@@ -5910,8 +5963,9 @@ window.__QH = { map, layers, identify, STATS, warm: WARM, snap: SNAP, pre: PRE, 
   // dùng khi kiểm tra tự động (tools/qh.py check)
   pending: () => { let n = LOADING; for (const v of PK.values()) if (!v.ok && !v.err) n++; for (const l of layers) if (l.tile) n += l.tile.pend.size; return n; },
   show: (id, v) => { const LY = layers.find(l => l.id === id); if (LY) { setVisible(LY, v !== false); renderLayerList(); } return !!LY; },
+  unload: id => { const LY = layers.find(l => l.id === id); if (LY) unloadLayer(LY); },
   fresh: (resumed, hidAt) => { if (hidAt != null) { HID_AT = hidAt; return; } FC.at = 0; return freshCheck(resumed); },
-  view: (lat, lng, z) => map.setView([lat, lng], z, { animate: false }), base: id => setBase(id), m3: () => M3, m3t: u => m3Tile({ url: u }), vf: (v, o, z, x, y, oz) => (vfWorker(), vfRun(v, o, z, x, y, oz)) };
+  view: (lat, lng, z) => { map.setView([lat, lng], z, { animate: false }); }, base: id => setBase(id), m3: () => M3, m3t: u => m3Tile({ url: u }), vf: (v, o, z, x, y, oz) => (vfWorker(), vfRun(v, o, z, x, y, oz)) };
 // Công cụ dựng sẵn ảnh tổng quan (chỉ chạy khi build, không dùng khi xem)
 if (window.__QH_TILER) window.__QH.tiler = {
   list(id, z) { const LY = layers.find(l => l.id === id), vd = LY.vd, e = vd.extent(); const pts = [[e[0], e[1]], [e[2], e[3]], [e[0], e[3]], [e[2], e[1]]].map(([x, y]) => Geo.toWGS(LY.crs, x + vd.ox, y + vd.oy)); const P = pts.map(([la, ln]) => map.project([la, ln], z).divideBy(256));

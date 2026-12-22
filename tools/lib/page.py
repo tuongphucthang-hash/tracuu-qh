@@ -28,6 +28,8 @@ def build(out=None):
     # Đoạn mã chạy ngay đầu trang (trước khi tải xong ~0,5 MB mã trang):
     #  - tải sẵn chỉ mục các lớp CAD người xem đang BẬT (theo trạng thái lưu trong trình duyệt; lớp tắt chỉ tải khi bật — không tranh đường mạng);
     #  - tải sẵn các ô bản đồ nền (vệ tinh…) của khung nhìn lần trước, để nền hiện ngay khi trang dựng xong.
+    #  - gửi luôn yêu cầu danh sách lớp và tệp khóa (trước đây chờ đọc xong ~0,5 MB mã trang mới gửi).
+    # Kết quả để trong window.__QH_PRE, app.js (preFetch) lấy dùng lại; không dùng <link rel=preload> vì Safari vẫn tải lại lần nữa.
     # Đường dẫn phải trùng hệt đường dẫn trang gọi (chỉ mục kèm ?v= theo khóa lớp; ô nền theo mẫu trong BASES của app.js), không thì tải hai lần.
     try:
         import json as _j
@@ -37,7 +39,8 @@ def build(out=None):
         bases = {m.group(1): [m.group(2), m.group(3) or 'abc', int(m.group(4))]
                  for m in re.finditer(r"\{ id: '(\w+)'[^\n]*?url: '([^']+)'(?:, sub: '(\w+)')?, max: (\d+)", rep['/*APP_JS*/'])}
         js = r"""(function(P,B){var g=function(k){try{var v=localStorage.getItem('tcqh:'+k);return v==null?null:JSON.parse(v)}catch(e){return null}};
-try{P.forEach(function(p){var s=g('lay:'+p[0]);if(s&&s.visible!=null?s.visible:p[2]){var l=document.createElement('link');l.rel='preload';l.as='fetch';l.href=p[1];l.crossOrigin='anonymous';document.head.appendChild(l);}});
+var R=window.__QH_PRE={},q=function(u,o){try{(R[u]=fetch(u,o)).catch(function(){})}catch(e){}};
+try{q('data/layers.json',{cache:'no-cache'});q('data/key.json');P.forEach(function(p){var s=g('lay:'+p[0]);if(s&&s.visible!=null?s.visible:p[2])q(p[1]);});
 var b=B[g('base')||'ghy'],vw=g('view')||{c:[21.0285,105.8542],z:11};if(!b||!vw.c)return;
 var z=Math.max(0,Math.min(b[2],Math.round(vw.z))),sc=Math.pow(2,z-vw.z),n=Math.pow(2,z),S=256*n,x=(vw.c[1]+180)/360*S,sy=Math.sin(vw.c[0]*Math.PI/180),y=(0.5-Math.log((1+sy)/(1-sy))/(4*Math.PI))*S,hx=innerWidth*sc/2,hy=innerHeight*sc/2,T=[];
 for(var i=Math.floor((x-hx)/256);i<=Math.floor((x+hx)/256);i++)for(var j=Math.max(0,Math.floor((y-hy)/256));j<=Math.min(n-1,Math.floor((y+hy)/256));j++){var ii=((i%n)+n)%n;T.push([Math.pow(i+.5-x/256,2)+Math.pow(j+.5-y/256,2),b[0].replace('{s}',b[1][Math.abs(ii+j)%b[1].length]).replace('{x}',ii).replace('{y}',j).replace('{z}',z)]);}

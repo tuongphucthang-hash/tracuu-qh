@@ -113,16 +113,19 @@ def new_key(path):
 
 
 def key_for(rel, cat=None):
-    """Khóa để đọc lại một tệp đã mã hóa: khóa phiên → khóa của lớp (mở bọc, cần mật khẩu) → khóa chính."""
+    """Khóa để đọc lại một tệp đã mã hóa: có mật khẩu thì mở khóa ghi trong danh sách lớp; không thì khóa phiên → khóa chính.
+    (Khóa phiên có thể đã cũ nếu lớp được dựng lại ở phiên làm việc khác, nên chỉ dùng khi không có mật khẩu.)"""
     cat = cat or catalog(); sk = session_keys()
+    def pick(name, wrapped):
+        if master(): return unwrap(wrapped)
+        return Key(base64.b64decode(sk[name])) if name in sk else None
     for c in cat['layers']:
         lg = (c.get('legend') or '').replace('.jpg', '.bin')
-        if rel == lg and c.get('lkey'):
-            return Key(base64.b64decode(sk[lg])) if lg in sk else unwrap(c['lkey'])
+        if rel == lg and c.get('lkey'): return pick(lg, c['lkey'])
+        if rel == c.get('leg') and c.get('legk'): return pick(rel, c['legk'])
     for c in sorted(cat['layers'], key=lambda c: -len(c['dir'])):
         if rel == c['dir'] + '.bin' or rel.startswith(c['dir'] + '/'):
-            if c.get('key'): return Key(base64.b64decode(sk[c['dir']])) if c['dir'] in sk else unwrap(c['key'])
-            return master()
+            return pick(c['dir'], c['key']) if c.get('key') else master()
     return master()
 
 
