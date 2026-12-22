@@ -1897,6 +1897,7 @@ function opbarSync() {
   document.querySelectorAll('#layers .lay').forEach(c => { c.classList.toggle('act', !!L && (c.dataset.id === L.id || (!!c.dataset.set && c.dataset.set === L.set))); const l = layers.find(x => x.id === c.dataset.id), S = c.dataset.set && SETS.get(c.dataset.set); c.classList.toggle('off', l ? !l.visible : S ? !setMembers(S).some(m => m.visible) : false); }); // lớp tắt: thẻ thu gọn
   document.querySelectorAll('#layers > .grp > h4 small[data-n]').forEach(m => { const t = grpNote(m.closest('.grp').querySelectorAll(':scope > .lay:not(.off)').length, +m.dataset.n); if (m.textContent !== t) m.textContent = t; });
   document.querySelectorAll('#layers [data-a=kid]').forEach(b => { const k = layers.find(x => x.id === b.dataset.k); const on = !!k && layOn(k); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  const nOn = document.querySelectorAll('#layers > .grp > .lay:not(.off)').length; $('#layn').textContent = nOn ? nOn + ' đang bật' : ''; $('#layOff').hidden = nOn < 2;
   if (!L) return;
   const v = visUnits(), b = $('#opLay'), nm = unitName(L);
   $('#opLayT').textContent = shortName(nm); b.classList.toggle('one', v.length < 2);
@@ -1955,23 +1956,36 @@ function zoomTo(LY) {
   if (pts.some(p => !isFinite(p[0]) || !isFinite(p[1]))) return;
   map.fitBounds(pts, { padding: [30, 30] });
 }
+/* Mỗi lớp là MỘT dòng: nút bật/tắt + tên. Lớp đang bật thêm hai nút nhỏ: phóng tới, tùy chỉnh. Độ đậm, hatch, chữ, lớp CAD… nằm trong
+   phần tùy chỉnh, chỉ mở một lớp một lúc (TUNE = mã lớp hoặc 'S:'+mã bộ). */
+let TUNE = null;
+const IC_ZOOM = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>';
+const IC_TUNE = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="16" cy="7" r="2.6" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="8" cy="17" r="2.6" fill="none" stroke="currentColor" stroke-width="1.9"/></svg>';
+const GRIP = '<span class="grip" data-drag="u" tabindex="0" role="button" aria-label="Kéo để đưa lớp lên trên hoặc xuống dưới (phím mũi tên lên/xuống)" title="Kéo lên/xuống: lớp ở trên vẽ đè lên lớp ở dưới">⠿</span>';
+const btnZoom = (a, n) => `<button class="ib" data-a="${a}" title="Phóng tới" aria-label="Phóng tới ${esc(n)}">${IC_ZOOM}</button>`;
+const btnTune = (k, n) => `<button class="ib" data-a="tune" aria-expanded="${TUNE === k}" title="Tùy chỉnh: độ đậm, hatch, chữ…" aria-label="Tùy chỉnh ${esc(n)}">${IC_TUNE}</button>`;
+const kidBtn = (k, wide) => `<button class="chip kid${wide ? ' w2' : ''} ${layOn(k) ? 'on' : ''}" data-a="kid" data-k="${esc(k.id)}" aria-pressed="${layOn(k)}" title="${esc(k.sub || k.name)}">${esc(k.short || k.name)}</button>`;
+const opRow = (v, a) => `<div class="op"><b>Độ đậm</b><input type="range" min="0" max="1" step="0.01" value="${v}" data-a="${a}" aria-label="Độ đậm"><span>${Math.round(v * 100)}%</span></div>`;
+const hatchRow = (cur, a) => `<div class="seg" role="group" aria-label="Kiểu hiển thị hatch"><b>Hatch</b>${[['cad', 'Như CAD', 'Như bản vẽ CAD'], ['mix', 'Nhạt + nét', 'Tô nhạt và giữ nét hatch'], ['fill', 'Tô kín', 'Tô kín màu']].map(([m, t, h]) => `<button class="chip ${cur === m ? 'on' : ''}" data-a="${a}" data-m="${m}" aria-pressed="${cur === m}" title="${h}">${t}</button>`).join('')}</div>`;
 function layCard(LY) {
   const kids = layers.filter(k => k.parent === LY.id);
   return `
-    <div class="lay${LY.visible ? '' : ' off'}" data-id="${esc(LY.id)}">
-      <div class="hd"><span class="grip" data-drag="u" tabindex="0" role="button" aria-label="Kéo để đưa lớp lên trên hoặc xuống dưới (phím mũi tên lên/xuống)" title="Kéo lên/xuống: lớp ở trên vẽ đè lên lớp ở dưới">⠿</span><label class="tg" title="Bật/tắt lớp"><input type="checkbox" data-a="vis" ${layOn(LY) ? 'checked' : ''} aria-label="Bật tắt ${esc(LY.name)}"><span></span></label>
-        <div class="nm" title="${esc(LY.sub || '')}">${esc(LY.name)}<small>${esc(LY.sub || '')}</small></div></div>
-      ${kids.length ? `<div class="subl" role="group" aria-label="Lớp kèm theo">${kids.map(k => `<button class="chip kid ${layOn(k) ? 'on' : ''}" data-a="kid" data-k="${esc(k.id)}" aria-pressed="${layOn(k)}" title="${esc(k.sub || '')}">${esc(k.short || k.name)}</button>`).join('')}</div>` : ''}
-      <div class="op">Độ đậm <input type="range" min="0" max="1" step="0.01" value="${LY.opacity}" data-a="op" aria-label="Độ đậm của lớp"><span>${Math.round(LY.opacity * 100)}%</span></div>
-      <div class="acts">
-        <button class="chip" data-a="zoom">Phóng tới</button>
-        ${LY.kind === 'vector' ? `<button class="chip" data-a="cad">Lớp CAD (${LY.vd.layers.length})</button><button class="chip ${LY.showText ? 'on' : ''}" data-a="txt">Chữ</button>` : ''}
-        ${LY.legend || LY.legUrl ? `<button class="chip" data-a="leg">Chú giải</button>` : ''}
-        <button class="chip" data-a="ren">Đổi tên</button>
-        ${LY.builtIn ? '' : `<button class="chip" data-a="del">Xóa</button>`}
+    <div class="lay${LY.visible ? '' : ' off'}${TUNE === LY.id ? ' tune' : ''}" data-id="${esc(LY.id)}">
+      <div class="hd">${GRIP}<label class="tg" title="Bật/tắt lớp"><input type="checkbox" data-a="vis" ${layOn(LY) ? 'checked' : ''} aria-label="Bật tắt ${esc(LY.name)}"><span></span></label>
+        <div class="nm" title="${esc(LY.name + (LY.sub ? ' — ' + LY.sub : ''))}">${esc(LY.name)}<small>${esc(LY.sub || '')}</small></div>${btnZoom('zoom', LY.name)}${btnTune(LY.id, LY.name)}</div>
+      ${kids.length ? `<div class="subl" role="group" aria-label="Lớp kèm theo">${kids.map(k => kidBtn(k)).join('')}</div>` : ''}
+      <div class="adj">
+        ${LY.sub ? `<p class="full">${esc(LY.sub)}</p>` : ''}
+        ${opRow(LY.opacity, 'op')}
+        ${LY.kind === 'vector' && LY.vd.h.pats && LY.vd.h.pats.length ? hatchRow(LY.hatchMode || 'cad', 'hm') : ''}
+        <div class="acts">
+          ${LY.kind === 'vector' ? `<button class="chip ${LY.showText ? 'on' : ''}" data-a="txt" title="Hiện chữ trên bản vẽ">Chữ</button><button class="chip" data-a="cad">Lớp CAD (${LY.vd.layers.length})</button>` : ''}
+          ${LY.legend || LY.legUrl ? `<button class="chip" data-a="leg">Chú giải</button>` : ''}
+          <button class="chip" data-a="ren">Đổi tên</button>
+          ${LY.builtIn ? '' : `<button class="chip" data-a="del">Xóa</button>`}
+        </div>
+        ${LY.kind === 'vector' ? `<div class="cadl" data-cad></div>` : ''}
       </div>
-      ${LY.kind === 'vector' && LY.vd.h.pats && LY.vd.h.pats.length ? `<div class="seg" role="group" aria-label="Kiểu hiển thị hatch"><span>Hatch</span>${[['cad', 'Như CAD'], ['mix', 'Tô nhạt + nét'], ['fill', 'Tô kín']].map(([m, t]) => `<button class="chip ${(LY.hatchMode || 'cad') === m ? 'on' : ''}" data-a="hm" data-m="${m}" aria-pressed="${(LY.hatchMode || 'cad') === m}">${t}</button>`).join('')}</div>` : ''}
-      ${LY.kind === 'vector' ? `<div class="cadl" data-cad></div>` : ''}
     </div>`;
 }
 /* danh sách lớp chia nhóm (trường group trong danh sách lớp); lớp có parent hiện thành nút bật/tắt trong thẻ lớp cha */
@@ -2021,7 +2035,7 @@ function renderLayerList() {
   const fold = new Set(store.get('gfold', []));
   el.innerHTML = G.map(x => {
     const on = x.units.filter(u => (u.S ? setMembers(u.S) : [u.LY]).some(l => l.visible)).length, f = fold.has(x.g);
-    return `<div class="grp${f ? ' fold' : ''}" data-g="${esc(x.g)}"><h4>${G.length > 1 ? '<span class="grip" data-drag="g" tabindex="0" role="button" aria-label="Kéo để đưa cả nhóm lên trên hoặc xuống dưới" title="Kéo lên/xuống cả nhóm">⠿</span>' : ''}<button class="gf" data-gf aria-expanded="${!f}" title="${f ? 'Mở nhóm' : 'Thu gọn nhóm'}"><i>${f ? '▸' : '▾'}</i>${esc(x.g)}<small data-n="${x.units.length}">${grpNote(on, x.units.length)}</small></button></h4>${x.units.map(u => u.S ? setCard(u.S) : layCard(u.LY)).join('')}</div>`;
+    return `<div class="grp${f ? ' fold' : ''}" data-g="${esc(x.g)}"><h4>${G.length > 1 ? '<span class="grip" data-drag="g" tabindex="0" role="button" aria-label="Kéo để đưa cả nhóm lên trên hoặc xuống dưới" title="Kéo lên/xuống cả nhóm">⠿</span>' : ''}<button class="gf" data-gf aria-expanded="${!f}" title="${f ? 'Mở nhóm' : 'Thu gọn nhóm'}"><i></i>${esc(x.g)}<small data-n="${x.units.length}">${grpNote(on, x.units.length)}</small></button></h4>${x.units.map(u => u.S ? setCard(u.S) : layCard(u.LY)).join('')}</div>`;
   }).join('');
   applyOrder(G);
   layFilter();
@@ -2051,6 +2065,14 @@ function layFilter() {
   }
   const none = $('#layqn'); if (none) none.hidden = !q || !!el.querySelector(':scope > .grp:not(.nomatch)');
 }
+// đầu bảng: tắt hết các lớp (có Hoàn tác) và chế độ sắp xếp (hiện tay nắm ⠿ để kéo đổi thứ tự)
+$('#layOff').onclick = () => {
+  if (CMP) cmpOff();
+  const on = layers.filter(layOn), n = visUnits().length; for (const L of on) setVisible(L, false);
+  for (const S of SETS.values()) { const c = setMembers(S).filter(l => on.includes(l)).map(l => l.id); if (c.length) setSave(S, { last: c.length < S.members.length ? c : null }); }
+  renderLayerList(); toastAct(`Đã tắt ${n} lớp.`, 'Hoàn tác', () => { for (const o of on) { const L = layers.find(l => l.id === o.id); if (L && !layOn(L)) setVisible(L, true); } renderLayerList(); }, 8000);
+};
+$('#laySort').onclick = () => { const v = $('#layers').classList.toggle('sorting'); $('#laySort').setAttribute('aria-pressed', v); $('#sortHint').hidden = !v; };
 $('#layq').addEventListener('input', layFilter);
 $('#layq').addEventListener('keydown', e => { if (e.key === 'Escape' && e.target.value) { e.target.value = ''; layFilter(); e.stopPropagation(); } });
 // kéo tay nắm ⠿: thẻ đổi chỗ trong nhóm, tên nhóm đổi chỗ cả nhóm; phím mũi tên lên/xuống khi tay nắm đang được chọn
@@ -2069,7 +2091,8 @@ $('#layq').addEventListener('keydown', e => { if (e.key === 'Escape' && e.target
   }
   function target(y) {   // vị trí chèn theo toạ độ dọc con trỏ
     let to = D.sibs.length;
-    for (let i = 0; i < D.sibs.length; i++) { const r = D.sibs[i].getBoundingClientRect(); if (y < r.top + r.height / 2) { to = i; break; } }
+    for (let i = 0; i < D.sibs.length; i++) { if (i === D.idx) continue; const r = D.sibs[i].getBoundingClientRect();   // bỏ qua thẻ đang kéo (nó đi theo con trỏ)
+      if (y < r.top + r.height / 2) { to = i; break; } }
     return to;
   }
   function mark(to) {
@@ -2124,32 +2147,39 @@ function setApplyTo(LY) {
 }
 function setHasTrien(S) { return setMembers(S).some(L => L.kind !== 'stub' ? L.vd && L.vd.layers.some(l => l.n.startsWith(TRIEN)) : true); }
 function setCard(S) {
-  const M = setMembers(S), on = M.filter(layOn), V = on.filter(l => l.kind === 'vector'), F = V[0] || null, st = setState(S);
+  const M = setMembers(S), on = M.filter(layOn), V = on.filter(l => l.kind === 'vector'), F = V[0] || null, st = setState(S), u = S.unit.toLowerCase();
   const op = F ? F.opacity : (M[0] && M[0].opacity != null ? M[0].opacity : 0.85), hm = F ? (F.hatchMode || 'cad') : 'cad', txt = F ? !!F.showText : true;
-  const sub = on.length ? `Đang bật ${on.length}/${M.length} ${S.unit.toLowerCase()}` : (S.sub || '');
-  const open = SOPEN.has(S.id) ? SOPEN.get(S.id) : on.length > 0;   // nút từng xã/phân khu: mặc định mở khi bộ đang bật, gọn khi tắt
+  const nm = k => String(k.short || k.name), sub = !on.length ? (S.sub || '') : on.length === M.length ? `Cả ${M.length} ${u}` : on.map(nm).join(', ');
+  const open = !!SOPEN.get(S.id), key = 'S:' + S.id;   // bảng chọn xã/phân khu: chỉ mở khi người xem bấm; đang gọn thì dòng dưới tên ghi rõ những xã/phân khu đang bật
+  const len = M.map(k => nm(k).length).sort((a, b) => a - b), c4 = len[len.length >> 1] <= 5;   // tên ngắn (C1, SH-1…) xếp 4 cột, tên xã 3 cột
   return `
-    <div class="lay set${on.length ? '' : ' off'}${open ? ' open' : ''}" data-set="${esc(S.id)}">
-      <div class="hd"><span class="grip" data-drag="u" tabindex="0" role="button" aria-label="Kéo để đưa lớp lên trên hoặc xuống dưới (phím mũi tên lên/xuống)" title="Kéo lên/xuống: lớp ở trên vẽ đè lên lớp ở dưới">⠿</span><label class="tg" title="Bật/tắt cả bộ"><input type="checkbox" data-a="svis" ${on.length ? 'checked' : ''} aria-label="Bật tắt ${esc(S.name)}"><span></span></label>
-        <div class="nm" title="${esc(S.sub || '')}">${esc(S.name)}<small>${esc(sub)}</small></div>
-        <button class="sx" data-a="sopen" aria-expanded="${open}" title="${open ? 'Thu gọn' : 'Chọn từng'} ${esc(S.unit.toLowerCase())}">${on.length ? `${on.length}/${M.length}` : M.length} ${esc(S.unit.toLowerCase())} <i>${open ? '▴' : '▾'}</i></button></div>
-      <div class="subl" role="group" aria-label="${esc(S.unit)}">${M.map(k => `<button class="chip kid ${layOn(k) ? 'on' : ''}" data-a="kid" data-k="${esc(k.id)}" aria-pressed="${layOn(k)}" title="${esc(k.sub || '')}">${esc(k.short || k.name)}</button>`).join('')}</div>
-      <div class="op">Độ đậm <input type="range" min="0" max="1" step="0.01" value="${op}" data-a="sop" aria-label="Độ đậm của bộ lớp"><span>${Math.round(op * 100)}%</span></div>
-      <div class="acts">
-        <button class="chip" data-a="szoom">Phóng tới</button>
-        <button class="chip ${st.trien ? 'on' : ''}" data-a="strien" aria-pressed="${st.trien}" title="Ký hiệu ô đất (mã chức năng, chỉ tiêu) trên bản vẽ">Triện</button>
-        <button class="chip ${txt ? 'on' : ''}" data-a="stxt">Chữ</button>
-        ${M.some(l => l.legend || l.legUrl) ? `<button class="chip" data-a="sleg">Chú giải</button>` : ''}
-        <button class="chip" data-a="sall">Bật tất cả</button>
+    <div class="lay set${on.length ? '' : ' off'}${open ? ' open' : ''}${TUNE === key ? ' tune' : ''}" data-set="${esc(S.id)}">
+      <div class="hd">${GRIP}<label class="tg" title="Bật/tắt cả bộ"><input type="checkbox" data-a="svis" ${on.length ? 'checked' : ''} aria-label="Bật tắt ${esc(S.name)}"><span></span></label>
+        <div class="nm" title="${esc(S.name + (sub ? ' — ' + sub : ''))}">${esc(S.name)}<small>${esc(sub)}</small></div>
+        <button class="sx" data-a="sopen" aria-expanded="${open}" title="${open ? 'Thu gọn' : 'Chọn từng ' + esc(u)}">${on.length ? `${on.length}/${M.length}` : `${M.length} ${esc(u)}`}<i></i></button></div>
+      <div class="pick">
+        <div class="subl${c4 ? ' c4' : ''}" role="group" aria-label="${esc(S.unit)}">${M.map(k => kidBtn(k, nm(k).length > (c4 ? 8 : 12))).join('')}</div>
+        <div class="pbar"><button class="lk" data-a="sall">Chọn tất cả</button><button class="lk" data-a="snone">Bỏ chọn</button><i></i>${btnZoom('szoom', S.name)}${btnTune(key, S.name)}</div>
       </div>
-      <div class="seg" role="group" aria-label="Kiểu hiển thị hatch"><span>Hatch</span>${[['cad', 'Như CAD'], ['mix', 'Tô nhạt + nét'], ['fill', 'Tô kín']].map(([m, t]) => `<button class="chip ${hm === m ? 'on' : ''}" data-a="shm" data-m="${m}" aria-pressed="${hm === m}">${t}</button>`).join('')}</div>
+      <div class="adj">
+        ${opRow(op, 'sop')}
+        ${hatchRow(hm, 'shm')}
+        <div class="acts">
+          <button class="chip ${txt ? 'on' : ''}" data-a="stxt" title="Hiện chữ trên bản vẽ">Chữ</button>
+          <button class="chip ${st.trien ? 'on' : ''}" data-a="strien" aria-pressed="${st.trien}" title="Ký hiệu ô đất (mã chức năng, chỉ tiêu) trên bản vẽ">Triện</button>
+          ${M.some(l => l.legend || l.legUrl) ? `<button class="chip" data-a="sleg">Chú giải</button>` : ''}
+        </div>
+      </div>
     </div>`;
 }
 // bật cả bộ: lớp chưa tải thì tải (song song), xong mới vẽ lại thẻ
-function setShow(S, v) {
-  const M = setMembers(S), st = setState(S), F = M.find(l => l.visible && l.kind === 'vector');
+// tắt bộ thì nhớ các xã/phân khu đang chọn; bật lại bằng nút gạt (back) là về đúng lựa chọn đó, chưa chọn lần nào thì bật cả bộ
+function setShow(S, v, back) {
+  const M = setMembers(S), F = M.find(l => l.visible && l.kind === 'vector');
+  if (!v) { const cur = M.filter(layOn).map(l => l.id); if (cur.length) setSave(S, { last: cur.length < M.length ? cur : null }); }
+  const last = v && back && setState(S).last, only = last && M.some(l => last.includes(l.id)) ? new Set(last) : null;
   for (const L of M) {
-    if (layOn(L) === v) continue;
+    if (layOn(L) === v || (only && !only.has(L.id))) continue;
     if (v && F && L.kind === 'vector') { L.opacity = F.opacity; L.hatchMode = F.hatchMode; L.showText = F.showText; L.gl.setOpacity(L.opacity); }
     setVisible(L, v);
   }
@@ -2166,8 +2196,9 @@ function setZoom(S) {
 }
 function setClick(S, a, btn, card) {
   const M = setMembers(S);
-  if (a === 'sopen') { const o = !card.classList.contains('open'); SOPEN.set(S.id, o); card.classList.toggle('open', o); btn.setAttribute('aria-expanded', o); btn.querySelector('i').textContent = o ? '▴' : '▾'; return; }
+  if (a === 'sopen') { const o = !card.classList.contains('open'); SOPEN.set(S.id, o); card.classList.toggle('open', o); card.querySelector('.sx').setAttribute('aria-expanded', o); if (o) card.scrollIntoView({ block: 'nearest' }); return; }
   if (a === 'szoom') setZoom(S);
+  if (a === 'snone') setShow(S, false);
   if (a === 'sall') setShow(S, true);
   if (a === 'strien') {
     const on = !setState(S).trien; setSave(S, { trien: on }); btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', on);
@@ -2187,7 +2218,7 @@ $('#layers').addEventListener('input', e => {
 });
 $('#layers').addEventListener('change', e => {
   const card = e.target.closest('.lay'); if (!card) return;
-  if (card.dataset.set) { const S = SETS.get(card.dataset.set); if (S && e.target.dataset.a === 'svis') setShow(S, e.target.checked); return; }
+  if (card.dataset.set) { const S = SETS.get(card.dataset.set); if (S && e.target.dataset.a === 'svis') setShow(S, e.target.checked, true); return; }
   const LY = layers.find(l => l.id === card.dataset.id);
   const a = e.target.dataset.a;
   if (a === 'vis') setVisible(LY, e.target.checked);
@@ -2197,15 +2228,30 @@ $('#layers').addEventListener('change', e => {
 function afterCadChange(LY, card, refill) { clearTimeout(LY._rd); LY._rd = setTimeout(() => LY.gl.redraw(), 150); saveLayerState(LY); if (refill) { const box = card.querySelector('[data-cad]'); fillCad(LY, box, (box.querySelector('input[type=search]') || {}).value || ''); } }
 $('#layers').addEventListener('click', e => {
   const gf = e.target.closest('[data-gf]');
-  if (gf) { const g = gf.closest('.grp'), f = !g.classList.contains('fold'), F = new Set(store.get('gfold', [])); f ? F.add(g.dataset.g) : F.delete(g.dataset.g); store.set('gfold', [...F]); g.classList.toggle('fold', f); gf.setAttribute('aria-expanded', !f); gf.querySelector('i').textContent = f ? '▸' : '▾'; gf.title = f ? 'Mở nhóm' : 'Thu gọn nhóm'; return; }
-  const nm = e.target.closest('.lay .nm'); if (nm) { const L = layers.find(l => l.id === nm.closest('.lay').dataset.id); if (L && L.visible) setAct(L); }
+  if (gf) { const g = gf.closest('.grp'), f = !g.classList.contains('fold'), F = new Set(store.get('gfold', [])); f ? F.add(g.dataset.g) : F.delete(g.dataset.g); store.set('gfold', [...F]); g.classList.toggle('fold', f); gf.setAttribute('aria-expanded', !f); gf.title = f ? 'Mở nhóm' : 'Thu gọn nhóm'; return; }
+  // bấm vào tên: bộ lớp → mở bảng chọn; lớp đang tắt → bật; lớp đang bật → chọn làm lớp đang chỉnh độ đậm
+  const nm = e.target.closest('.lay .nm');
+  if (nm) {
+    const c = nm.closest('.lay'), S = c.dataset.set && SETS.get(c.dataset.set), L = layers.find(l => l.id === c.dataset.id);
+    if (S) setClick(S, 'sopen', nm, c); else if (L && layOn(L)) { if (L.visible) setAct(L); } else if (L) { setVisible(L, true); renderLayerList(); }
+    return;
+  }
   const btn = e.target.closest('button'); if (!btn) return;
   const card = btn.closest('.lay'); const LY = layers.find(l => l.id === card.dataset.id); const a = btn.dataset.a;
+  if (a === 'tune') {   // mở phần tùy chỉnh của lớp này, đóng của lớp khác
+    const k = card.dataset.set ? 'S:' + card.dataset.set : card.dataset.id; TUNE = TUNE === k ? null : k;
+    document.querySelectorAll('#layers .lay').forEach(c => { const o = TUNE && c === card; c.classList.toggle('tune', !!o); const b = c.querySelector('[data-a=tune]'); if (b) b.setAttribute('aria-expanded', !!o); });
+    if (TUNE) { const A = LY || setMembers(SETS.get(card.dataset.set)).find(l => l.visible); if (A && A.visible) setAct(A); card.querySelector('.adj').scrollIntoView({ block: 'nearest' }); }
+    return;
+  }
+  if (a === 'zoom' || a === 'szoom') $('#panel').classList.remove('open');   // điện thoại: đóng bảng để thấy chỗ vừa phóng tới (máy tính không dùng lớp 'open')
   if (a === 'kid') {
     const K = layers.find(l => l.id === btn.dataset.k); if (!K) return;
     const S = setOf(K), F = S && setMembers(S).find(l => l.visible && l.kind === 'vector' && l !== K);
     if (F && !K.visible && K.kind === 'vector') { K.opacity = F.opacity; K.hatchMode = F.hatchMode; K.showText = F.showText; K.gl.setOpacity(K.opacity); }
-    setVisible(K, !layOn(K)); if (S || K.kind === 'stub') renderLayerList(); return;
+    const was = layOn(K); setVisible(K, !was);
+    if (S && was && !setMembers(S).some(layOn)) setSave(S, { last: [K.id] });
+    if (S || K.kind === 'stub') renderLayerList(); return;
   }
   if (card.dataset.set) { const S = SETS.get(card.dataset.set); if (S) setClick(S, a, btn, card); return; }
   if (a === 'zoom') zoomTo(LY);

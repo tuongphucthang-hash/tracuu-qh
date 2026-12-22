@@ -32,19 +32,20 @@
 </div>
 
 <aside id="panel" aria-label="Lớp bản đồ">
-  <header><h2>Lớp bản đồ</h2><button class="x" id="panelClose" aria-label="Đóng">×</button></header>
+  <header><h2>Lớp bản đồ <small id="layn"></small></h2><button class="lk" id="layOff" title="Tắt tất cả lớp đang bật" hidden>Tắt hết</button><button class="ib" id="laySort" aria-pressed="false" title="Sắp xếp thứ tự lớp" aria-label="Sắp xếp thứ tự lớp"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v16M8 4L4.5 7.5M8 4l3.5 3.5M16 20V4M16 20l-3.5-3.5M16 20l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button class="x" id="panelClose" aria-label="Đóng">×</button></header>
   <div class="scroll">
     <section>
       <input type="search" id="layq" placeholder="Tìm lớp, xã, phân khu…" aria-label="Tìm lớp theo tên" autocomplete="off"><p class="hint" id="layqn" hidden>Không có lớp nào khớp.</p>
+      <p class="hint" id="sortHint" hidden>Kéo ⠿ để đổi chỗ. Lớp ở trên vẽ đè lên lớp ở dưới. Bấm lại nút sắp xếp khi xong.</p>
       <div id="layers"></div>
       <button class="add" id="btnAdd">+ Thêm lớp KMZ, KML, DXF, DWG</button>
       <input type="file" id="file" multiple accept=".kmz,.kml,.dxf,.dwg" hidden>
-      <p class="hint">Có thể kéo thả file vào bản đồ. Lớp thêm được lưu lại trong trình duyệt này cho lần mở sau.</p>
     </section>
-    <section class="note">
+    <details class="note"><summary>Ghi chú sử dụng</summary>
+      <p>Có thể kéo thả file KMZ, KML, DXF, DWG vào bản đồ. Lớp thêm được lưu lại trong trình duyệt này cho lần mở sau.</p>
       <p>Bấm vào bản đồ để tra cứu loại đất, lớp CAD và diện tích ô tại điểm đó. Tọa độ VN-2000 tính theo kinh tuyến trục 105°00', múi 3°.</p>
       <p>Tên loại đất hiển thị được đọc từ tên lớp CAD; luôn kèm tên lớp gốc để đối chiếu.</p>
-    </section>
+    </details>
   </div>
 </aside>
 
