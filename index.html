@@ -1994,7 +1994,7 @@ body.quay .leaflet-control-container{display:none!important}
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
 </script>
-<script>window.QH_ENV='host';window.QH_BUILD={"h": "82c8636def5c", "t": 1797734098};</script>
+<script>window.QH_ENV='host';window.QH_BUILD={"h": "0aa688e95f49", "t": 1797911171};</script>
 <script>
 {
 'use strict';
@@ -5304,14 +5304,14 @@ async function shotAsk(bb) {
   if (!lv.length) { toast('Vùng chọn quá lớn, thu nhỏ vùng hoặc phóng gần hơn rồi chọn lại.', 5000); if (sel) sel.box.style.display = 'none'; return; }
   // mặc định: mức nét nhất không quá ~25 triệu điểm ảnh (máy tính) / 12 triệu (điện thoại)
   const lim = MOBILE ? 12e6 : 25e6; let def = lv[0]; for (const o of lv) if (o.w * o.h <= lim) def = o;
-  const pick = { z: def.z, f: 'jpg', deco: true, bb };
+  const pick = { z: def.z, f: 'jpg', deco: false, bb };
   const fm = m => m >= 1 ? m.toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' m' : Math.round(m * 100) + ' cm';
   const km = (() => { const nw = bb.getNorthWest(), w = nw.distanceTo(bb.getNorthEast()), h = nw.distanceTo(bb.getSouthWest()), f = v => v >= 1000 ? (v / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' km' : Math.round(v) + ' m'; return f(w) + ' × ' + f(h); })();
   const chip = o => `<button type="button" class="chip${o === def ? ' on' : ''}" data-z="${o.z}">${o.n ? 'Gấp ' + 2 ** o.n : 'Như màn hình'}<small>${o.w} × ${o.h} · ${fm(o.mpp)}/điểm</small></button>`;
   const ok = await dialog(`<h3>Xuất ảnh vùng đã chọn</h3><p>Vùng ${km}. Ảnh được dựng lại từ dữ liệu gốc ở mức chi tiết đã chọn, gồm bản đồ nền và các lớp quy hoạch đang bật, đúng độ đậm.</p>
     <label>Mức chi tiết</label><div class="shot-o" id="shK">${lv.map(chip).join('')}</div>
     <label>Định dạng</label><div class="shot-o" id="shF"><button type="button" class="chip on" data-f="jpg">JPG<small>nhẹ, hợp chèn văn bản</small></button><button type="button" class="chip" data-f="png">PNG<small>nét nhất, file nặng</small></button></div>
-    <label class="ck"><input type="checkbox" id="shD" checked> Kèm thước tỉ lệ, hướng Bắc và nguồn</label>
+    <label class="ck"><input type="checkbox" id="shD"> Kèm thước tỉ lệ, hướng Bắc và nguồn</label>
     <div class="row2"><button data-r="x">Chọn lại</button><button class="pri" data-r="ok">Xuất ảnh</button></div>`,
     { value: () => Object.assign(pick, { deco: $('#shD').checked }),
       mount: box => box.addEventListener('click', e => { const c = e.target.closest('.chip'); if (!c) return;
