@@ -2100,7 +2100,7 @@ body.quay .leaflet-control-container{display:none!important}
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
 </script>
-<script>window.QH_ENV='host';window.QH_BUILD={"h": "721ff42dee33", "t": 1798019455};</script>
+<script>window.QH_ENV='host';window.QH_BUILD={"h": "0cc441c8fe92", "t": 1798020383};</script>
 <script>
 {
 'use strict';
@@ -2555,6 +2555,18 @@ const SNAP = { el: null, tl: null, z0: 0, tm: 0, panes: [], live: false, hold: n
 // (vòng ngoài lấy từ nền rộng độ phân giải thấp đã dựng sẵn — không phải tải thêm ô; giữa khung là các ô nét)
 const SNAP_M = matchMedia('(pointer:coarse)').matches ? 0 : (DPR > 1.5 ? 160 : 288);
 // how: 'drag' kéo (chỉ dùng nền rộng đã dựng sẵn) · 'in' phóng to (không cần nền rộng) · 'out' thu nhỏ (dựng nhanh nếu chưa có sẵn)
+/* Kho canvas lớn cho ảnh chụp và nền rộng: tạo canvas mới thì lần vẽ đầu tiên phải chờ card đồ họa cấp phát 15–35 ms (đo trên máy thật),
+   mỗi lần zoom một lần khựng → dùng xong cất lại để dùng tiếp (giữ tối đa 2 cái mỗi cỡ, đổi cỡ cửa sổ thì bỏ cái cũ). */
+const CVP = [];
+function cvTake(w, h) {
+  const i = CVP.findIndex(c => c.width === w && c.height === h), cv = i >= 0 ? CVP.splice(i, 1)[0] : document.createElement('canvas');
+  if (i < 0) { cv.width = w; cv.height = h; } else { const g = cv.getContext('2d'); g.globalAlpha = 1; g.clearRect(0, 0, w, h); }
+  cv.style.cssText = ''; return cv;
+}
+function cvGive(cv) {
+  if (!cv || !cv.width || CVP.includes(cv)) return; if (COARSE || SAFE || CVP.filter(c => c.width === cv.width && c.height === cv.height).length >= 2) { cv.width = cv.height = 0; return; }
+  CVP.push(cv); if (CVP.length > 4) { const o = CVP.shift(); o.width = o.height = 0; }
+}
 // chạy một hàm sinh (function*) từng đoạn ngắn ms mili giây, xen giữa các khung hình; ok() trả false thì bỏ
 function runSliced(it, ms, ok, done, stop) {
   const step = () => { if (!ok()) { stop && stop(); return; } const t = performance.now(); do { if (it.next().done) { done && done(); return; } } while (performance.now() - t < ms); setTimeout(step, 8); };
@@ -2562,9 +2574,9 @@ function runSliced(it, ms, ok, done, stop) {
 }
 function snapDraw(m, bk) { const o = {}; for (const _ of snapDrawG(m, bk, o)) void _; return o.cv; }
 function* snapDrawG(m, bk, out) { // ghép các ô đang có (nền + quy hoạch) của khung nhìn, thêm vòng ngoài m px, vào một canvas
-  const sz = map.getSize(), cr0 = map.getContainer().getBoundingClientRect(), cv = document.createElement('canvas');
+  const sz = map.getSize(), cr0 = map.getContainer().getBoundingClientRect(), cv = cvTake(Math.round((sz.x + 2 * m) * DPR), Math.round((sz.y + 2 * m) * DPR));
   const cr = { left: cr0.left - m, top: cr0.top - m, right: cr0.right + m, bottom: cr0.bottom + m };
-  cv.width = Math.round((sz.x + 2 * m) * DPR); cv.height = Math.round((sz.y + 2 * m) * DPR); cv.style.width = (sz.x + 2 * m) + 'px'; cv.style.height = (sz.y + 2 * m) + 'px';
+  out.cv = cv; cv.style.width = (sz.x + 2 * m) + 'px'; cv.style.height = (sz.y + 2 * m) + 'px';
   cv.style.position = 'absolute'; cv.style.left = cv.style.top = '0'; cv.style.transformOrigin = '0 0';
   const g = cv.getContext('2d'), gl = [];
   if (bk && m) { // vòng ngoài: chép từ nền rộng (chỉ phần ngoài khung nhìn, giữa khung để các ô nét vẽ)
@@ -2584,7 +2596,6 @@ function* snapDrawG(m, bk, out) { // ghép các ô đang có (nền + quy hoạc
   }
   yield;
   for (const o of ops) { g.globalAlpha = o[1]; try { g.drawImage(o[0], o[2], o[3], o[4], o[5]); } catch (e) { /* ô hỏng: bỏ qua */ } yield; }
-  out.cv = cv;
 }
 /* Ảnh chụp dựng sẵn lúc rảnh (máy tính): vừa cuộn là phóng ngay, không phải ghép cả trăm ô ở khung hình đầu tiên (trước đây khựng 50–140 ms).
    Còn dùng được khi khung nhìn, các lớp, độ đậm không đổi và không có ô nào vừa vẽ thêm (TV: đếm ô vẽ xong). */
@@ -2592,6 +2603,7 @@ let TV = 0;
 const snapGrids = f => { const a = []; map.eachLayer(l => { if (l instanceof L.GridLayer && f(l)) a.push(l); }); return a; };
 function snapPreOk() { const c = PRE.snap; if (!c || c.tv !== TV || c.z !== map.getZoom() || c.sig !== bdSig()) return false; const p = map.getPixelBounds().min; return Math.abs(p.x - c.px) < 0.5 && Math.abs(p.y - c.py) < 0.5; }
 let snapPreT = 0;
+function snapPreDrop() { if (PRE.snap) cvGive(PRE.snap.cv); PRE.snap = null; }
 function snapPreSoon(ms, n) {
   if (COARSE || SAFE) return; clearTimeout(snapPreT);
   snapPreT = setTimeout(() => {
@@ -2599,7 +2611,7 @@ function snapPreSoon(ms, n) {
     if (snapGrids(l => l._loading).length) { if (n < 12) snapPreSoon(300, n + 1); return; }
     const p = map.getPixelBounds().min, c = { tv: TV, z: map.getZoom(), sig: bdSig(), px: p.x, py: p.y }, o = {};
     const same = () => { if (map._qhWheel || SNAP.el || map._animatingZoom || c.tv !== TV || c.z !== map.getZoom()) return false; const q = map.getPixelBounds().min; return Math.abs(q.x - c.px) < 0.5 && Math.abs(q.y - c.py) < 0.5; };
-    runSliced(snapDrawG(0, null, o), 5, same, () => { c.cv = o.cv; PRE.snap = c; }, () => { if (n < 12) snapPreSoon(300, n + 1); });
+    runSliced(snapDrawG(0, null, o), 5, same, () => { snapPreDrop(); c.cv = o.cv; PRE.snap = c; }, () => { cvGive(o.cv); if (n < 12) snapPreSoon(300, n + 1); });
   }, ms);
 }
 map.on('moveend', () => snapPreSoon(250, 0));
@@ -2622,11 +2634,11 @@ function snapTake(how, lazy) {
     else if (preOk()) { bk = PRE.box; PRE.box = null; SNAP._pre = true; } // chưa dựng sẵn: ghép dần sau, trong lúc phóng (không để khựng lúc bắt đầu)
     const ready = !m && snapPreOk(), at = { tl: map.containerPointToLatLng([-m, -m]), z0: map.getZoom(), c: map.getCenter() };
     if (!ready && lazy) {
-      PRE.snap = null; const o = {}, it = snapDrawG(0, null, o), tok = SNAP.wait = {}; it.next();
-      runSliced(it, 5, () => SNAP.wait === tok && map._qhWheel, () => { SNAP.wait = null; snapMount(o.cv, bk, 0, sz, how, at); }, () => { if (SNAP.wait === tok) SNAP.wait = null; bdFree(bk); });
+      snapPreDrop(); const o = {}, it = snapDrawG(0, null, o), tok = SNAP.wait = {}; it.next();
+      runSliced(it, 5, () => SNAP.wait === tok && map._qhWheel, () => { SNAP.wait = null; snapMount(o.cv, bk, 0, sz, how, at); }, () => { if (SNAP.wait === tok) SNAP.wait = null; cvGive(o.cv); bdDrop(bk); });
       STATS.snapMs = Math.round(performance.now() - t0); return;
     }
-    const cv = ready ? PRE.snap.cv : snapDraw(m, bk); PRE.snap = null;
+    let cv; if (ready) { cv = PRE.snap.cv; PRE.snap = null; } else { snapPreDrop(); cv = snapDraw(m, bk); }
     snapMount(cv, bk, m, sz, how, at); STATS.snapMs = Math.round(performance.now() - t0);
   } catch (e) { console.warn(e); snapDrop(); }
 }
@@ -2634,12 +2646,12 @@ function snapMount(cv, bk, m, sz, how, at) { // đưa ảnh chụp lên bản đ
   try {
     const wr = document.createElement('div'); wr.style.cssText = 'position:absolute;left:0;top:0;transform-origin:0 0';
     if (bk) { bk.style.left = (-1.5 * sz.x + m) + 'px'; bk.style.top = (-1.5 * sz.y + m) + 'px'; }
-    SNAP.back = bk; if (bk) wr.appendChild(bk); wr.appendChild(cv); SNAP.cv = cv;
+    SNAP.back = bk; SNAP.thin = false; if (bk) wr.appendChild(bk); wr.appendChild(cv); SNAP.cv = cv;
     SNAP.el = wr; SNAP.tl = at.tl; SNAP.z0 = at.z0;
     map.getPane('snap').style.zIndex = 360; map.getPane('snap').appendChild(wr); snapPos(); SNAP.live = true;
     // kéo: lớp nền vẫn hiện bên dưới ảnh chụp và gắn ô vùng mới ngay trong lúc kéo (ngoài mép ảnh chụp không còn trắng)
     SNAP.panes = how === 'drag' ? [map.getPane('plan')] : [map.getPane('tilePane'), map.getPane('plan')]; for (const p of SNAP.panes) p.style.visibility = 'hidden';
-    if (how === 'out' && !bk) { const el = SNAP.el, b = snapBackdrop(sz, false, at); if (b) runSliced(b._run(), 5, () => SNAP.el === el && (SNAP.live || SNAP.hold), () => { SNAP.back = b; b.style.left = -1.5 * sz.x + 'px'; b.style.top = -1.5 * sz.y + 'px'; el.insertBefore(b, el.firstChild); if (SNAP.live && SNAP.panes.length > 1) for (const p of SNAP.panes) p.style.visibility = 'hidden'; if (!SNAP.anim) snapPos(); else b.style.display = ''; }); }
+    if (how === 'out' && !bk) { const el = SNAP.el, b = snapBackdrop(sz, false, at); if (b) runSliced(b._run(), 5, () => SNAP.el === el && (SNAP.live || SNAP.hold), () => { SNAP.back = b; SNAP.thin = true; b.style.left = -1.5 * sz.x + 'px'; b.style.top = -1.5 * sz.y + 'px'; el.insertBefore(b, el.firstChild); if (!SNAP.anim) snapPos(); else b.style.display = ''; }, () => bdDrop(b)); }
   } catch (e) { console.warn(e); snapDrop(); }
 }
 function snapPos() { if (SNAP.el) snapXf(map.latLngToLayerPoint(SNAP.tl), map.getZoomScale(map.getZoom(), SNAP.z0)); }
@@ -2647,7 +2659,8 @@ function snapPos() { if (SNAP.el) snapXf(map.latLngToLayerPoint(SNAP.tl), map.ge
 function snapXf(p, k) {
   L.DomUtil.setTransform(SNAP.el, p, k);
   if (SNAP.back) SNAP.back.style.display = k < 0.97 ? '' : 'none';
-  else if (SNAP.live && k < 0.97 && SNAP.panes.length > 1) map.getPane('tilePane').style.visibility = '';
+  // nền rộng ghép vội (thin) chưa có ảnh nền: để lớp nền thật hiện bên dưới
+  if ((!SNAP.back || SNAP.thin) && SNAP.live && k < 0.97 && SNAP.panes.length > 1) map.getPane('tilePane').style.visibility = '';
 }
 /* Nền rộng cho lúc thu nhỏ: vùng gấp 4 khung nhìn, độ phân giải thấp, ghép từ ô bậc thấp hơn 1–2 bậc (ô quy hoạch đã vẽ sẵn trong
    bộ nhớ đệm hoặc gói ảnh tổng quan, ô nền tải lại — thường đã có trong bộ nhớ trình duyệt) và bản sao ảnh chụp ở giữa.
@@ -2662,7 +2675,7 @@ function snapBackdrop(sz, wait, at) {   // at: khung nhìn lúc chụp (bản đ
   if (!lv.length) return null;
   const W = sz.x * 4, H = sz.y * 4, f = Math.min(DPR / 3, Math.sqrt((wait ? 2.2e6 : 1.1e6) / (W * H))), pb = at ? map.getPixelBounds(c, z0) : map.getPixelBounds(), ox = pb.min.x - sz.x * 1.5, oy = pb.min.y - sz.y * 1.5;
   const box = document.createElement('div'); box.style.cssText = `position:absolute;left:${-sz.x * 1.5}px;top:${-sz.y * 1.5}px;width:${W}px;height:${H}px;display:none`;
-  const cv = document.createElement('canvas'); cv.width = Math.round(W * f); cv.height = Math.round(H * f); cv.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${H}px`; box.appendChild(cv);
+  const cv = cvTake(Math.round(W * f), Math.round(H * f)); cv.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${H}px`; box.appendChild(cv);
   const gp = cv.getContext('2d'), base = [], items = [], waits = []; gp.imageSmoothingQuality = 'low';   // ảnh tạm chỉ hiện lúc thu nhỏ: thu nhanh, đỡ khựng (kiểu 'high' tốn gấp đôi)
   box._f = f; box._sz = sz; box._items = items;
   const tiles = zb => { const b = map.getPixelBounds(c, zb), n = 2 ** zb, out = [];
@@ -2714,16 +2727,17 @@ function snapBackdrop(sz, wait, at) {   // at: khung nhìn lúc chụp (bản đ
     box._done = true; bdFree(box); base.length = 0; return box;   // ghép xong: bỏ ngay các ảnh đã giải mã (vài chục MB)
   });
 }
+function bdDrop(box) { if (!box) return; bdFree(box); cvGive(box.firstChild); }   // bỏ hẳn nền rộng: trả ảnh đã giải mã và cất canvas lại
 function bdFree(box) { if (box && box._items) for (const it of box._items) if (it.b && !it.tc) { it.b.close && it.b.close(); it.b = null; } }
 // dựng sẵn nền rộng khi đã rảnh hẳn (vẽ sẵn xong)
 // part: dựng sớm (vẽ sẵn chưa xong, dùng tạm những gì đã có); khi vẽ sẵn xong dựng lại bản đủ
 function bdPrebuild(part) {
   if (COARSE || PRE.busy || SNAP.el || CMP || (M3.on && M3.map)) return;
   const gen = WARM.gen, sig = bdSig(); if (preOk() && (part || !PRE.part)) return;
-  bdFree(PRE.box); PRE.box = null; PRE.busy = true;
+  bdDrop(PRE.box); PRE.box = null; PRE.busy = true;
   const p = snapBackdrop(map.getSize(), true);
   if (!p) { PRE.busy = false; return; }
-  p.then(box => { PRE.busy = false; if (gen !== WARM.gen || sig !== bdSig()) { bdFree(box); return; } const p0 = map.getPixelBounds().min; PRE.box = box; PRE.gen = gen; PRE.sig = sig; PRE.part = !!part; PRE.z = map.getZoom(); PRE.px = p0.x; PRE.py = p0.y; }, () => { PRE.busy = false; });
+  p.then(box => { PRE.busy = false; if (gen !== WARM.gen || sig !== bdSig()) { bdDrop(box); return; } const p0 = map.getPixelBounds().min; PRE.box = box; PRE.gen = gen; PRE.sig = sig; PRE.part = !!part; PRE.z = map.getZoom(); PRE.px = p0.x; PRE.py = p0.y; }, () => { PRE.busy = false; });
 }
 map.on('zoom viewreset', snapPos);
 // zoom có hoạt cảnh (nút +/−, nhấp đúp, bàn phím): cũng phóng ảnh chụp thay cho các lớp ô (không áp cho chụm 2 ngón trên điện thoại)
@@ -2736,9 +2750,10 @@ map.on('zoomanim', e => {
 map.on('zoomend', () => { if (SNAP.anim) { SNAP.anim = false; snapRelease(true); } });
 function snapDrop(now) {
   SNAP.hold = null;  clearTimeout(SNAP.tm); for (const p of SNAP.panes) p.style.visibility = ''; SNAP.panes = []; SNAP.live = false;
-  const el = SNAP.el, bk = SNAP.back; SNAP.el = null; SNAP.back = null; SNAP.cv = null;
-  bdFree(bk); snapPreSoon(60, 0);
-  if (el) { if (now) el.remove(); else requestAnimationFrame(() => el.remove()); }
+  const el = SNAP.el, bk = SNAP.back, cv = SNAP.cv; SNAP.el = null; SNAP.back = null; SNAP.cv = null;
+  snapPreSoon(60, 0);
+  const rm = () => { el.remove(); cvGive(cv); bdDrop(bk); };
+  if (el) { if (now) rm(); else requestAnimationFrame(rm); } else bdDrop(bk);
 }
 /* Dừng tay: giữ nguyên ảnh chụp trên cùng cho tới khi ô bậc mới vẽ đủ rồi thay một lần — không còn cảnh từng ô nhảy vào, chỗ nét chỗ mờ,
    và trong lúc chờ mỗi khung hình chỉ phải ghép 1 hình. Quá 0,32 s chưa đủ (mạng chậm, nhiều lớp) thì hiện dần như cũ. Cuộn tiếp trong lúc chờ: xem snapTake. */
@@ -2997,9 +3012,13 @@ const BR = !WKIT && typeof OffscreenCanvas !== 'undefined' && typeof ImageBitmap
 function showBmp(j, bmp) { if (j.dead) { bmp.close && bmp.close(); return; } if (j.m3 || j.cap) { if (j.bmp && j.bmp.close) j.bmp.close(); j.bmp = bmp; return; } try { j.t.getContext('bitmaprenderer').transferFromImageBitmap(bmp); } catch (e) { /* ô đã gỡ */ } }
 /* Ô vừa gỡ khỏi bản đồ: trả bộ nhớ ngay (mỗi ô 1 MB trên điện thoại). Để trình duyệt tự dọn thì Safari giữ rất lâu,
    kéo vài lượt là dồn thêm hàng trăm MB rồi tắt trang. */
-function tileFree(t) {
-  if (!t || t.tagName !== 'CANVAS') return;
-  setTimeout(() => { try { const c = BR && t.getContext('bitmaprenderer'); if (c) c.transferFromImageBitmap(null); } catch (e) { /* trình duyệt cũ */ } t.width = t.height = 0; }, 0);
+const TFQ = []; let tfBusy = false;
+function tileFree(t) {   // đổi bậc zoom một lần gỡ vài trăm ô: gom lại, mỗi lượt làm tối đa 3 ms
+  if (!t || t.tagName !== 'CANVAS') return; TFQ.push(t); if (tfBusy) return; tfBusy = true;
+  const run = () => { const t0 = performance.now();
+    while (TFQ.length && performance.now() - t0 < 3) { const c = TFQ.pop(); try { const x = BR && c.getContext('bitmaprenderer'); if (x) x.transferFromImageBitmap(null); } catch (e) { /* trình duyệt cũ */ } c.width = c.height = 0; }
+    if (TFQ.length) setTimeout(run, COARSE ? 0 : 16); else tfBusy = false; };
+  setTimeout(run, COARSE ? 0 : 60);
 }
 function runJob(j) {
   const LY = j.g._qh; const t0 = performance.now();
@@ -3281,7 +3300,7 @@ function vwMain() {
   const D = {};
   // dùng lại một khung vẽ cho mọi ô (tạo khung mới cho từng ô thì Safari giữ lại khung cũ rất lâu, dồn hàng trăm MB); đặt lại cỡ là xóa sạch hình và trạng thái vẽ
   let CV = null; const canvas = w => { if (CV) CV.width = CV.height = w; else CV = new OffscreenCanvas(w, w); return CV; };
-  const ctx2d = (cv, px) => cv.getContext('2d', px || self.CPUD ? { willReadFrequently: true } : undefined);
+  const ctx2d = (cv, px) => cv.getContext('2d', px ? { willReadFrequently: true } : undefined);
   self.onmessage = e => {
     const m = e.data;
     if (m.t === 'init') { const v = m.vd; for (const k of ['idxP', 'idxL', 'idxT']) Object.setPrototypeOf(v[k], RIndex.prototype); if (!v.C) v.C = new Float32Array(v.Clen); D[m.id] = v; self.postMessage({ t: 'ready', id: m.id }); }
@@ -3355,10 +3374,12 @@ function drawPyr(ctx, R, T, S, list, bms) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (R.opaque) whiteToAlpha(ctx);
 }
-const CPUD = sessionStorage.getItem('tcqh:cpud') === '1';
+/* Máy tính: luồng phụ vẽ ô bằng CPU (canvas không tăng tốc). Đo trên máy thật (RTX 3060 Ti, 12 luồng CPU, 12/2026): vẽ bằng card đồ họa thì hàng nghìn nét,
+   hatch dồn vào đúng chỗ trình duyệt dùng để ghép hình lên màn hình → màn hình đứng 260–660 ms mỗi lần đổi bậc zoom; vẽ bằng CPU còn 20–40 ms, ô ra cũng nhanh hơn. */
+const CPUD = !COARSE;
 function vwSource() {
   const fns = [ckDecode, hilbert, RIndex, rgba, hex, lum, canvasDash, drawVector, buildSym, patTint, famCanvas, drawPattern, drawPatternLines, lblPick, vongPick, drawTexts, dotOnly, rbGet, rbUnpin, rbTrim, drawPyr, whiteToAlpha];
-  return `'use strict';self.CPUD=${CPUD};const DPR=${DPR},PAT_MIN=${PAT_MIN},PAT_LW=${PAT_LW},PATC=new Map(),SANS=${JSON.stringify(SANS)},SERIF=${JSON.stringify(SERIF)};const colCache=new Map(),RB={m:new Map(),px:0,max:16e6};\n` + fns.map(f => f.toString()).join('\n') + `\n(${vwMain.toString()})();`;
+  return `'use strict';${CPUD ? "{const g=OffscreenCanvas.prototype.getContext;OffscreenCanvas.prototype.getContext=function(t,o){return g.call(this,t,t==='2d'?Object.assign({willReadFrequently:true},o):o)}}" : ''}const DPR=${DPR},PAT_MIN=${PAT_MIN},PAT_LW=${PAT_LW},PATC=new Map(),SANS=${JSON.stringify(SANS)},SERIF=${JSON.stringify(SERIF)};const colCache=new Map(),RB={m:new Map(),px:0,max:16e6};\n` + fns.map(f => f.toString()).join('\n') + `\n(${vwMain.toString()})();`;
 }
 function vwInit() {
   try {
