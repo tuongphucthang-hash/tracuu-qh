@@ -57,4 +57,4 @@ Máy dựng không gọi được lệnh ghi của GitHub API (cần mã của c
 - Lớp ảnh (KMZ ảnh phủ) chưa đăng được từ đây.
 - Chưa sắp lại thứ tự lớp trong bộ (lớp mới vào cuối bộ).
 - Bản vẽ rất nặng: muốn tự đăng được thì phải viết phần chia gói theo vùng (tile v2 của `tools/lib/cad.py`) bằng JavaScript.
-- Kho đang khoảng 0,9 GB lịch sử (trang ~290 MB): mỗi lần đăng lớp thêm vài MB. Dọn lịch sử cần anh Thắng đồng ý rõ ràng (xem kỹ năng cap-nhat-tra-cuu-qh).
+- Lịch sử kho đã dọn ngày 27/12/2026 theo yêu cầu của anh Thắng: bỏ hết các bản cũ, bắt đầu lại từ bản hôm đó (trang ~290 MB). Mỗi lần đăng lớp, lịch sử thêm vài MB; dọn lần nữa vẫn cần anh Thắng đồng ý rõ ràng ngay trong phiên (xem kỹ năng cap-nhat-tra-cuu-qh). Sau mỗi lần dọn, bản sao kho ở nơi khác phải lấy lại từ đầu: clone mới, hoặc `git fetch origin` rồi `git reset --hard origin/main` — không gộp, không đẩy đè bản cũ lên.
