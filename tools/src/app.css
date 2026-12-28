@@ -12,6 +12,7 @@ button,input,select{font:inherit;color:inherit}
 #map{position:absolute;inset:0;background:#e8ecec}
 .leaflet-container{font:inherit;background:#e8ecec}
 .leaflet-control-attribution{font-size:11px;background:rgba(251,251,247,.8)!important}
+.leaflet-control-attribution:empty{display:none}
 .leaflet-bottom{bottom:34px}
 .qh-tile{image-rendering:auto}
 

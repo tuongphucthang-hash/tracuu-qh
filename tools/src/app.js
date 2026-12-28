@@ -461,7 +461,9 @@ function goalBounds(l, center) {
 const _gridMoveEnd = L.GridLayer.prototype._onMoveEnd;
 L.GridLayer.prototype._onMoveEnd = function () { if (this._map && this._map._qhWheel) return; return _gridMoveEnd.call(this); };
 const map = L.map('map', { zoomControl: false, maxZoom: 21, minZoom: 5, zoomSnap: 0.25, zoomDelta: 1, scrollWheelZoom: false, smoothWheel: true, attributionControl: true });
-map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
+// Góc bản đồ chỉ ghi nguồn ảnh nền đang dùng (© Google, © Esri…); nền trắng thì không có chữ gì.
+// Lời ghi nhận thư viện Leaflet nằm trong mục "Ghi chú sử dụng" của bảng lớp (không để chữ "Leaflet" lẻ loi ở góc).
+map.attributionControl.setPrefix(false);
 const v0 = store.get('view', { c: [21.0285, 105.8542], z: 11 });
 map.setView(v0.c, v0.z);
 const ZOOMC = L.control.zoom({ position: 'bottomright', zoomInTitle: 'Phóng to', zoomOutTitle: 'Thu nhỏ' }).addTo(map);
