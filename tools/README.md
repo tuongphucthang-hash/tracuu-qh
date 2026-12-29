@@ -21,6 +21,8 @@ Liên kết khung nhìn với AutoCAD đang mở: trang (mục "Liên kết khun
 
 Mục Quản lý lớp gốc (`src/quanly.js` → `../quanly.js`, mở bằng `…/tracuu-qh/#quanly`): chủ trang tự đăng / thay bản vẽ / sửa / tạm ẩn / gỡ lớp gốc ngay trên trang bằng mã truy cập GitHub của mình; mỗi lần "Đăng lên trang" là một commit có ghi chú bắt đầu bằng `[Quản lý]`, sửa thẳng `data/layers.json` và thêm tệp `data/<mã>.bin` (lớp kiểu "một tệp", không chia gói). **Vì vậy kho có thể đổi mà không qua công cụ: luôn `git fetch` và lấy bản mới nhất trước khi sửa.** Chi tiết, định dạng, phần chưa thử với GitHub thật: xem `QUANLY.md`.
 
+Bảng lớp xếp QHC xã và QHPK theo 9 cực: bộ lớp có trường `loai` (`qhc` hoặc `qhpk`) trong `../data/layers.json` được gộp theo loại vào nhóm "Quy hoạch theo cực", mỗi lớp đứng ở dòng của cực ghi trong trường `cuc` (`tt b d n ntn tn t tb sh`, tên cực: hằng `CUC` trong `src/app.js`); thiếu `cuc` thì lớp nằm ở dòng "Chưa xếp cực". Dựng bằng `ghep_qhpk.py`: `them … --cuc <mã>` cho từng phân khu, bộ QHC xã ghi sẵn cực trong `<bộ>_parts.json`. Mục Quản lý có ô "Thuộc cực" khi sửa lớp.
+
 Trong hộp Liên kết AutoCAD còn có cách không cần cài: nút "Chép lệnh zoom" (dán vào dòng lệnh AutoCAD: `'_.ZOOM _C *X,Y cao`) và ô tìm kiếm của trang nhận dòng kết quả lệnh ID của AutoCAD ("X = … Y = … Z = …").
 
 Bộ đọc CAD trên trang: `lib/libredwg.js` + `lib/libredwg.wasm.gz` (wasm nén gzip của gói @mlightcad/libredwg-web; `libredwg-wasm.js` là bản base64 cho trang chạy từ thư mục). Thay bộ đọc thì đổi `CADV` trong `src/app.js`.

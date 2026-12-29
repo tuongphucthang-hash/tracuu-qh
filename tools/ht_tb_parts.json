@@ -182,7 +182,7 @@
  "set": {
   "id": "ht_tb",
   "name": "Hiện trạng SDĐ xã Tây Bắc",
-  "group": "Quy hoạch chung xã",
+  "group": "Hiện trạng sử dụng đất",
   "unit": "Xã",
   "prefix": "htxa",
   "z": 7,
