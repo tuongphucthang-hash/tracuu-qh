@@ -1,0 +1,42 @@
+{
+ "parts": [
+  {
+   "code": "dan_hoa",
+   "label": "Dân Hòa",
+   "src": "dan_hoa.dwg",
+   "ranh": [
+    "BV_RG_Lapquyhoach"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "27/12/2026"
+  },
+  {
+   "code": "thanh_oai",
+   "label": "Thanh Oai",
+   "src": "thanh_oai.dwg",
+   "ranh": [
+    "Rg_lapquyhoach"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "27/12/2026"
+  }
+ ],
+ "set": {
+  "id": "qhc_tt",
+  "name": "QHC xã Trung tâm",
+  "group": "Quy hoạch chung xã",
+  "unit": "Xã",
+  "prefix": "xa",
+  "z": 6,
+  "legend": "data/legend/qhtt_trinh.jpg",
+  "thang": "12/2026"
+ }
+}

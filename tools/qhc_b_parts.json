@@ -1,0 +1,56 @@
+{
+ "parts": [
+  {
+   "code": "da_phuc",
+   "label": "Đa Phúc",
+   "src": "da_phuc.dwg",
+   "ranh": [
+    "RANH QH - NAG"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "24/12/2026"
+  },
+  {
+   "code": "soc_son",
+   "label": "Sóc Sơn",
+   "src": "soc_son.dwg",
+   "ranh": [
+    "000_QH_Ranh giới lập quy hoạch"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "26/12/2026"
+  },
+  {
+   "code": "trung_gia",
+   "label": "Trung Giã",
+   "src": "trung_gia.dwg",
+   "ranh": [
+    "RANH QH - NAG"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "25/12/2026"
+  }
+ ],
+ "set": {
+  "id": "qhc_b",
+  "name": "QHC xã phía Bắc",
+  "group": "Quy hoạch chung xã",
+  "unit": "Xã",
+  "prefix": "xa",
+  "z": 6,
+  "legend": "data/legend/qhtt_trinh.jpg",
+  "thang": "12/2026"
+ }
+}

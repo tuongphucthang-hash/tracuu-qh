@@ -22,7 +22,7 @@ import common as C
 
 def cmd_setup(a):
     need = []
-    for mod, pipn in (('cryptography', 'cryptography'), ('numpy', 'numpy'), ('PIL', 'pillow>=11.3'), ('playwright', 'playwright')):
+    for mod, pipn in (('cryptography', 'cryptography'), ('numpy', 'numpy'), ('PIL', 'pillow>=11.3'), ('playwright', 'playwright'), ('shapely', 'shapely'), ('scipy', 'scipy'), ('matplotlib', 'matplotlib')):
         try: __import__(mod)
         except ImportError: need.append(pipn)
     if need: subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', '--break-system-packages', *need], check=True)
