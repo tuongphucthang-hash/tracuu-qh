@@ -894,6 +894,9 @@ const Grid = L.GridLayer.extend({
     try { return L.GridLayer.prototype._tileReady.call(this, coords, err, tile); } finally { delete this._pruneTiles; if (m) m._fadeAnimated = f; }
   },
   _pruneSoon() { if (!this._prq) this._prq = requestAnimationFrame(() => { this._prq = 0; this._pruneTiles(); }); },
+  // ô nằm hẳn ngoài phạm vi bản vẽ (chừa lề 1/4 ô cho nét dày, chữ tràn): không tạo thẻ nào — bật vài chục xã, phân khu thì trước đây
+  // mỗi lớp vẫn tạo đủ lưới ô rỗng khắp màn hình, lần kéo / zoom nào cũng phải dựng, dời, dọn hàng trăm thẻ
+  _isValidTile(coords) { return L.GridLayer.prototype._isValidTile.call(this, coords) && inExtent(this._qh, coords); },
   createTile(coords, done) {
     // ô không có gì để vẽ: thẻ div rỗng thay cho canvas — máy không có tăng tốc đồ họa (phần lớn máy văn phòng) phải tự ghép từng
     // canvas trong suốt mỗi khung hình khi kéo/zoom, ô trống cũng tốn như ô có hình
@@ -920,6 +923,19 @@ function tileEmpty(LY, co) {
     if (LY.xyz && LY.xyz.sets && co.z >= LY.xyz.z0 && co.z <= LY.xyz.z1) return !(LY.xyz.sets[co.z] && LY.xyz.sets[co.z].has(co.x + '_' + co.y));
   } catch (e) { /* không chắc thì cứ vẽ */ }
   return false;
+}
+// phạm vi bản vẽ theo tọa độ ô bản đồ ở bậc 0 (0…1), lấy từ khung bao mọi vùng, nét, chữ
+function vdExtent(LY) {
+  const vd = LY.vd; let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+  for (const I of [vd.idxP, vd.idxL, vd.idxT]) { if (!I || !I.n) continue; const q = I.levels[I.levels.length - 1].box; a = Math.min(a, q[0]); b = Math.min(b, q[1]); c = Math.max(c, q[2]); d = Math.max(d, q[3]); }
+  if (!(c >= a)) return null;
+  const P = [[a, b], [a, d], [c, b], [c, d]].map(([x, y]) => map.project(Geo.toWGS(LY.crs, x + vd.ox, y + vd.oy), 0));
+  const xs = P.map(p => p.x / 256), ys = P.map(p => p.y / 256), e = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  return e.every(isFinite) ? e : null;
+}
+function inExtent(LY, co) {
+  const e = LY && LY.ext; if (!e) return true;   // lớp ảnh, hoặc không tính được: như cũ
+  const n = 2 ** co.z; return co.x + 1.25 > e[0] * n && co.x - 0.25 < e[2] * n && co.y + 1.25 > e[1] * n && co.y - 0.25 < e[3] * n;
 }
 const Q = []; let qBusy = false;
 function enqueue(j) { Q.push(j); kick(); }
@@ -1256,6 +1272,7 @@ function viewTiles(c, zoom, pad, w, out, seen) {
     const x0 = Math.floor((pc.x - hx) / 256), x1 = Math.ceil((pc.x + hx) / 256) - 1, y0 = Math.max(0, Math.floor((pc.y - hy) / 256)), y1 = Math.min(2 ** z - 1, Math.ceil((pc.y + hy) / 256) - 1);
     if ((x1 - x0 + 1) * (y1 - y0 + 1) > 600) continue;
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+      if (!inExtent(LY, { x, y, z })) continue;
       const k = LY.id + '/' + z + '/' + x + '/' + y, d = ((x + 0.5 - pc.x / 256) ** 2 + (y + 0.5 - pc.y / 256) ** 2 + 0.5) * w, old = seen.get(k);
       if (old) { if (d < old.d) old.d = d; continue; }
       const it = { LY, co: { x, y, z }, d }; seen.set(k, it); out.push(it);
@@ -2097,6 +2114,7 @@ function attachLayer(LY, at) {
   LY.render = LY.kind === 'vector' ? (ctx, co, j) => renderVector(LY, ctx, co, j) : LY.pyr ? (ctx, co, j) => renderPyramid(LY, ctx, co, j) : (ctx, co, j) => renderRaster(LY, ctx, co, j);
   if (LY.pyr) vwAddRaster(LY);
   if (LY.kind === 'vector') {
+    try { LY.ext = vdExtent(LY); } catch (e) { LY.ext = null; }
     vwAdd(LY);
     // mỗi lần đổi cách hiển thị (lớp CAD bật/tắt, kiểu hatch, chữ): đổi phiên bản để bỏ ô cũ trong bộ nhớ đệm, báo luồng phụ
     const rd = LY.gl.redraw.bind(LY.gl);
