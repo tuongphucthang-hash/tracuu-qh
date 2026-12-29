@@ -894,9 +894,9 @@ const Grid = L.GridLayer.extend({
     try { return L.GridLayer.prototype._tileReady.call(this, coords, err, tile); } finally { delete this._pruneTiles; if (m) m._fadeAnimated = f; }
   },
   _pruneSoon() { if (!this._prq) this._prq = requestAnimationFrame(() => { this._prq = 0; this._pruneTiles(); }); },
-  // ô nằm hẳn ngoài phạm vi bản vẽ (chừa lề 1/4 ô cho nét dày, chữ tràn): không tạo thẻ nào — bật vài chục xã, phân khu thì trước đây
-  // mỗi lớp vẫn tạo đủ lưới ô rỗng khắp màn hình, lần kéo / zoom nào cũng phải dựng, dời, dọn hàng trăm thẻ
-  _isValidTile(coords) { return L.GridLayer.prototype._isValidTile.call(this, coords) && inExtent(this._qh, coords); },
+  // bản vẽ không có gì ở ô này: không tạo thẻ nào — bật vài chục xã, phân khu thì trước đây mỗi lớp vẫn tạo đủ lưới ô rỗng khắp màn hình
+  // (hơn 90% số thẻ là rỗng), lần kéo / zoom nào cũng phải dựng, dời, dọn hàng trăm thẻ
+  _isValidTile(coords) { return L.GridLayer.prototype._isValidTile.call(this, coords) && !(this._qh && this._qh.kind === 'vector' && blankTile(this._qh, coords)); },
   createTile(coords, done) {
     // ô không có gì để vẽ: thẻ div rỗng thay cho canvas — máy không có tăng tốc đồ họa (phần lớn máy văn phòng) phải tự ghép từng
     // canvas trong suốt mỗi khung hình khi kéo/zoom, ô trống cũng tốn như ô có hình
@@ -924,18 +924,12 @@ function tileEmpty(LY, co) {
   } catch (e) { /* không chắc thì cứ vẽ */ }
   return false;
 }
-// phạm vi bản vẽ theo tọa độ ô bản đồ ở bậc 0 (0…1), lấy từ khung bao mọi vùng, nét, chữ
-function vdExtent(LY) {
-  const vd = LY.vd; let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
-  for (const I of [vd.idxP, vd.idxL, vd.idxT]) { if (!I || !I.n) continue; const q = I.levels[I.levels.length - 1].box; a = Math.min(a, q[0]); b = Math.min(b, q[1]); c = Math.max(c, q[2]); d = Math.max(d, q[3]); }
-  if (!(c >= a)) return null;
-  const P = [[a, b], [a, d], [c, b], [c, d]].map(([x, y]) => map.project(Geo.toWGS(LY.crs, x + vd.ox, y + vd.oy), 0));
-  const xs = P.map(p => p.x / 256), ys = P.map(p => p.y / 256), e = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-  return e.every(isFinite) ? e : null;
-}
-function inExtent(LY, co) {
-  const e = LY && LY.ext; if (!e) return true;   // lớp ảnh, hoặc không tính được: như cũ
-  const n = 2 ** co.z; return co.x + 1.25 > e[0] * n && co.x - 0.25 < e[2] * n && co.y + 1.25 > e[1] * n && co.y - 0.25 < e[3] * n;
+// như tileEmpty nhưng nhớ kết quả (mỗi lần kéo, zoom Leaflet hỏi lại cho từng lớp); vẽ lại lớp (redraw) thì bỏ
+function blankTile(LY, co) {
+  let M = LY._blank; if (!M || M.size > 4000) M = LY._blank = new Map();
+  const k = (LY._ovr ? 'o' : '') + co.z + '/' + co.x + '/' + co.y; let v = M.get(k);
+  if (v === undefined) M.set(k, v = tileEmpty(LY, co));
+  return v;
 }
 const Q = []; let qBusy = false;
 function enqueue(j) { Q.push(j); kick(); }
@@ -1272,7 +1266,7 @@ function viewTiles(c, zoom, pad, w, out, seen) {
     const x0 = Math.floor((pc.x - hx) / 256), x1 = Math.ceil((pc.x + hx) / 256) - 1, y0 = Math.max(0, Math.floor((pc.y - hy) / 256)), y1 = Math.min(2 ** z - 1, Math.ceil((pc.y + hy) / 256) - 1);
     if ((x1 - x0 + 1) * (y1 - y0 + 1) > 600) continue;
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
-      if (!inExtent(LY, { x, y, z })) continue;
+      if (LY.kind === 'vector' && blankTile(LY, { x, y, z })) continue;
       const k = LY.id + '/' + z + '/' + x + '/' + y, d = ((x + 0.5 - pc.x / 256) ** 2 + (y + 0.5 - pc.y / 256) ** 2 + 0.5) * w, old = seen.get(k);
       if (old) { if (d < old.d) old.d = d; continue; }
       const it = { LY, co: { x, y, z }, d }; seen.set(k, it); out.push(it);
@@ -2114,16 +2108,15 @@ function attachLayer(LY, at) {
   LY.render = LY.kind === 'vector' ? (ctx, co, j) => renderVector(LY, ctx, co, j) : LY.pyr ? (ctx, co, j) => renderPyramid(LY, ctx, co, j) : (ctx, co, j) => renderRaster(LY, ctx, co, j);
   if (LY.pyr) vwAddRaster(LY);
   if (LY.kind === 'vector') {
-    try { LY.ext = vdExtent(LY); } catch (e) { LY.ext = null; }
     vwAdd(LY);
     // mỗi lần đổi cách hiển thị (lớp CAD bật/tắt, kiểu hatch, chữ): đổi phiên bản để bỏ ô cũ trong bộ nhớ đệm, báo luồng phụ
     const rd = LY.gl.redraw.bind(LY.gl);
-    LY.gl.redraw = () => { tcDrop(LY.id); LY.ver = (LY.ver || 0) + 1; ovrCheck(LY); vwSync(LY); return rd(); };
+    LY.gl.redraw = () => { tcDrop(LY.id); LY.ver = (LY.ver || 0) + 1; LY._blank = null; ovrCheck(LY); vwSync(LY); return rd(); };
     ovrCheck(LY);
   }
   if (LY.visible) LY.gl.addTo(map);
   if (at != null && at >= 0) layers.splice(at, 1, LY); else layers.push(LY);
-  renderLayerList();
+  listSoon();   // nhiều lớp đang tải về liên tiếp: dựng lại bảng một lần mỗi khung hình
 }
 function saveLayerState(LY) {
   const st = { visible: LY.visible, opacity: LY.opacity, name: LY.name, hatchMode: LY.hatchMode, showText: LY.showText };
@@ -2163,7 +2156,7 @@ function loadStub(S) {
     .finally(() => { if (!--LOADING) busy(false); });
 }
 // tmp: tắt/bật tạm (lúc so sánh), không ghi nhớ trên máy
-function setVisible(LY, v, tmp) { if (LY.kind === 'stub') { if (v) loadStub(LY); else LY.want = false; return; } if (v && LY.warn) toast(LY.warn, 8000); LY.visible = v; if (v) LY.gl.addTo(map); else { map.removeLayer(LY.gl); unloadSoon(LY); } if (!tmp) saveLayerState(LY); if (CMP) cmpUpdate(); if (v) setAct(LY); else opbarSync(); }
+function setVisible(LY, v, tmp) { if (LY.kind === 'stub') { if (v) loadStub(LY); else LY.want = false; return; } if (v && LY.warn) toast(LY.warn, 8000); LY.visible = v; if (v) LY.gl.addTo(map); else { map.removeLayer(LY.gl); unloadSoon(LY); } if (!tmp) saveLayerState(LY); if (CMP) cmpUpdate(); if (v) setAct(LY); else opbarSoon(); }
 
 /* Lớp CAD đã tắt một lúc thì trả bộ nhớ (tọa độ, chỉ mục, bản trong luồng vẽ, ô đã vẽ): về lại "lớp chờ", bật lên là mở lại từ bộ nhớ đệm trên máy,
    cách hiển thị đã chỉnh vẫn còn (lưu theo mã lớp). Điện thoại: sau 45 giây; máy tính: sau 5 phút. */
@@ -2175,7 +2168,7 @@ function unloadLayer(LY) {
   const S = stubLayer(LY.cfg, store.get('lay:' + LY.id)); S.name = LY.name; S.opacity = LY.opacity;
   layers.splice(at, 1, S); clearTimeout(LY._ckRetry); vwDrop(LY); tcDrop(LY.id); tcDrop('o|' + LY.id);
   if (LP.LY === LY && !(LP.el && LP.el.classList.contains('on'))) LP.LY = null;
-  renderLayerList();
+  listSoon();
 }
 
 /* ---------- Bảng độ đậm: bấm ô tên lớp ở đầu cột độ đậm. Mỗi lớp đang bật một thanh kéo, kéo thẳng không phải bấm chuyển từng lớp;
@@ -2222,7 +2215,11 @@ const visUnits = () => { const out = [], seen = new Set(); for (const L of visLa
 const unitKey = L => { const S = setOf(L); return S ? 'S:' + S.id : L && L.id; };
 const unitName = L => { const S = setOf(L); return S ? S.name : L.name; };
 function actLayer() { const v = visLayers(); let L = v.find(l => l.id === ACT); if (!L && v.length) { L = v[0]; ACT = L.id; } return L || null; }
-function setAct(LY) { ACT = LY ? LY.id : null; store.set('act', ACT); opbarSync(); }
+function setAct(LY) { ACT = LY ? LY.id : null; store.set('act', ACT); opbarSoon(); }
+/* Cập nhật bảng lớp, cột độ đậm một lần mỗi khung hình: bật / tắt cả cực, "Tắt hết" gọi setVisible cho từng lớp — trước đây mỗi lớp quét lại
+   cả bảng và bắt trình duyệt dàn lại trang một lần */
+let OB_RAF = 0;
+function opbarSoon() { if (!OB_RAF) OB_RAF = requestAnimationFrame(opbarSync); }
 // tên ngắn hiện trên ô lớp: "QHTT trình" → "Trình", "QHTT mới nhất" → "Mới"
 // "Ranh giới phân khu (RGPK)" → "RGPK", "Phân chia 9 cực" → "9 cực", "Ranh giới xã, phường" → "Xã"
 function shortName(n) {
@@ -2237,6 +2234,7 @@ function opShow(v) {
 }
 const LAY_ON = '.lay:not(.off):not(.gop), .cucs .kid.on';   // các lớp đang bật trong bảng: mỗi thẻ là một, riêng QHC xã và QHPK đếm từng xã, phân khu
 function opbarSync() {
+  if (OB_RAF) { cancelAnimationFrame(OB_RAF); OB_RAF = 0; }
   const col = $('#opcol'), L = actLayer(); col.classList.toggle('on', !!L);
   document.querySelectorAll('#layers .lay').forEach(c => { c.classList.toggle('act', !!L && (c.dataset.id === L.id || (!!c.dataset.set && c.dataset.set === (setOf(L) || {}).id))); const l = layers.find(x => x.id === c.dataset.id), S = c.dataset.set && SETS.get(c.dataset.set); c.classList.toggle('off', l ? !l.visible : S ? !setMembers(S).some(m => m.visible) : false); }); // lớp tắt: thẻ thu gọn
   document.querySelectorAll('#layers [data-a=kid]').forEach(b => { const k = layers.find(x => x.id === b.dataset.k); const on = !!k && layOn(k); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
