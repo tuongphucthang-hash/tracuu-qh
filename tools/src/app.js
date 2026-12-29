@@ -48,6 +48,7 @@ const COARSE = matchMedia('(pointer:coarse)').matches;   // màn hình cảm ứ
    Nhận biết theo TỪNG TAB (sessionStorage còn nguyên khi trình duyệt tự mở lại tab bị tắt): mở nhiều cửa sổ, tắt máy đột ngột, đóng trình duyệt
    không bị tính nhầm. Điện thoại: thêm dấu "đang mở" cập nhật 20 giây một lần, phòng khi tab bị tắt rồi mở lại bằng tab khác.
    Máy tính phải bị 2 lần mới chuyển chế độ nhẹ. */
+let CRASHED = false;   // điện thoại: lần mở này là vì trang vừa bị tắt giữa chừng
 const SAFE = (() => {
   try {
     const now = Date.now(), ss = sessionStorage, ls = localStorage, mob = IOS || COARSE;
@@ -56,6 +57,7 @@ const SAFE = (() => {
     let C = []; try { C = JSON.parse(ls.getItem('tcqh:crash') || '[]').filter(t => now - t < 3 * 864e5); } catch (e) { C = []; }
     if (crashed && !ss.getItem('tcqh:cad')) C.push(now);   // bị tắt vì đọc bản vẽ quá nặng: không phải lỗi của bản đồ, không chuyển chế độ nhẹ
     ls.setItem('tcqh:crash', JSON.stringify(C.slice(-5)));
+    CRASHED = mob && crashed && !ss.getItem('tcqh:cad');
     const mark = v => { try { ss.setItem('tcqh:open', v ? '1' : '0'); if (mob) ls.setItem('tcqh:hb', v ? String(Date.now()) : '0'); } catch (e) { /* bỏ qua */ } };
     mark(!document.hidden);
     document.addEventListener('visibilitychange', () => mark(!document.hidden));
@@ -1363,7 +1365,10 @@ function warmList() {
     d = dest(-0.55); if (d[1] !== z0) add(d[0], d[1], 0, 1.5);        // 1 nấc ra
     d = dest(1.1); if (d[1] !== z0) add(d[0], d[1], 0, 2.2);          // 2 nấc vào
     d = dest(-1.1); if (d[1] !== z0) add(d[0], d[1], 0, 2.5);         // 2 nấc ra
-  } else if (zr + 1 <= map.getMaxZoom()) add(ctr, zr + 1, 0, 1);
+  } else {
+    add(ctr, z0, 128, 0.5);   // điện thoại: một vòng quanh khung đang xem, kéo tới là có ngay
+    if (zr + 1 <= map.getMaxZoom()) add(ctr, zr + 1, 0, 1);
+  }
   // hai bậc thấp hơn quanh tâm khung: thu nhỏ hiện ngay, và là nguồn dựng nền rộng (snapBackdrop)
   if (zr - 1 >= map.getMinZoom()) add(ctr, zr - 1, 256, AHEAD_ON ? 3 : 2);
   if (zr - 2 >= map.getMinZoom()) add(ctr, zr - 2, 256, 6);
@@ -2212,10 +2217,18 @@ function stubLayer(c, st) {
 }
 // lớp đang bật, kể cả lớp vừa bấm bật còn đang tải
 const layOn = L => L.kind === 'stub' ? !!(L._p && L.want) : !!L.visible;
+/* Tải, giải mã, dựng lớp CAD: vài lớp một lúc (điện thoại 3, máy tính 6) — trước đây mở lại trang đang bật vài chục xã, phân khu (hay bấm
+   bật cả cực) là làm tất cả cùng lúc: bộ nhớ dâng cao, việc nặng dồn một cục */
+const CADQ = { n: 0, w: [] };
+async function cadSlot(fn) {
+  if (CADQ.n >= (IOS || COARSE ? 3 : 6)) await new Promise(r => CADQ.w.push(r));
+  CADQ.n++; try { return await fn(); } finally { CADQ.n--; const r = CADQ.w.shift(); if (r) r(); }
+}
 function loadStub(S) {
   S.want = true; if (S._p) return S._p;
   LOADING++; busy('Đang tải lớp ' + S.name + '…');
-  return S._p = bootCad(S.cfg).then(LY => {
+  return S._p = cadSlot(() => S.want ? bootCad(S.cfg) : null).then(LY => {   // bấm tắt khi còn đang chờ lượt: khỏi tải
+    if (!LY) { S._p = null; return; }
     Object.assign(LY, { group: S.group, parent: S.parent, short: S.short, set: S.set, cuc: S.cuc, visible: S.want, cfg: S.cfg }); setApplyTo(LY);   // bấm tắt trong lúc đang tải: tải xong vẫn tắt
     setStyle(LY);
     attachLayer(LY, layers.indexOf(S)); saveLayerState(LY); if (LY.visible) setAct(LY); else unloadSoon(LY); if (CMP) cmpUpdate(); cmpFill();
@@ -3061,6 +3074,7 @@ function parseCoord(q) {
 }
 let marker = null;
 function goTo(lat, lng, z, label) {
+  if (ME) ME.follow = false;
   map.setView([lat, lng], Math.max(map.getZoom(), z || 16));
   if (marker) map.removeLayer(marker);
   marker = L.circleMarker([lat, lng], { radius: 8, color: '#fff', weight: 3, fillColor: '#0e5f78', fillOpacity: 1, pane: 'hl' }).addTo(map);
@@ -3734,6 +3748,8 @@ $('#tLocate').onclick = () => {
   if (a.distanceTo(b) > 40) { ME.follow = true; map.setView(ME.ll, Math.max(map.getZoom(), 17)); } else { meStop(); toast('Đã tắt vị trí.'); }
 };
 map.on('dragstart', () => { if (ME) ME.follow = false; });
+// chụm, cuộn, chạm vào bản đồ hay nút +/− cũng là tự di chuyển: vị trí chính xác hơn về sau không kéo bản đồ về nữa
+for (const el of [map.getContainer(), ZOOMC.getContainer()]) for (const ev of ['touchstart', 'mousedown', 'wheel']) el.addEventListener(ev, () => { if (ME) ME.follow = false; }, { passive: true, capture: true });
 
 /* ====================== Chụp ảnh nét cao theo vùng chọn (như "Lưu ảnh" của Google Earth) ======================
    Bấm nút máy ảnh → kéo chọn một vùng trên bản đồ (hoặc lấy cả khung đang xem) → chọn mức chi tiết.
@@ -4736,15 +4752,21 @@ async function boot() {
   if (QUAY) { QUAY.mem = {}; for (const S of cat.sets || []) for (const m of S.members) QUAY.mem[m] = S.id; }
   if (ENC) await catalogKeys(cat);
   catalogVersions(cat);
-  for (const c of cat.layers || []) if (c.kind === 'cad' && !c.off) { prefetchOvr(c); previewOvr(c); }
   if (cat.bases && cat.bases.length) addBases(cat.bases);
-  const lazy = c => { if (c.kind !== 'cad') return false; const st = store.get('lay:' + c.id); return !(st && st.visible != null ? st.visible : c.visible !== false); };
-  const jobs = (cat.layers || []).filter(c => !c.off).map(c => lazy(c) ? Promise.resolve(stubLayer(c, store.get('lay:' + c.id))) : (c.kind === 'cad' ? bootCad : c.kind === 'xyz' ? bootXyz : bootRaster)(c).catch(e => { console.error(e); toast('Không mở được lớp ' + (c.name || c.id) + ': ' + e.message + '. Bật lại lớp để thử lại.', 8000); return c.kind === 'cad' ? stubLayer(c, store.get('lay:' + c.id)) : null; }));   // lớp tải hỏng vẫn còn trong bảng để bật lại
+  const isOn = c => { const st = store.get('lay:' + c.id); return st && st.visible != null ? st.visible : c.visible !== false; };
+  // trang vừa bị điện thoại tắt giữa chừng (thiếu bộ nhớ) mà đang bật nhiều lớp: chỉ mở QHTT mới và vài lớp đầu, còn lại chờ bấm "Bật lại"
+  // (vẫn ghi nhớ là đang bật: lần mở bình thường sau đó bật đủ như cũ)
+  const onCad = CRASHED ? (cat.layers || []).filter(c => c.kind === 'cad' && !c.off && isOn(c)) : [];
+  const held = new Set(onCad.length > 8 ? onCad.filter(c => c.id !== 'moi').slice(5).map(c => c.id) : []);
+  for (const c of cat.layers || []) if (c.kind === 'cad' && !c.off && !held.has(c.id)) { prefetchOvr(c); previewOvr(c); }
+  const lazy = c => c.kind === 'cad' && (held.has(c.id) || !isOn(c));
+  const jobs = (cat.layers || []).filter(c => !c.off).map(c => lazy(c) ? Promise.resolve(stubLayer(c, store.get('lay:' + c.id))) : (c.kind === 'cad' ? c => cadSlot(() => bootCad(c)) : c.kind === 'xyz' ? bootXyz : bootRaster)(c).catch(e => { console.error(e); toast('Không mở được lớp ' + (c.name || c.id) + ': ' + e.message + '. Bật lại lớp để thử lại.', 8000); return c.kind === 'cad' ? stubLayer(c, store.get('lay:' + c.id)) : null; }));   // lớp tải hỏng vẫn còn trong bảng để bật lại
   const ids = (cat.layers || []).filter(c => !c.off).map(c => c.id);
   const cfg = Object.fromEntries((cat.layers || []).map(c => [c.id, c]));
   LIST_HOLD = true;
   for (let i = 0; i < jobs.length; i++) { const LY = await jobs[i]; if (LY) { const c = cfg[ids[i]]; Object.assign(LY, { group: c.group, parent: c.parent, short: c.short, set: c.set, cuc: c.cuc }); setApplyTo(LY); setStyle(LY); if (LY.kind === 'stub') { layers.push(LY); renderLayerList(); } else { if (c.kind === 'cad') LY.cfg = c; attachLayer(LY); } } dropPreview(ids[i], LY); }
   LIST_HOLD = false; renderLayerList();
+  if (held.size) toastAct(`Trang vừa bị tắt giữa chừng nên tạm chưa bật lại ${held.size} lớp.`, 'Bật lại', () => { for (const id of held) { const L = layers.find(l => l.id === id); if (L && !layOn(L)) setVisible(L, true); } }, 20000);
   /* Lớp đã thêm trước đây */
   try {
     const recs = (await IDB.all()) || [];
