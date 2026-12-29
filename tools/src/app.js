@@ -477,7 +477,7 @@ map.createPane('hl'); map.getPane('hl').style.zIndex = 450;
    Máy không có tăng tốc đồ họa (máy văn phòng) mỗi khung hình chỉ ghép 1 hình thay vì hàng trăm ô của nhiều lớp chồng nhau.
    Dừng tay: các lớp vẽ bậc mới (vẫn ẩn), vẽ xong mới hiện lại và bỏ ảnh chụp, không bị chớp trống. */
 map.createPane('snap'); map.getPane('snap').style.zIndex = 360; map.getPane('snap').style.pointerEvents = 'none';
-const SNAP = { el: null, tl: null, z0: 0, tm: 0, panes: [], live: false, hold: null, drag: false, pinch: false };
+const SNAP = { el: null, tl: null, z0: 0, tm: 0, panes: [], live: false, hold: null, drag: false };
 // ảnh chụp gồm cả một vòng quanh khung nhìn (ô đã tải sẵn quanh khung): kéo/thu nhỏ một đoạn vẫn có hình
 // (vòng ngoài lấy từ nền rộng độ phân giải thấp đã dựng sẵn — không phải tải thêm ô; giữa khung là các ô nét)
 const DBG = window.__QH_DBG || {};   // chỉ dùng khi kiểm tra tự động: gpu = coi như máy có card đồ họa, nogpu = coi như không
@@ -500,14 +500,14 @@ function runSliced(it, ms, ok, done, stop) {
   const step = () => { if (!ok()) { stop && stop(); return; } const t = performance.now(); do { if (it.next().done) { done && done(); return; } } while (performance.now() - t < ms); setTimeout(step, 8); };
   setTimeout(step, 0);
 }
-function* snapDrawG(m, out, flat) { // ghép các ô đang có (nền + quy hoạch) của khung nhìn, thêm vòng ngoài m px, vào một canvas
+function* snapDrawG(m, out) { // ghép các ô đang có (nền + quy hoạch) của khung nhìn, thêm vòng ngoài m px, vào một canvas
   const sz = map.getSize(), cr0 = map.getContainer().getBoundingClientRect(), cv = cvTake(Math.round((sz.x + 2 * m) * DPR), Math.round((sz.y + 2 * m) * DPR));
   const cr = { left: cr0.left - m, top: cr0.top - m, right: cr0.right + m, bottom: cr0.bottom + m };
   out.cv = cv; cv.style.width = (sz.x + 2 * m) + 'px'; cv.style.height = (sz.y + 2 * m) + 'px';
   cv.style.position = 'absolute'; cv.style.left = cv.style.top = '0'; cv.style.transformOrigin = '0 0';
   const g = cv.getContext('2d'), gl = [];
-  map.eachLayer(l => { if (l instanceof L.GridLayer && l._container && ((l.options.pane === 'tilePane' && !flat) || l.options.pane === 'plan')) gl.push(l); });
-  gl.sort((a, b) => ((a.options.pane === 'plan') - (b.options.pane === 'plan')) || ((a.options.zIndex || 0) - (b.options.zIndex || 0)));
+  map.eachLayer(l => { if (l instanceof L.GridLayer && l._container && (l.options.pane === 'tilePane' || l.options.pane === 'plan')) gl.push(l); });
+  gl.sort((a, b) => ((a.options.pane === 'plan') - (b.options.pane === 'plan')) || byStack(a, b));
   pruneFlush();
   const ops = [], cov = [Infinity, Infinity, -Infinity, -Infinity];   // đọc vị trí mọi ô một lượt (bản đồ có thể đang chuyển động lúc vẽ), rồi mới vẽ
   for (const l of gl) {
@@ -529,12 +529,9 @@ function* snapDrawG(m, out, flat) { // ghép các ô đang có (nền + quy ho�
    canvas đang hiện, canvas to hơn là chậm hơn — đo: thêm 2 ms mỗi khung hình), lúc kéo thì ghép dần bản có vòng ngoài.
    Còn dùng được khi khung nhìn, các lớp, độ đậm không đổi và không có ô nào vừa vẽ thêm (TV: đếm ô vẽ xong). */
 let TV = 0;
+// đúng thứ tự trình duyệt chồng các lớp: theo zIndex, cùng zIndex (các lớp trong một bộ) thì lớp gắn sau nằm trên
+const byStack = (a, b) => (a.options.zIndex || 0) - (b.options.zIndex || 0) || (a.getContainer().compareDocumentPosition(b.getContainer()) & 4 ? -1 : 1);
 const snapGrids = f => { const a = []; map.eachLayer(l => { if (l instanceof L.GridLayer && f(l)) a.push(l); }); return a; };
-/* Điện thoại, máy tính bảng đang bật từ 3 lớp quy hoạch: chụm 2 ngón thì mỗi khung hình phải phóng và ghép hàng chục tấm ảnh chồng nhau
-   → lúc chụm, gộp các lớp quy hoạch thành MỘT ảnh (kèm vòng ngoài SNAP_MT px), lớp nền vẫn là các ô thật; nhả tay hiện lại các lớp.
-   Không làm ở chế độ nhẹ (máy đã từng thiếu bộ nhớ). Lúc kéo một ngón thì giữ như cũ: đo trên máy dựng, ghép ảnh giữa chừng còn khựng hơn. */
-const SNAP_MT = 192;
-const flatTouch = () => COARSE && !SAFE && snapGrids(l => l.options.pane === 'plan').length >= 3;
 function snapPreOk() { const c = PRE.snap; if (!c || c.tv !== TV || c.z !== map.getZoom() || c.sig !== bdSig()) return false; const p = map.getPixelBounds().min; return Math.abs(p.x - c.px) < 0.5 && Math.abs(p.y - c.py) < 0.5; }
 let snapPreT = 0;
 function snapPreDrop() { if (PRE.snap) cvGive(PRE.snap.cv); PRE.snap = null; }
@@ -550,7 +547,7 @@ function snapPreSoon(ms, n) {
 }
 map.on('moveend', () => snapPreSoon(250, 0));
 function snapTake(how, lazy) {
-  SNAP.wait = null;
+  SNAP.wait = null; if (MG.gl) return;   // đang gộp ô (điện thoại): mỗi chỗ chỉ một ảnh, không cần ảnh chụp tạm
   if (SNAP.hold) { // vừa dừng tay, ô mới chưa hiện ra mà cuộn tiếp: dùng tiếp ảnh chụp đang có, không chụp lại (ô mới còn dở dang)
     SNAP.hold = null; clearTimeout(SNAP.tm); const k = map.getZoomScale(map.getZoom(), SNAP.z0);
     if (how !== 'drag' && SNAP.live && k < 3.2 && k > 0.3) return;
@@ -559,28 +556,28 @@ function snapTake(how, lazy) {
   if (SNAP.el && SNAP.live) return; // đang phóng: dùng tiếp
   if (SNAP.el) snapDrop(true);     // ảnh nền tạm của lần trước: chụp lại từ các ô đang hiện (có cả ô mới đã vẽ)
   if (CMP || (M3.on && M3.map)) return;
-  const t0 = performance.now(), flat = how === 'pinch', drag = how === 'drag' || flat;
+  const t0 = performance.now(), drag = how === 'drag';
   try {
     const sz = map.getSize();
     let bk = null;
     SNAP._pre = false;
     if (how !== 'in' && preOk()) { bk = PRE.box; PRE.box = null; SNAP._pre = true; } // chưa dựng sẵn: ghép dần sau, trong lúc phóng (không để khựng lúc bắt đầu)
     // ảnh chụp dựng sẵn lúc rảnh (có vòng ngoài) dùng cho cả cuộn lẫn kéo; chưa có thì ghép dần trong lúc bản đồ đã chuyển động (không khựng lúc bắt đầu)
-    const ready = !flat && snapPreOk() && (!drag || PRE.snap.m >= SNAP_M), m = ready ? PRE.snap.m : flat ? SNAP_MT : drag ? SNAP_M : 0, at = { tl: map.containerPointToLatLng([-m, -m]), z0: map.getZoom(), c: map.getCenter() };
+    const ready = snapPreOk() && (!drag || PRE.snap.m >= SNAP_M), m = ready ? PRE.snap.m : drag ? SNAP_M : 0, at = { tl: map.containerPointToLatLng([-m, -m]), z0: map.getZoom(), c: map.getCenter() };
     if (!ready && lazy) {
-      snapPreDrop(); const o = {}, it = snapDrawG(m, o, flat), tok = SNAP.wait = {}; it.next();
-      const on = flat ? () => !!map.touchZoom._zooming : drag ? () => !!(map.dragging && map.dragging.moving()) : () => !!map._qhWheel;
+      snapPreDrop(); const o = {}, it = snapDrawG(m, o), tok = SNAP.wait = {}; it.next();
+      const on = drag ? () => !!(map.dragging && map.dragging.moving()) : () => !!map._qhWheel;
       runSliced(it, 5, () => SNAP.wait === tok && on(), () => { SNAP.wait = null; snapMount(o.cv, bk, m, sz, how, at, o.cover); }, () => { if (SNAP.wait === tok) SNAP.wait = null; cvGive(o.cv); bdDrop(bk); });
       STATS.snapMs = Math.round(performance.now() - t0); return;
     }
-    let cv, cover; if (ready) { cv = PRE.snap.cv; cover = PRE.snap.cover; PRE.snap = null; } else { snapPreDrop(); const o = {}; for (const _ of snapDrawG(m, o, flat)) void _; cv = o.cv; cover = o.cover; }
+    let cv, cover; if (ready) { cv = PRE.snap.cv; cover = PRE.snap.cover; PRE.snap = null; } else { snapPreDrop(); const o = {}; for (const _ of snapDrawG(m, o)) void _; cv = o.cv; cover = o.cover; }
     snapMount(cv, bk, m, sz, how, at, cover); STATS.snapMs = Math.round(performance.now() - t0);
   } catch (e) { console.warn(e); snapDrop(); }
 }
 function snapMount(cv, bk, m, sz, how, at, cover) { // đưa ảnh chụp lên bản đồ, ẩn các lớp ô
   try {
     const wr = document.createElement('div'); wr.style.cssText = 'position:absolute;left:0;top:0;transform-origin:0 0';
-    const drag = how === 'drag' || how === 'pinch';
+    const drag = how === 'drag';
     if (bk) {
       bk.style.left = (-1.5 * sz.x + m) + 'px'; bk.style.top = (-1.5 * sz.y + m) + 'px';
       /* Kéo: nền rộng (mờ) chỉ lót trong vòng m px quanh khung nhìn, và CHỈ ở chỗ ô nét không phủ tới (ô nét thường chờm ra ngoài khung tới 255 px).
@@ -591,7 +588,6 @@ function snapMount(cv, bk, m, sz, how, at, cover) { // đưa ảnh chụp lên b
     }
     // cuộn phóng: chỉ dùng phần trong khung của ảnh chụp (vòng ngoài để nền rộng lo, khỏi chồng hai lần lớp trong suốt)
     cv.style.clipPath = !drag && m ? `inset(${m}px)` : '';
-    SNAP.pinch = how === 'pinch';
     SNAP.back = bk; SNAP.thin = false; SNAP.drag = drag; if (bk) wr.appendChild(bk); wr.appendChild(cv); SNAP.cv = cv;
     SNAP.el = wr; SNAP.tl = at.tl; SNAP.z0 = at.z0;
     map.getPane('snap').style.zIndex = 360; map.getPane('snap').appendChild(wr); SNAP.live = true; snapPos();
@@ -686,14 +682,10 @@ function bdPrebuild(part) {
   p.then(box => { PRE.busy = false; if (gen !== WARM.gen || sig !== bdSig()) { bdDrop(box); return; } const p0 = map.getPixelBounds().min; PRE.box = box; PRE.gen = gen; PRE.sig = sig; PRE.part = !!part; PRE.z = map.getZoom(); PRE.px = p0.x; PRE.py = p0.y; }, () => { PRE.busy = false; });
 }
 map.on('zoom viewreset', snapPos);
-// zoom có hoạt cảnh (nút +/−, nhấp đúp, bàn phím): cũng phóng ảnh chụp thay cho các lớp ô
-// chụm 2 ngón: chỉ khi đang dùng ảnh gộp (xem flatTouch); noUpdate = đoạn trượt về mức zoom sau khi nhả tay
-map.on('zoomstart', () => { if (map.touchZoom && map.touchZoom._zooming && flatTouch()) snapTake('pinch', true); });
+// zoom có hoạt cảnh (nút +/−, nhấp đúp, bàn phím): cũng phóng ảnh chụp thay cho các lớp ô (không áp cho chụm 2 ngón trên điện thoại)
 map.on('zoomanim', e => {
-  if (map._qhWheel) return;
-  if (e.noUpdate) { if (!(SNAP.pinch && SNAP.el && SNAP.live)) return; }
-  else snapTake(e.zoom > map.getZoom() ? 'in' : 'out');
-  if (!SNAP.el) return; SNAP.anim = true;
+  if (map._qhWheel || e.noUpdate) return;
+  snapTake(e.zoom > map.getZoom() ? 'in' : 'out'); if (!SNAP.el) return; SNAP.anim = true;
   SNAP.el.getBoundingClientRect(); SNAP.el.classList.add('leaflet-zoom-animated');
   snapXf(map._latLngToNewLayerPoint(SNAP.tl, e.zoom, e.center), map.getZoomScale(e.zoom, SNAP.z0));
 });
@@ -904,6 +896,8 @@ const Grid = L.GridLayer.extend({
     try { return L.GridLayer.prototype._tileReady.call(this, coords, err, tile); } finally { delete this._pruneTiles; if (m) m._fadeAnimated = f; }
   },
   _pruneSoon() { if (!this._prq) this._prq = requestAnimationFrame(() => { this._prq = 0; this._pruneTiles(); }); },
+  setOpacity(v) { L.GridLayer.prototype.setOpacity.call(this, v); mergeSoon(); return this; },
+  setZIndex(z) { L.GridLayer.prototype.setZIndex.call(this, z); mergeSoon(); return this; },
   // bản vẽ không có gì ở ô này: không tạo thẻ nào — bật vài chục xã, phân khu thì trước đây mỗi lớp vẫn tạo đủ lưới ô rỗng khắp màn hình
   // (hơn 90% số thẻ là rỗng), lần kéo / zoom nào cũng phải dựng, dời, dọn hàng trăm thẻ
   _isValidTile(coords) { return L.GridLayer.prototype._isValidTile.call(this, coords) && !(this._qh && this._qh.kind === 'vector' && blankTile(this._qh, coords)); },
@@ -919,6 +913,70 @@ const Grid = L.GridLayer.extend({
     return t;
   }
 });
+/* ---------- Điện thoại, máy tính bảng: gộp ô của các lớp quy hoạch ----------
+   Bật nhiều xã, phân khu thì một chỗ trên màn hình có hàng chục tấm ảnh chồng nhau, mỗi khung hình lúc kéo, chụm trình duyệt phải ghép lại
+   hết. Khi bật từ 3 lớp: mỗi ô gộp các lớp vào MỘT canvas (khung 'merge'); ô riêng của từng lớp vẫn tải, vẽ như thường nhưng ẩn đi.
+   Ô gộp chỉ vẽ lại khi các lớp đã đủ ô (hoặc chờ quá lâu thì vẽ phần đã có) nên không nháy. Nghỉ khi đang so sánh (phải cắt riêng từng lớp)
+   và ở chế độ nhẹ (tốn thêm bộ nhớ). */
+const MG = { gl: null, soon: 0, run: 0, wait: 0, pend: new Map(), heard: new WeakSet() };
+map.createPane('merge'); Object.assign(map.getPane('merge').style, { zIndex: 350, visibility: 'hidden' });
+const mergeSrc = () => snapGrids(l => l.options.pane === 'plan' && l.getContainer()).sort(byStack);
+const MergeGrid = Grid.extend({
+  options: { pane: 'merge' },
+  createTile(coords, done) {
+    const t = document.createElement('canvas'); t.className = 'qh-tile'; t.width = t.height = 0; t.style.width = t.style.height = '256px';
+    MG.pend.set(this._tileCoordsToKey(coords), { t, done, at: performance.now() }); mergeRun();
+    return t;
+  }
+});
+function mergeRun() { if (!MG.run) MG.run = requestAnimationFrame(mergeDo); }
+// ô này đang có ô gộp bậc zoom khác nằm dưới (vừa đổi bậc): nán chờ đủ lớp để không thiếu lớp một lúc
+function mergeUnder(c) {
+  for (const t of Object.values(MG.gl._tiles)) {
+    const o = t.coords, s = 2 ** (c.z - o.z); if (o.z === c.z || !t.loaded) continue;
+    if (s > 1 ? Math.floor(c.x / s) === o.x && Math.floor(c.y / s) === o.y : Math.floor(o.x * s) === c.x && Math.floor(o.y * s) === c.y) return true;
+  }
+  return false;
+}
+function mergeDo() {
+  MG.run = 0; clearTimeout(MG.wait); if (!MG.gl) return;
+  const src = mergeSrc(), now = performance.now(), W = 256 * DPR; let left = false;
+  for (const [k, p] of MG.pend) {
+    const tile = MG.gl._tiles[k]; if (!tile || tile.el !== p.t) { MG.pend.delete(k); continue; }
+    let full = true; const ops = [];
+    for (const l of src) { const x = l._tiles && l._tiles[k]; if (!x) continue; if (!x.loaded) full = false; else if (x.el.tagName !== 'DIV') ops.push([x.el, l.options.opacity]); }
+    // chờ đủ lớp: ô chưa hiện lần nào 0,25 s (đang có ô bậc cũ lót dưới: 1,5 s), ô đã hiện 0,6 s
+    if (!full && now - p.at < (!p.done ? 600 : mergeUnder(tile.coords) ? 1500 : 250)) { left = true; continue; }
+    const t = p.t;
+    if (!ops.length) { if (full) t.width = t.height = 0; }
+    else {
+      if (t.width !== W) t.width = t.height = W;
+      const g = t.getContext('2d'); g.globalAlpha = 1; g.clearRect(0, 0, W, W);
+      for (const [el, op] of ops) { g.globalAlpha = op == null ? 1 : op; try { g.drawImage(el, 0, 0, W, W); } catch (e) { /* ô nguồn vừa gỡ */ } }
+    }
+    if (full) MG.pend.delete(k); else { left = true; p.at = now; }
+    if (p.done) { const done = p.done; p.done = null; done(null, t); }
+  }
+  if (left) MG.wait = setTimeout(mergeRun, 60);
+}
+function mergeMark(k) { const tile = MG.gl._tiles[k]; if (tile && !MG.pend.has(k)) MG.pend.set(k, { t: tile.el, done: null, at: performance.now() }); }
+function mergeTile(e) { if (MG.gl) { mergeMark(e.coords.x + ':' + e.coords.y + ':' + e.coords.z); mergeRun(); } }
+// thêm / bớt lớp, đổi độ đậm, thứ tự: gộp lại mọi ô đang xem (giữ hình cũ tới khi đủ)
+function mergeAll() { if (!MG.gl) return; for (const [k, t] of Object.entries(MG.gl._tiles)) if (t.coords.z === MG.gl._tileZoom) mergeMark(k); mergeRun(); }
+function mergeSoon() { if (COARSE && !MG.soon) MG.soon = requestAnimationFrame(mergeCheck); }
+function mergeCheck() {
+  MG.soon = 0;
+  const src = mergeSrc(), want = !SAFE && !CMP && !DBG.nomerge && src.length >= 3;
+  for (const l of src) if (!MG.heard.has(l)) { MG.heard.add(l); l.on('tileload', mergeTile); }
+  if (want && !MG.gl) {
+    if (SNAP.el) snapDrop(true);
+    MG.gl = new MergeGrid(); MG.gl.on('tileunload', e => { e.tile.width = e.tile.height = 0; }); MG.gl.once('load', () => { if (!MG.gl) return; map.getPane('merge').style.visibility = ''; map.getPane('plan').style.visibility = 'hidden'; }); MG.gl.addTo(map);
+  } else if (!want && MG.gl) {
+    map.getPane('plan').style.visibility = ''; map.getPane('merge').style.visibility = 'hidden';
+    map.removeLayer(MG.gl); MG.gl = null; MG.pend.clear(); clearTimeout(MG.wait);
+  } else mergeAll();
+}
+map.on('layeradd layerremove', e => { if (e.layer instanceof L.GridLayer && e.layer.options.pane === 'plan') mergeSoon(); });
 // dọn ngay các ô cũ đang chờ dọn (trước khi chụp ảnh các ô đang hiện: không để ô bậc cũ lẫn vào ảnh chụp)
 function pruneFlush() { map.eachLayer(l => { if (l._prq) { cancelAnimationFrame(l._prq); l._prq = 0; l._pruneTiles(); } }); }
 function tileEmpty(LY, co) {
@@ -2965,7 +3023,7 @@ map.on('move', () => {
   if (!(map.dragging && map.dragging.moving())) return; clearTimeout(dragPause);
   if (dragSnap() && !SNAP.el && !SNAP.wait) snapTake('drag', true);
   dragPause = setTimeout(() => { if (!map.dragging.moving()) return; SNAP.wait = null; if (SNAP.el && SNAP.live) snapDrop(true);
-    map.eachLayer(l => { if (l instanceof L.GridLayer && l._map && (l.options.pane === 'plan' || l.options.pane === 'tilePane')) l._update(); }); }, 220);
+    map.eachLayer(l => { if (l instanceof L.GridLayer && l._map && (l.options.pane === 'plan' || l.options.pane === 'merge' || l.options.pane === 'tilePane')) l._update(); }); }, 220);
 });
 /* Nhả chuột: ảnh chụp ở lại cho tới khi bản đồ đứng yên hẳn (kể cả đoạn trượt theo đà), lúc đó các lớp mới gọi ô vùng mới — phần lớn đã được
    vẽ đón đầu trong lúc kéo — rồi thay ảnh chụp bằng ô nét một lượt (trước đây nhả chuột là hiện lại lớp ngay, mép trống rồi từng ô nhảy vào). */
@@ -3507,7 +3565,7 @@ function cmpOn() {
   if (!a) a = has('trinh') ? 'L:trinh' : 'L:' + all[0].id;
   if (!b) { const c = ['L:moi', 'L:trinh'].find(k => k !== a && has(k.slice(2))); b = c || 'L:' + (all.find(l => 'L:' + l.id !== a) || all[0]).id; }
   const [x0, x1] = cmpRange(); CMP = { l: a, r: b, x: (x0 + x1) / 2, hid: [] };
-  $('#cmp').classList.add('on'); $('#cmpsel').classList.add('on'); $('#tCmp').classList.add('on'); cmpFill();
+  $('#cmp').classList.add('on'); $('#cmpsel').classList.add('on'); $('#tCmp').classList.add('on'); cmpFill(); mergeSoon();
   cmpTurnOn(CMP.l); cmpTurnOn(CMP.r); cmpSolo();
   renderLayerList(); cmpUpdate();
 }
@@ -3520,7 +3578,7 @@ function cmpSolo() {
 function cmpOff() {
   if (!CMP) return; cmpClose(); layers.forEach(LY => { const c = LY.gl && LY.gl.getContainer && LY.gl.getContainer(); if (c) c.style.clip = ''; });
   const back = CMP.hid || [];
-  CMP = null; $('#cmp').classList.remove('on'); $('#cmpsel').classList.remove('on'); $('#tCmp').classList.remove('on');
+  CMP = null; $('#cmp').classList.remove('on'); $('#cmpsel').classList.remove('on'); $('#tCmp').classList.remove('on'); mergeSoon();
   for (const id of back) { const LY = layers.find(l => l.id === id); if (LY && !LY.visible) setVisible(LY, true); }
   if (back.length) renderLayerList();
   opbarSync();
