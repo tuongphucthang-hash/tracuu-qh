@@ -918,13 +918,13 @@ const Grid = L.GridLayer.extend({
 /* ---------- Điện thoại, máy tính bảng: gộp ô của các lớp quy hoạch ----------
    Bật nhiều xã, phân khu thì một chỗ trên màn hình có hàng chục tấm ảnh chồng nhau, mỗi khung hình lúc kéo, chụm trình duyệt phải ghép lại
    hết. Khi bật từ 3 lớp: mỗi ô gộp các lớp vào MỘT canvas (khung 'merge'); ô riêng của từng lớp vẫn tải, vẽ như thường nhưng ẩn đi.
-   Ô gộp chỉ vẽ lại khi các lớp đã đủ ô (hoặc chờ quá lâu thì vẽ phần đã có) nên không nháy. Nghỉ khi đang so sánh (phải cắt riêng từng lớp)
-   và ở chế độ nhẹ (tốn thêm bộ nhớ). */
+   Ô gộp chỉ vẽ lại khi các lớp đã đủ ô (hoặc chờ quá lâu thì vẽ phần đã có) nên không nháy. Nghỉ khi đang so sánh (phải cắt riêng từng lớp).
+   Chế độ nhẹ vẫn gộp (đỡ phải ghép hàng trăm tấm) nhưng không giữ vòng ô gộp quanh khung. */
 const MG = { gl: null, soon: 0, run: 0, wait: 0, pend: new Map(), heard: new WeakSet() };
 map.createPane('merge'); Object.assign(map.getPane('merge').style, { zIndex: 350, visibility: 'hidden' });
 const mergeSrc = () => snapGrids(l => l.options.pane === 'plan' && l.getContainer()).sort(byStack);
 const MergeGrid = Grid.extend({
-  options: { pane: 'merge' },
+  options: { pane: 'merge', keepBuffer: SAFE ? 0 : 1 },
   createTile(coords, done) {
     const t = document.createElement('canvas'); t.className = 'qh-tile'; t.width = t.height = 0; t.style.width = t.style.height = '256px';
     MG.pend.set(this._tileCoordsToKey(coords), { t, done, at: performance.now() }); mergeRun();
@@ -932,29 +932,45 @@ const MergeGrid = Grid.extend({
   }
 });
 function mergeRun() { if (!MG.run) MG.run = requestAnimationFrame(mergeDo); }
-// ô này đang có ô gộp bậc zoom khác nằm dưới (vừa đổi bậc): nán chờ đủ lớp để không thiếu lớp một lúc
+// phần ô này đang được ô gộp bậc zoom khác (vừa đổi bậc) che ở bên dưới, 0–1
 function mergeUnder(c) {
+  let a = 0;
   for (const t of Object.values(MG.gl._tiles)) {
     const o = t.coords, s = 2 ** (c.z - o.z); if (o.z === c.z || !t.loaded) continue;
-    if (s > 1 ? Math.floor(c.x / s) === o.x && Math.floor(c.y / s) === o.y : Math.floor(o.x * s) === c.x && Math.floor(o.y * s) === c.y) return true;
+    if (s > 1) { if (Math.floor(c.x / s) === o.x && Math.floor(c.y / s) === o.y) return 1; }
+    else if (Math.floor(o.x * s) === c.x && Math.floor(o.y * s) === c.y) a += s * s;
   }
-  return false;
+  return Math.min(1, a);
 }
 function mergeDo() {
   MG.run = 0; clearTimeout(MG.wait); if (!MG.gl) return;
   const src = mergeSrc(), now = performance.now(), W = 256 * DPR; let left = false;
   for (const [k, p] of MG.pend) {
     const tile = MG.gl._tiles[k]; if (!tile || tile.el !== p.t) { MG.pend.delete(k); continue; }
-    let full = true; const ops = [];
-    for (const l of src) { const x = l._tiles && l._tiles[k]; if (!x) continue; if (!x.loaded) full = false; else if (x.el.tagName !== 'DIV') ops.push([x.el, l.options.opacity]); }
-    // chờ đủ lớp: ô chưa hiện lần nào 0,25 s (đang có ô bậc cũ lót dưới: 1,5 s), ô đã hiện 0,6 s
-    if (!full && now - p.at < (!p.done ? 600 : mergeUnder(tile.coords) ? 1500 : 250)) { left = true; continue; }
+    // ô bậc zoom khác (đang lót dưới): các lớp đã dọn ô nguồn bậc đó, ghép lại là thành trắng — để nguyên
+    if (tile.coords.z !== MG.gl._tileZoom) { if (!p.done) MG.pend.delete(k); continue; }
+    let full = true; const ops = [], c = tile.coords;
+    for (const l of src) {
+      // lớp ảnh (QHTT trình) chỉ có ô trong một khoảng zoom: ngoài khoảng đó Leaflet phóng / thu ô bậc gần nhất, ô gộp cũng lấy đúng các ô ấy
+      const o = l.options, lz = Math.max(o.minNativeZoom || 0, Math.min(o.maxNativeZoom || 99, c.z)), s = 2 ** (lz - c.z), n = Math.max(1, s);
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+        const X = Math.floor(c.x * s) + i, Y = Math.floor(c.y * s) + j, x = l._tiles && l._tiles[X + ':' + Y + ':' + lz]; if (!x) continue;
+        if (!x.loaded) full = false; else if (x.el.tagName !== 'DIV') ops.push([x.el, o.opacity, (X / s - c.x) * W, (Y / s - c.y) * W, W / s]);
+      }
+    }
+    /* Chưa đủ lớp thì chờ. Ô đã hiện: 0,6 s. Ô mới mà bên dưới còn hình (ô gộp bậc cũ che kín, hoặc khung gộp chưa hiện, đang
+       thấy từng lớp): giữ hình đó tới 12 s, thay sớm là lớp chưa vẽ kịp biến mất; che chỉ một góc nhỏ 1,5 s; trống 0,25 s. Chưa có nét
+       nào để vẽ mà bên dưới còn hình thì không thay (mạng yếu: cả bản đồ quy hoạch sẽ trắng). */
+    if (!full) {
+      const under = !p.done ? 0 : map.getPane('merge').style.visibility ? 1 : mergeUnder(c);
+      if (now - p.at < (!p.done ? 600 : under >= .25 ? 12000 : under ? 1500 : 250) || (under && !ops.length)) { left = true; continue; }
+    }
     const t = p.t;
     if (!ops.length) { if (full) t.width = t.height = 0; }
     else {
       if (t.width !== W) t.width = t.height = W;
       const g = t.getContext('2d'); g.globalAlpha = 1; g.clearRect(0, 0, W, W);
-      for (const [el, op] of ops) { g.globalAlpha = op == null ? 1 : op; try { g.drawImage(el, 0, 0, W, W); } catch (e) { /* ô nguồn vừa gỡ */ } }
+      for (const [el, op, x, y, d] of ops) { g.globalAlpha = op == null ? 1 : op; try { g.drawImage(el, x, y, d, d); } catch (e) { /* ô nguồn vừa gỡ */ } }
     }
     if (full) MG.pend.delete(k); else { left = true; p.at = now; }
     if (p.done) { const done = p.done; p.done = null; done(null, t); }
@@ -962,13 +978,17 @@ function mergeDo() {
   if (left) MG.wait = setTimeout(mergeRun, 60);
 }
 function mergeMark(k) { const tile = MG.gl._tiles[k]; if (tile && !MG.pend.has(k)) MG.pend.set(k, { t: tile.el, done: null, at: performance.now() }); }
-function mergeTile(e) { if (MG.gl) { mergeMark(e.coords.x + ':' + e.coords.y + ':' + e.coords.z); mergeRun(); } }
+function mergeTile(e) {
+  if (!MG.gl) return;
+  if (e.coords.z !== MG.gl._tileZoom && (e.target.options.maxNativeZoom || e.target.options.minNativeZoom)) mergeAll();   // lớp ảnh đang được phóng / thu
+  else { mergeMark(e.coords.x + ':' + e.coords.y + ':' + e.coords.z); mergeRun(); }
+}
 // thêm / bớt lớp, đổi độ đậm, thứ tự: gộp lại mọi ô đang xem (giữ hình cũ tới khi đủ)
 function mergeAll() { if (!MG.gl) return; for (const [k, t] of Object.entries(MG.gl._tiles)) if (t.coords.z === MG.gl._tileZoom) mergeMark(k); mergeRun(); }
 function mergeSoon() { if (COARSE && !MG.soon) MG.soon = requestAnimationFrame(mergeCheck); }
 function mergeCheck() {
   MG.soon = 0;
-  const src = mergeSrc(), want = !SAFE && !CMP && !DBG.nomerge && src.length >= 3;
+  const src = mergeSrc(), want = !CMP && !DBG.nomerge && src.length >= 3;
   for (const l of src) if (!MG.heard.has(l)) { MG.heard.add(l); l.on('tileload', mergeTile); }
   if (want && !MG.gl) {
     if (SNAP.el) snapDrop(true);
@@ -979,6 +999,7 @@ function mergeCheck() {
   } else mergeAll();
 }
 map.on('layeradd layerremove', e => { if (e.layer instanceof L.GridLayer && e.layer.options.pane === 'plan') mergeSoon(); });
+map.on('zoomend', () => { if (MG.gl) mergeRun(); });
 // dọn ngay các ô cũ đang chờ dọn (trước khi chụp ảnh các ô đang hiện: không để ô bậc cũ lẫn vào ảnh chụp)
 function pruneFlush() { map.eachLayer(l => { if (l._prq) { cancelAnimationFrame(l._prq); l._prq = 0; l._pruneTiles(); } }); }
 function tileEmpty(LY, co) {
@@ -2217,18 +2238,17 @@ function stubLayer(c, st) {
 }
 // lớp đang bật, kể cả lớp vừa bấm bật còn đang tải
 const layOn = L => L.kind === 'stub' ? !!(L._p && L.want) : !!L.visible;
-/* Tải, giải mã, dựng lớp CAD: vài lớp một lúc (điện thoại 3, máy tính 6) — trước đây mở lại trang đang bật vài chục xã, phân khu (hay bấm
-   bật cả cực) là làm tất cả cùng lúc: bộ nhớ dâng cao, việc nặng dồn một cục */
-const CADQ = { n: 0, w: [] };
-async function cadSlot(fn) {
-  if (CADQ.n >= (IOS || COARSE ? 3 : 6)) await new Promise(r => CADQ.w.push(r));
-  CADQ.n++; try { return await fn(); } finally { CADQ.n--; const r = CADQ.w.shift(); if (r) r(); }
+// người xem tắt: lớp chờ (đang tải, hoặc tạm chưa bật lại sau khi trang bị tắt) cũng ghi là tắt, không thì lần mở sau nó tự bật
+function stubOff(L) {   // true: vừa đổi ghi nhớ (để Hoàn tác trả lại)
+  if (L.kind !== 'stub') return false;
+  L.want = false; const st = store.get('lay:' + L.id);
+  if (st ? st.visible === false : L.cfg.visible === false) return false;
+  store.set('lay:' + L.id, { ...st, visible: false }); return true;
 }
 function loadStub(S) {
   S.want = true; if (S._p) return S._p;
   LOADING++; busy('Đang tải lớp ' + S.name + '…');
-  return S._p = cadSlot(() => S.want ? bootCad(S.cfg) : null).then(LY => {   // bấm tắt khi còn đang chờ lượt: khỏi tải
-    if (!LY) { S._p = null; return; }
+  return S._p = bootCad(S.cfg).then(LY => {
     Object.assign(LY, { group: S.group, parent: S.parent, short: S.short, set: S.set, cuc: S.cuc, visible: S.want, cfg: S.cfg }); setApplyTo(LY);   // bấm tắt trong lúc đang tải: tải xong vẫn tắt
     setStyle(LY);
     attachLayer(LY, layers.indexOf(S)); saveLayerState(LY); if (LY.visible) setAct(LY); else unloadSoon(LY); if (CMP) cmpUpdate(); cmpFill();
@@ -2237,7 +2257,7 @@ function loadStub(S) {
     .finally(() => { if (!--LOADING) busy(false); });
 }
 // tmp: tắt/bật tạm (lúc so sánh), không ghi nhớ trên máy
-function setVisible(LY, v, tmp) { if (LY.kind === 'stub') { if (v) loadStub(LY); else LY.want = false; return; } if (v && LY.warn) toast(LY.warn, 8000); LY.visible = v; if (v) LY.gl.addTo(map); else { map.removeLayer(LY.gl); unloadSoon(LY); } if (!tmp) saveLayerState(LY); if (CMP) cmpUpdate(); if (v) setAct(LY); else opbarSoon(); }
+function setVisible(LY, v, tmp) { if (LY.kind === 'stub') { if (v) loadStub(LY); else if (tmp) LY.want = false; else stubOff(LY); return; } if (v && LY.warn) toast(LY.warn, 8000); LY.visible = v; if (v) LY.gl.addTo(map); else { map.removeLayer(LY.gl); unloadSoon(LY); } if (!tmp) saveLayerState(LY); if (CMP) cmpUpdate(); if (v) setAct(LY); else opbarSoon(); }
 
 /* Lớp CAD đã tắt một lúc thì trả bộ nhớ (tọa độ, chỉ mục, bản trong luồng vẽ, ô đã vẽ): về lại "lớp chờ", bật lên là mở lại từ bộ nhớ đệm trên máy,
    cách hiển thị đã chỉnh vẫn còn (lưu theo mã lớp). Điện thoại: sau 45 giây; máy tính: sau 5 phút. */
@@ -2503,12 +2523,13 @@ function layFilter() {
 // đầu bảng: tắt hết các lớp (có Hoàn tác)
 $('#layOff').onclick = () => {
   if (CMP) cmpOff();
-  offUndo(layers.filter(layOn), $('#layers').querySelectorAll(LAY_ON).length);
+  offUndo(layers.filter(layOn), $('#layers').querySelectorAll(LAY_ON).length, layers);
 };
-function offUndo(on, n = on.length) {   // tắt các lớp này, có nút Hoàn tác
+function offUndo(on, n = on.length, all = on) {   // tắt các lớp này, có nút Hoàn tác; all: gồm cả lớp đang tạm chưa bật lại
   for (const S of SETS.values()) setLast(S, on);
+  const kept = all.filter(stubOff);
   for (const L of on) setVisible(L, false);
-  renderLayerList(); toastAct(`Đã tắt ${n} lớp.`, 'Hoàn tác', () => { for (const o of on) { const L = layers.find(l => l.id === o.id); if (L && !layOn(L)) { setStyle(L); setVisible(L, true); } } renderLayerList(); }, 8000);
+  renderLayerList(); toastAct(`Đã tắt ${n} lớp.`, 'Hoàn tác', () => { for (const L of kept) store.set('lay:' + L.id, { ...store.get('lay:' + L.id), visible: true }); for (const o of on) { const L = layers.find(l => l.id === o.id); if (L && !layOn(L)) { setStyle(L); setVisible(L, true); } } renderLayerList(); }, 8000);
 }
 $('#layq').addEventListener('input', layFilter);
 $('#layq').addEventListener('keydown', e => { if (e.key === 'Escape' && e.target.value) { e.target.value = ''; layFilter(); e.stopPropagation(); } });
@@ -2662,7 +2683,7 @@ function kidGrid(S, M) {
 // bật cả bộ: lớp chưa tải thì tải (song song), xong mới vẽ lại thẻ
 // tắt bộ thì nhớ các xã/phân khu đang chọn; bật lại bằng nút gạt (back) là về đúng lựa chọn đó, chưa chọn lần nào thì bật cả bộ
 function setShow(S, v, back, M = setMembers(S)) {   // M: chỉ các lớp này của bộ (một cực)
-  if (!v) setLast(S, M);
+  if (!v) { setLast(S, M); M.forEach(stubOff); }
   const last = v && back && setState(S).last, only = last && M.some(l => last.includes(l.id)) ? new Set(last) : null;
   for (const L of M) {
     if (layOn(L) === v || (only && !only.has(L.id))) continue;
@@ -2707,7 +2728,7 @@ $('#layers').addEventListener('input', e => {
 });
 $('#layers').addEventListener('change', e => {
   const cu = e.target.closest('.cuc');
-  if (cu) { const P = cucSets().map(S => [S, cucMem(S, cu.dataset.c)]); if (e.target.checked) for (const [S, M] of P) setShow(S, true, false, M); else offUndo(P.flatMap(x => x[1]).filter(layOn)); return; }
+  if (cu) { const P = cucSets().map(S => [S, cucMem(S, cu.dataset.c)]); if (e.target.checked) for (const [S, M] of P) setShow(S, true, false, M); else { const M = P.flatMap(x => x[1]), on = M.filter(layOn); offUndo(on, on.length, M); } return; }
   const card = e.target.closest('.lay'); if (!card) return;
   if (card.dataset.set) { const S = SETS.get(card.dataset.set); if (S && e.target.dataset.a === 'svis') setShow(S, e.target.checked, true); return; }
   const LY = layers.find(l => l.id === card.dataset.id);
@@ -4760,13 +4781,13 @@ async function boot() {
   const held = new Set(onCad.length > 8 ? onCad.filter(c => c.id !== 'moi').slice(5).map(c => c.id) : []);
   for (const c of cat.layers || []) if (c.kind === 'cad' && !c.off && !held.has(c.id)) { prefetchOvr(c); previewOvr(c); }
   const lazy = c => c.kind === 'cad' && (held.has(c.id) || !isOn(c));
-  const jobs = (cat.layers || []).filter(c => !c.off).map(c => lazy(c) ? Promise.resolve(stubLayer(c, store.get('lay:' + c.id))) : (c.kind === 'cad' ? c => cadSlot(() => bootCad(c)) : c.kind === 'xyz' ? bootXyz : bootRaster)(c).catch(e => { console.error(e); toast('Không mở được lớp ' + (c.name || c.id) + ': ' + e.message + '. Bật lại lớp để thử lại.', 8000); return c.kind === 'cad' ? stubLayer(c, store.get('lay:' + c.id)) : null; }));   // lớp tải hỏng vẫn còn trong bảng để bật lại
+  const jobs = (cat.layers || []).filter(c => !c.off).map(c => lazy(c) ? Promise.resolve(stubLayer(c, store.get('lay:' + c.id))) : (c.kind === 'cad' ? bootCad : c.kind === 'xyz' ? bootXyz : bootRaster)(c).catch(e => { console.error(e); toast('Không mở được lớp ' + (c.name || c.id) + ': ' + e.message + '. Bật lại lớp để thử lại.', 8000); return c.kind === 'cad' ? stubLayer(c, store.get('lay:' + c.id)) : null; }));   // lớp tải hỏng vẫn còn trong bảng để bật lại
   const ids = (cat.layers || []).filter(c => !c.off).map(c => c.id);
   const cfg = Object.fromEntries((cat.layers || []).map(c => [c.id, c]));
   LIST_HOLD = true;
   for (let i = 0; i < jobs.length; i++) { const LY = await jobs[i]; if (LY) { const c = cfg[ids[i]]; Object.assign(LY, { group: c.group, parent: c.parent, short: c.short, set: c.set, cuc: c.cuc }); setApplyTo(LY); setStyle(LY); if (LY.kind === 'stub') { layers.push(LY); renderLayerList(); } else { if (c.kind === 'cad') LY.cfg = c; attachLayer(LY); } } dropPreview(ids[i], LY); }
   LIST_HOLD = false; renderLayerList();
-  if (held.size) toastAct(`Trang vừa bị tắt giữa chừng nên tạm chưa bật lại ${held.size} lớp.`, 'Bật lại', () => { for (const id of held) { const L = layers.find(l => l.id === id); if (L && !layOn(L)) setVisible(L, true); } }, 20000);
+  if (held.size) toastAct(`Trang vừa bị tắt giữa chừng nên tạm chưa bật lại ${held.size} lớp.`, 'Bật lại', () => { for (const id of held) { const L = layers.find(l => l.id === id); if (L && !layOn(L)) setVisible(L, true); } renderLayerList(); }, 20000);
   /* Lớp đã thêm trước đây */
   try {
     const recs = (await IDB.all()) || [];
