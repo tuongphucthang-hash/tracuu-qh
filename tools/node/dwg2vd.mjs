@@ -39,6 +39,9 @@ const diag = { rings: 0, open: 0 };
 let zone = null; try { if (process.env.QH_ZONE) zone = JSON.parse(process.env.QH_ZONE); } catch (e) { console.error('QH_ZONE sai:', e.message); process.exit(2); }
 const res = CadConv.convert(db, { diag, sortKeys, offLayers, dxf: isDxf, zone });
 if (zone) console.log('lọc theo vùng: bỏ', res.zoneDropped, 'đối tượng' + (zone.shift ? `; dời lớp ${zone.shift[0]}, ${zone.shift[1]} m` : ''));
+// đối tượng có tọa độ hỏng (vô hạn hoặc rất lớn) làm bước nén chạy mãi: bỏ
+const hong = o => JSON.stringify(o, (k, v) => typeof v === 'number' && !(Math.abs(v) < 1e8) ? '#HONG' : v).includes('#HONG');
+for (const k of ['polys', 'lines', 'texts']) { const n = res[k].length; res[k] = res[k].filter(o => !hong(o)); if (res[k].length < n) console.log('bỏ', n - res[k].length, 'đối tượng tọa độ hỏng ở', k); }
 console.log('che nền (wipeout)', res.polys.filter(p => p.p === -2).length, '· vùng', res.polys.length, '· đường', res.lines.length, '· chữ', res.texts.length, '· lớp CAD', res.layers.length);
 if (diag.badHatch && diag.badHatch.length) console.log('hatch lỗi', JSON.stringify(diag.badHatch).slice(0, 500));
 const { header, buf } = CadConv.pack(res, { name: name || path.basename(inp), src: path.basename(inp), crs: 'VN2000_105', grp: 1 });   // grp: kèm số khối (INSERT) của từng đối tượng

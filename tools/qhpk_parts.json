@@ -1,6 +1,49 @@
 {
  "parts": [
   {
+   "code": "A6",
+   "label": "A6",
+   "src": "A6.dwg",
+   "ranh": [],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "xa": [
+    "Tây Hồ"
+   ],
+   "ngay": "09/12/2026"
+  },
+  {
+   "code": "B2",
+   "label": "B2",
+   "src": "B2.dwg",
+   "ranh": [
+    "QH_RGNC"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "16/12/2026"
+  },
+  {
+   "code": "B4",
+   "label": "B4",
+   "src": "B4.dwg",
+   "ranh": [
+    "RG.QH"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "28/12/2026"
+  },
+  {
    "code": "C1",
    "label": "C1",
    "src": "C1.dwg",
@@ -24,20 +67,22 @@
    "cat": true,
    "to_mau_chuan": false,
    "theo_noi_dung": false,
-   "lop_tat": []
+   "lop_tat": [],
+   "ngay": "28/12/2026"
   },
   {
    "code": "C4",
    "label": "C4",
-   "src": "C4new.dwg",
+   "src": "C4.dwg",
    "ranh": [
     "RG.QH"
    ],
-   "chon_ranh": "tat",
+   "chon_ranh": "dan",
    "cat": true,
    "to_mau_chuan": false,
    "theo_noi_dung": false,
-   "lop_tat": []
+   "lop_tat": [],
+   "ngay": "28/12/2026"
   },
   {
    "code": "C5",
@@ -61,7 +106,120 @@
    "cat": true,
    "to_mau_chuan": false,
    "theo_noi_dung": false,
-   "lop_tat": []
+   "lop_tat": [],
+   "ngay": "26/12/2026"
+  },
+  {
+   "code": "CM2",
+   "label": "CM-2",
+   "src": "CM2.dwg",
+   "ranh": [
+    "000_QH_Ranh giới lập quy hoạch"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "26/11/2026"
+  },
+  {
+   "code": "LC",
+   "label": "Đầm Lai Cách",
+   "src": "LC.dwg",
+   "ranh": [
+    "@-RGQH 1"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "22/12/2026"
+  },
+  {
+   "code": "DTL",
+   "label": "Đông Thư Lâm",
+   "src": "DTL.dwg",
+   "ranh": [
+    "BV_Rg_lapquyhoach"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "05/08/2026"
+  },
+  {
+   "code": "E12",
+   "label": "E1-2",
+   "src": "E12.dwg",
+   "ranh": [
+    "QH_RGNC"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "25/12/2026"
+  },
+  {
+   "code": "E13",
+   "label": "E1-3",
+   "src": "E13.dwg",
+   "ranh": [
+    "RGNCQH"
+   ],
+   "chon_ranh": "tat",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "22/12/2026"
+  },
+  {
+   "code": "E21",
+   "label": "E2-1",
+   "src": "E21.dwg",
+   "ranh": [
+    "Rg_lapquyhoach"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "24/12/2026"
+  },
+  {
+   "code": "E22",
+   "label": "E2-2",
+   "src": "E22.dwg",
+   "ranh": [
+    "RANH QH - NAG"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "22/12/2026"
+  },
+  {
+   "code": "E23",
+   "label": "E2-3 (tổ chức không gian)",
+   "src": "E23.dwg",
+   "ranh": [
+    "Ranh QHPK"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "20/11/2026"
   },
   {
    "code": "E24",
@@ -74,7 +232,50 @@
    "cat": true,
    "to_mau_chuan": false,
    "theo_noi_dung": false,
-   "lop_tat": []
+   "lop_tat": [],
+   "ngay": "06/12/2026"
+  },
+  {
+   "code": "E3",
+   "label": "E3",
+   "src": "E3.dwg",
+   "ranh": [
+    "000_QH_Ranh giới lập quy hoạch"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "09/12/2026"
+  },
+  {
+   "code": "E51",
+   "label": "E5-1",
+   "src": "E51.dwg",
+   "ranh": [
+    "RGNCQH"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "14/12/2026"
+  },
+  {
+   "code": "E52",
+   "label": "E5-2",
+   "src": "E52.dwg",
+   "ranh": [
+    "0_Ranh QH"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "15/12/2026"
   },
   {
    "code": "E53",
@@ -87,7 +288,8 @@
    "cat": true,
    "to_mau_chuan": false,
    "theo_noi_dung": false,
-   "lop_tat": []
+   "lop_tat": [],
+   "ngay": "27/12/2026"
   },
   {
    "code": "HL",
@@ -106,6 +308,35 @@
    ]
   },
   {
+   "code": "HLB",
+   "label": "HL-B",
+   "src": "HLB.dwg",
+   "ranh": [
+    "RGNCQH"
+   ],
+   "chon_ranh": "tat",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "khung": "552000,2310000,562500,2335000",
+   "ngay": "29/11/2026"
+  },
+  {
+   "code": "HLN",
+   "label": "HL-N",
+   "src": "HLN.dwg",
+   "ranh": [
+    "RG.QH"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "07/12/2026"
+  },
+  {
    "code": "X9",
    "label": "Phú Diễn – Tây Mỗ",
    "src": "X9.dwg",
@@ -119,6 +350,20 @@
    "lop_tat": []
   },
   {
+   "code": "PX1",
+   "label": "PX-1",
+   "src": "PX1.dwg",
+   "ranh": [
+    "BV_RG_lapquyhoach"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "06/12/2026"
+  },
+  {
    "code": "SD",
    "label": "SĐ",
    "src": "SD.dwg",
@@ -129,7 +374,8 @@
    "cat": true,
    "to_mau_chuan": false,
    "theo_noi_dung": false,
-   "lop_tat": []
+   "lop_tat": [],
+   "ngay": "28/12/2026"
   },
   {
    "code": "SH1",
@@ -142,7 +388,37 @@
    "cat": true,
    "to_mau_chuan": false,
    "theo_noi_dung": false,
-   "lop_tat": []
+   "lop_tat": [],
+   "ngay": "25/12/2026"
+  },
+  {
+   "code": "SH2",
+   "label": "SH-2 Yên Lãng",
+   "src": "SH2.dwg",
+   "ranh": [
+    "BV_Rg_lapquyhoach"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "26/12/2026"
+  },
+  {
+   "code": "ST",
+   "label": "ST (Yên Xuân)",
+   "src": "ST.dwg",
+   "ranh": [],
+   "chon_ranh": "tat",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "xa": [
+    "Yên Xuân"
+   ],
+   "ngay": "28/12/2026"
   },
   {
    "code": "ST4",
@@ -171,17 +447,32 @@
    "lop_tat": []
   },
   {
+   "code": "VD41",
+   "label": "Tây VĐ4 đoạn 1",
+   "src": "VD41.dwg",
+   "ranh": [
+    "000_QH_Ranh giới lập quy hoạch"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "10/12/2026"
+  },
+  {
    "code": "TL",
    "label": "Thăng Long",
    "src": "TL.dwg",
    "ranh": [
     "ND_RanhGioiPhanKhu"
    ],
-   "chon_ranh": "lon",
+   "chon_ranh": "dan",
    "cat": true,
    "to_mau_chuan": false,
    "theo_noi_dung": false,
-   "lop_tat": []
+   "lop_tat": [],
+   "ngay": "27/12/2026"
   },
   {
    "code": "XB1",
@@ -194,7 +485,37 @@
    "cat": true,
    "to_mau_chuan": false,
    "theo_noi_dung": false,
-   "lop_tat": []
+   "lop_tat": [],
+   "ngay": "27/12/2026"
+  },
+  {
+   "code": "XB4",
+   "label": "XB-4",
+   "src": "XB4.dwg",
+   "ranh": [
+    "BV_RG_lapquyhoach"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "27/12/2026"
+  },
+  {
+   "code": "XB6",
+   "label": "XB-6",
+   "src": "XB6.dwg",
+   "ranh": [],
+   "chon_ranh": "tat",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": true,
+   "lop_tat": [],
+   "tru_ranh": [
+    "000_RG QH phan khu"
+   ],
+   "ngay": "06/12/2026"
   },
   {
    "code": "XN",
@@ -220,7 +541,8 @@
    "cat": true,
    "to_mau_chuan": false,
    "theo_noi_dung": false,
-   "lop_tat": []
+   "lop_tat": [],
+   "ngay": "24/12/2026"
   }
  ],
  "set": {

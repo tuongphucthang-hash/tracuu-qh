@@ -1,0 +1,84 @@
+{
+ "parts": [
+  {
+   "code": "hoa_phu",
+   "label": "Hòa Phú",
+   "src": "hoa_phu.dwg",
+   "ranh": [
+    "BV_Rg_capxa"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "17/12/2026"
+  },
+  {
+   "code": "phu_nghia",
+   "label": "Phú Nghĩa",
+   "src": "phu_nghia.dwg",
+   "ranh": [
+    "BV_Rg_lapquyhoach"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "08/11/2026"
+  },
+  {
+   "code": "quang_bi",
+   "label": "Quảng Bị",
+   "src": "quang_bi.dwg",
+   "ranh": [
+    "BV_Rg_lapquyhoach"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "29/10/2026"
+  },
+  {
+   "code": "tran_phu",
+   "label": "Trần Phú",
+   "src": "tran_phu.dwg",
+   "ranh": [
+    "BV_Rg_lapquyhoach"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "27/10/2026"
+  },
+  {
+   "code": "xuan_mai",
+   "label": "Xuân Mai",
+   "src": "xuan_mai.dwg",
+   "ranh": [
+    "BV_Ranhgioi_CapXa"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "23/12/2026"
+  }
+ ],
+ "set": {
+  "id": "qhc_tn",
+  "name": "QHC xã Tây Nam",
+  "group": "Quy hoạch chung xã",
+  "unit": "Xã",
+  "prefix": "xa",
+  "z": 6,
+  "legend": "data/legend/qhtt_trinh.jpg",
+  "thang": "12/2026"
+ }
+}

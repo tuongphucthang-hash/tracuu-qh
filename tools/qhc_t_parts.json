@@ -1,0 +1,113 @@
+{
+ "parts": [
+  {
+   "code": "ha_bang",
+   "label": "Hạ Bằng",
+   "src": "ha_bang.dwg",
+   "ranh": [
+    "QH_Ranh giới lập quy hoạch"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "20/12/2026"
+  },
+  {
+   "code": "hung_dao",
+   "label": "Hưng Đạo (định hướng không gian)",
+   "src": "hung_dao.dwg",
+   "ranh": [
+    "QH_Ranh giới lập quy hoạch"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "13/11/2026"
+  },
+  {
+   "code": "phu_cat",
+   "label": "Phú Cát",
+   "src": "phu_cat.dwg",
+   "ranh": [
+    "ND_RanhGioiPhanKhu"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "27/12/2026"
+  },
+  {
+   "code": "quoc_oai",
+   "label": "Quốc Oai",
+   "src": "quoc_oai.dwg",
+   "ranh": [
+    "BV_Rg_lapquyhoach"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "28/12/2026"
+  },
+  {
+   "code": "tay_phuong",
+   "label": "Tây Phương",
+   "src": "tay_phuong.dwg",
+   "ranh": [
+    "ND_RanhGioiPhanKhu"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "25/12/2026"
+  },
+  {
+   "code": "thach_that",
+   "label": "Thạch Thất",
+   "src": "thach_that.dwg",
+   "ranh": [
+    "ND_RanhGioiPhanKhu"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "28/12/2026"
+  },
+  {
+   "code": "yen_xuan",
+   "label": "Yên Xuân",
+   "src": "yen_xuan.dwg",
+   "ranh": [],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "xa": [
+    "Yên Xuân"
+   ],
+   "ngay": "19/12/2026"
+  }
+ ],
+ "set": {
+  "id": "qhc_t",
+  "name": "QHC xã phía Tây",
+  "group": "Quy hoạch chung xã",
+  "unit": "Xã",
+  "prefix": "xa",
+  "z": 6,
+  "legend": "data/legend/qhtt_trinh.jpg",
+  "thang": "12/2026"
+ }
+}
