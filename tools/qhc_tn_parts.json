@@ -40,6 +40,10 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
+   "xref": [
+    "quang_bi_xref.dwg"
+   ],
+   "xref_duc": true,
    "ngay": "29/10/2026"
   },
   {

@@ -5,7 +5,7 @@
 # Mỗi bản vẽ: đọc → tìm ranh lập quy hoạch trong chính bản vẽ → cắt bỏ khung tên, chú giải, nền xung quanh →
 # tách triện (ký hiệu ô đất) sang lớp CAD "Triện · <lớp gốc>" (tools/lib/trien.py) → dựng lớp (qh.py cad).
 #
-#   python3 tools/ghep_qhpk.py [--bo qhpk|qhc_tb] them <MÃ> "<nhãn>" bản_vẽ.dwg [--lop-ranh "tên lớp ranh"] [--chon-ranh dan|lon|tat|lo] [--khong-cat] [--bo-nen] [--gon] [--xa "tên xã"] [--khung …] [--tru-ranh "lớp"] [--xref tệp] [--ngay dd/mm/yyyy] [--cuc tt|b|d|n|ntn|tn|t|tb|sh]
+#   python3 tools/ghep_qhpk.py [--bo qhpk|qhc_tb] them <MÃ> "<nhãn>" bản_vẽ.dwg [--lop-ranh "tên lớp ranh"] [--chon-ranh dan|lon|tat|lo] [--khong-cat] [--bo-nen] [--gon] [--xa "tên xã"] [--khung …] [--tru-ranh "lớp"] [--xref tệp [--xref-duc]] [--ngay dd/mm/yyyy] [--cuc tt|b|d|n|ntn|tn|t|tb|sh]
 #   python3 tools/ghep_qhpk.py [--bo …] dung [--chi MÃ]      # dựng lớp cho từng bản vẽ (mặc định tất cả; --chi để dựng riêng bản vừa thêm/sửa)
 #   python3 tools/ghep_qhpk.py [--bo …] bo <MÃ>              # bỏ một bản vẽ khỏi bộ (gỡ luôn lớp của nó)
 #   python3 tools/ghep_qhpk.py [--bo …] ds                   # xem danh sách
@@ -172,6 +172,27 @@ def ranh_xa(ten, tep=None, buf=10.0):
         g = [v for v in vung if any(k.search(str(x[6]).upper()) and v.contains(Point(x[0] + ox, x[1] + oy)) for x in h['texts'])]
         out += g or die('không thấy xã/phường ' + t)
     return unary_union(out).buffer(buf)
+
+
+def duc_nen(b, a):
+    """Đục phần của nền b nằm dưới các vùng tô của bản chính a: bản in che nền ở các khu quy hoạch mới (wipeout), trang thì không che nên hai lớp mẫu hatch sẽ chồng lên nhau."""
+    import shapely
+    from shapely.geometry import LineString
+    U = shapely.unary_union([g.buffer(0.5) for g in (evenodd(rs) for _, rs in a['P']) if g is not None and g.area > 500]); shapely.prepare(U)
+    P, Pg, L, Lg = [], [], [], []
+    for (m, rs), g in zip(b['P'], b['Pg']):
+        q = evenodd(rs)
+        if q is None or q.is_empty: continue
+        if not U.intersects(q): P.append((m, rs)); Pg.append(g); continue
+        for p in pparts(q.difference(U)):
+            if p.area > 1: P.append((m, [np.asarray(p.exterior.coords)] + [np.asarray(x.coords) for x in p.interiors])); Pg.append(g)
+    for (m, c), g in zip(b['L'], b['Lg']):
+        q = LineString(np.vstack([c, c[:1]]) if m[4] else c)
+        if not U.intersects(q): L.append((m, c)); Lg.append(g); continue
+        for p in lparts(q.difference(U)):
+            if len(p.coords) >= 2: L.append((m[:4] + (0,), np.asarray(p.coords))); Lg.append(g)
+    print(f"  đục nền dưới vùng tô của bản chính: {len(b['P'])} → {len(P)} vùng, {len(b['L'])} → {len(L)} đường")
+    return {**b, 'P': P, 'Pg': Pg, 'L': L, 'Lg': Lg}
 
 
 def gop(a, b):
@@ -439,7 +460,8 @@ def cmd_them(a):
         print(f"  bỏ nền: {len(bo_them)} lớp CAD chỉ có nét (địa hình, đường, nhà…): " + ', '.join(sorted(h['layers'][i][0] for i in bo_them))[:600])
     part = cat_ban_ve(h, A, R, bo_them)
     for x in getattr(a, 'xref', None) or []:   # bản vẽ tham chiếu (bộ đọc không tự mở): cắt cùng ranh, đặt dưới bản chính
-        to_vd(x if os.path.exists(x) else os.path.join(os.path.dirname(a.src), x), tmp); hx, Ax = read(tmp); part = gop(part, cat_ban_ve(hx, Ax, R))
+        to_vd(x if os.path.exists(x) else os.path.join(os.path.dirname(a.src), x), tmp); hx, Ax = read(tmp); nen = cat_ban_ve(hx, Ax, R)
+        part = gop(part, duc_nen(nen, part) if getattr(a, 'xref_duc', False) else nen)
     part['recolor'] = bool(a.to_mau_chuan)
     if getattr(a, 'gon', False): gon(part, a.lop_ranh)
     save_part(a.code, a.label, part, os.path.basename(a.src), a.lop_ranh or [])
@@ -453,7 +475,7 @@ def cmd_them(a):
     print(f"Đã lưu {a.code}: {len(part['P'])} vùng, {len(part['L'])} đường, {len(part['T'])} chữ (cắt {part['ncut']} vùng theo ranh)")
 
 
-THEM = ('xa', 'khung', 'tru_ranh', 'xref', 'ngay')   # tùy chọn ít dùng: chỉ ghi vào danh sách khi có
+THEM = ('xa', 'khung', 'tru_ranh', 'xref', 'xref_duc', 'ngay')   # tùy chọn ít dùng: chỉ ghi vào danh sách khi có
 
 
 def cmd_lam_lai(a):
@@ -542,6 +564,7 @@ if __name__ == '__main__':
     q.add_argument('--khung', metavar='x0,y0,x1,y1', help='chỉ xét nét ranh trong khung này (bản vẽ có bản sao đặt lệch chỗ)')
     q.add_argument('--tru-ranh', action='append', metavar='TÊN_LỚP', help='trừ vùng bên trong lớp ranh này (phần thuộc đồ án khác, bản vẽ chỉ tô xám)')
     q.add_argument('--xref', action='append', metavar='TỆP', help='bản vẽ tham chiếu đi kèm (cùng thư mục): gộp vào, đặt dưới bản chính')
+    q.add_argument('--xref-duc', action='store_true', help='đục phần nền (--xref) nằm dưới các vùng tô của bản chính (xref là hiện trạng, bản chính vẽ khu quy hoạch mới đè lên)')
     q.add_argument('--cuc', choices=CUC, help='cực của phân khu, xã này (mặc định: giữ như lần trước, hoặc theo cực của bộ)')
     q.add_argument('--ngay', help='ngày của tệp bản vẽ, vd. 26/12/2026, hiện ở mô tả lớp (mặc định dùng tháng của bộ)')
     q.set_defaults(f=cmd_them)
