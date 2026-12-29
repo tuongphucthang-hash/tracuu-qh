@@ -13,7 +13,8 @@
    "xa": [
     "Tây Hồ"
    ],
-   "ngay": "09/12/2026"
+   "ngay": "09/12/2026",
+   "cuc": "tt"
   },
   {
    "code": "B2",
@@ -27,7 +28,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "16/12/2026"
+   "ngay": "16/12/2026",
+   "cuc": "tt"
   },
   {
    "code": "B4",
@@ -41,7 +43,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "28/12/2026"
+   "ngay": "28/12/2026",
+   "cuc": "tt"
   },
   {
    "code": "C1",
@@ -54,7 +57,8 @@
    "cat": true,
    "to_mau_chuan": false,
    "theo_noi_dung": false,
-   "lop_tat": []
+   "lop_tat": [],
+   "cuc": "tt"
   },
   {
    "code": "C3",
@@ -68,7 +72,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "28/12/2026"
+   "ngay": "28/12/2026",
+   "cuc": "tt"
   },
   {
    "code": "C4",
@@ -82,7 +87,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "28/12/2026"
+   "ngay": "28/12/2026",
+   "cuc": "tt"
   },
   {
    "code": "C5",
@@ -93,7 +99,8 @@
    "cat": true,
    "to_mau_chuan": false,
    "theo_noi_dung": true,
-   "lop_tat": []
+   "lop_tat": [],
+   "cuc": "tt"
   },
   {
    "code": "CM1",
@@ -107,7 +114,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "26/12/2026"
+   "ngay": "26/12/2026",
+   "cuc": "tn"
   },
   {
    "code": "CM2",
@@ -121,7 +129,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "26/11/2026"
+   "ngay": "26/11/2026",
+   "cuc": "tn"
   },
   {
    "code": "LC",
@@ -135,7 +144,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "22/12/2026"
+   "ngay": "22/12/2026",
+   "cuc": "b"
   },
   {
    "code": "DTL",
@@ -149,7 +159,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "05/08/2026"
+   "ngay": "05/08/2026",
+   "cuc": "b"
   },
   {
    "code": "E12",
@@ -163,7 +174,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "25/12/2026"
+   "ngay": "25/12/2026",
+   "cuc": "b"
   },
   {
    "code": "E13",
@@ -177,7 +189,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "22/12/2026"
+   "ngay": "22/12/2026",
+   "cuc": "b"
   },
   {
    "code": "E21",
@@ -191,7 +204,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "24/12/2026"
+   "ngay": "24/12/2026",
+   "cuc": "b"
   },
   {
    "code": "E22",
@@ -205,7 +219,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "22/12/2026"
+   "ngay": "22/12/2026",
+   "cuc": "b"
   },
   {
    "code": "E23",
@@ -219,7 +234,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "20/11/2026"
+   "ngay": "20/11/2026",
+   "cuc": "b"
   },
   {
    "code": "E24",
@@ -233,7 +249,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "06/12/2026"
+   "ngay": "06/12/2026",
+   "cuc": "b"
   },
   {
    "code": "E3",
@@ -247,7 +264,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "09/12/2026"
+   "ngay": "09/12/2026",
+   "cuc": "b"
   },
   {
    "code": "E51",
@@ -261,7 +279,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "14/12/2026"
+   "ngay": "14/12/2026",
+   "cuc": "d"
   },
   {
    "code": "E52",
@@ -275,7 +294,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "15/12/2026"
+   "ngay": "15/12/2026",
+   "cuc": "d"
   },
   {
    "code": "E53",
@@ -289,7 +309,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "27/12/2026"
+   "ngay": "27/12/2026",
+   "cuc": "d"
   },
   {
    "code": "HL",
@@ -305,7 +326,8 @@
    "lop_tat": [
     "QHDH_DAT_HTXH_Theducthethao_dvo",
     "QHDH_DAT_HTXH_Yte_Cap Do Thi"
-   ]
+   ],
+   "cuc": "t"
   },
   {
    "code": "HLB",
@@ -320,7 +342,8 @@
    "theo_noi_dung": false,
    "lop_tat": [],
    "khung": "552000,2310000,562500,2335000",
-   "ngay": "29/11/2026"
+   "ngay": "29/11/2026",
+   "cuc": "t"
   },
   {
    "code": "HLN",
@@ -334,7 +357,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "07/12/2026"
+   "ngay": "07/12/2026",
+   "cuc": "t"
   },
   {
    "code": "X9",
@@ -347,7 +371,8 @@
    "cat": true,
    "to_mau_chuan": false,
    "theo_noi_dung": false,
-   "lop_tat": []
+   "lop_tat": [],
+   "cuc": "tt"
   },
   {
    "code": "PX1",
@@ -361,7 +386,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "06/12/2026"
+   "ngay": "06/12/2026",
+   "cuc": "n"
   },
   {
    "code": "SD",
@@ -375,7 +401,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "28/12/2026"
+   "ngay": "28/12/2026",
+   "cuc": "d"
   },
   {
    "code": "SH1",
@@ -389,7 +416,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "25/12/2026"
+   "ngay": "25/12/2026",
+   "cuc": "sh"
   },
   {
    "code": "SH2",
@@ -403,7 +431,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "26/12/2026"
+   "ngay": "26/12/2026",
+   "cuc": "sh"
   },
   {
    "code": "ST",
@@ -418,7 +447,8 @@
    "xa": [
     "Yên Xuân"
    ],
-   "ngay": "28/12/2026"
+   "ngay": "28/12/2026",
+   "cuc": "t"
   },
   {
    "code": "ST4",
@@ -431,7 +461,8 @@
    "cat": true,
    "to_mau_chuan": false,
    "theo_noi_dung": false,
-   "lop_tat": []
+   "lop_tat": [],
+   "cuc": "tb"
   },
   {
    "code": "TD",
@@ -444,7 +475,8 @@
    "cat": true,
    "to_mau_chuan": false,
    "theo_noi_dung": false,
-   "lop_tat": []
+   "lop_tat": [],
+   "cuc": "tb"
   },
   {
    "code": "VD41",
@@ -458,7 +490,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "10/12/2026"
+   "ngay": "10/12/2026",
+   "cuc": "b"
   },
   {
    "code": "TL",
@@ -472,7 +505,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "27/12/2026"
+   "ngay": "27/12/2026",
+   "cuc": "t"
   },
   {
    "code": "XB1",
@@ -486,7 +520,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "27/12/2026"
+   "ngay": "27/12/2026",
+   "cuc": "b"
   },
   {
    "code": "XB4",
@@ -500,7 +535,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "27/12/2026"
+   "ngay": "27/12/2026",
+   "cuc": "b"
   },
   {
    "code": "XB6",
@@ -515,7 +551,8 @@
    "tru_ranh": [
     "000_RG QH phan khu"
    ],
-   "ngay": "06/12/2026"
+   "ngay": "06/12/2026",
+   "cuc": "b"
   },
   {
    "code": "XN",
@@ -528,7 +565,8 @@
    "cat": true,
    "to_mau_chuan": false,
    "theo_noi_dung": false,
-   "lop_tat": []
+   "lop_tat": [],
+   "cuc": "tt"
   },
   {
    "code": "XMMR",
@@ -542,7 +580,8 @@
    "to_mau_chuan": false,
    "theo_noi_dung": false,
    "lop_tat": [],
-   "ngay": "24/12/2026"
+   "ngay": "24/12/2026",
+   "cuc": "tn"
   }
  ],
  "set": {
@@ -553,6 +592,7 @@
   "prefix": "pk",
   "z": 6,
   "legend": "data/legend/qhtt_trinh.jpg",
-  "thang": "12/2026"
+  "thang": "12/2026",
+  "loai": "qhpk"
  }
 }

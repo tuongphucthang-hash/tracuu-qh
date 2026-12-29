@@ -5,11 +5,11 @@
 # Mỗi bản vẽ: đọc → tìm ranh lập quy hoạch trong chính bản vẽ → cắt bỏ khung tên, chú giải, nền xung quanh →
 # tách triện (ký hiệu ô đất) sang lớp CAD "Triện · <lớp gốc>" (tools/lib/trien.py) → dựng lớp (qh.py cad).
 #
-#   python3 tools/ghep_qhpk.py [--bo qhpk|qhc_tb] them <MÃ> "<nhãn>" bản_vẽ.dwg [--lop-ranh "tên lớp ranh"] [--chon-ranh dan|lon|tat|lo] [--khong-cat] [--bo-nen] [--gon] [--xa "tên xã"] [--khung …] [--tru-ranh "lớp"] [--xref tệp] [--ngay dd/mm/yyyy]
+#   python3 tools/ghep_qhpk.py [--bo qhpk|qhc_tb] them <MÃ> "<nhãn>" bản_vẽ.dwg [--lop-ranh "tên lớp ranh"] [--chon-ranh dan|lon|tat|lo] [--khong-cat] [--bo-nen] [--gon] [--xa "tên xã"] [--khung …] [--tru-ranh "lớp"] [--xref tệp] [--ngay dd/mm/yyyy] [--cuc tt|b|d|n|ntn|tn|t|tb|sh]
 #   python3 tools/ghep_qhpk.py [--bo …] dung [--chi MÃ]      # dựng lớp cho từng bản vẽ (mặc định tất cả; --chi để dựng riêng bản vừa thêm/sửa)
 #   python3 tools/ghep_qhpk.py [--bo …] bo <MÃ>              # bỏ một bản vẽ khỏi bộ (gỡ luôn lớp của nó)
 #   python3 tools/ghep_qhpk.py [--bo …] ds                   # xem danh sách
-#   python3 tools/ghep_qhpk.py [--bo …] bo-tao <MÃ_BỘ> "<tên bộ>" --nhom "<nhóm trên trang>" --don-vi "Xã" --tien-to xa   # tạo bộ mới
+#   python3 tools/ghep_qhpk.py [--bo …] bo-tao <MÃ_BỘ> "<tên bộ>" --nhom "<nhóm trên trang>" --don-vi "Xã" --tien-to xa [--loai qhc|qhpk] [--cuc …]   # tạo bộ mới; --loai: xếp vào nhóm "Quy hoạch theo cực"
 #
 # Bộ mặc định `qhpk` (QHPK đang xin ý kiến): danh sách tools/qhpk_parts.json, bản cắt QH_WORK/qhpk/<MÃ>.json.gz.
 # Bộ khác `<bo>`: tools/<bo>_parts.json, QH_WORK/<bo>/. Bản cắt KHÔNG đưa vào kho GitHub (kho công khai, bản vẽ chưa mã hóa);
@@ -447,7 +447,7 @@ def cmd_them(a):
     m = manifest(); old = next((p for p in m['parts'] if p['code'] == a.code), {}); m['parts'] = [p for p in m['parts'] if p['code'] != a.code]
     m['parts'].append({'code': a.code, 'label': a.label, 'src': os.path.basename(a.src), 'ranh': a.lop_ranh or [], 'chon_ranh': a.chon_ranh, 'cat': not a.khong_cat, 'to_mau_chuan': bool(a.to_mau_chuan), 'theo_noi_dung': bool(a.theo_noi_dung), 'lop_tat': a.lop_tat or [],
                        **({'bo_nen': True} if getattr(a, 'bo_nen', False) else {}), **({'gon': True} if getattr(a, 'gon', False) else {}), 
-                       **{k: getattr(a, k) for k in THEM if getattr(a, k, None)}, **{k: old[k] for k in ('trien', 'khong_trien') if k in old}})
+                       **{k: getattr(a, k) for k in THEM if getattr(a, k, None)}, **{k: old[k] for k in ('trien', 'khong_trien', 'cuc') if k in old}, **({'cuc': a.cuc} if getattr(a, 'cuc', None) else {})})
     m['parts'].sort(key=lambda p: thu_tu(p['label']))
     save_manifest(m)
     print(f"Đã lưu {a.code}: {len(part['P'])} vùng, {len(part['L'])} đường, {len(part['T'])} chữ (cắt {part['ncut']} vùng theo ranh)")
@@ -479,8 +479,8 @@ def cmd_bo(a):
 
 
 def cmd_bo_tao(a):
-    m = manifest()
-    m['set'] = {'id': a.ma, 'name': a.ten, 'group': a.nhom, 'unit': a.don_vi, 'prefix': a.tien_to, 'z': a.z, 'legend': a.legend, 'thang': a.thang}
+    m = manifest(); old = m.get('set') or {}; loai, cuc = a.loai or old.get('loai'), a.cuc or old.get('cuc')
+    m['set'] = {'id': a.ma, 'name': a.ten, 'group': a.nhom, 'unit': a.don_vi, 'prefix': a.tien_to, 'z': a.z, 'legend': a.legend, 'thang': a.thang, **({'loai': loai} if loai else {}), **({'cuc': cuc} if cuc else {})}
     save_manifest(m); print('đã tạo bộ', a.ma, '→', MANIFEST)
 
 
@@ -508,13 +508,22 @@ def cmd_dung(a):
         if r.returncode: die('không dựng được lớp ' + lid)
         os.remove(out)
         cat = catalog(); c = next(x for x in cat['layers'] if x['id'] == lid)
-        c.update({'set': st['id'], 'short': p['label'], 'group': st['group']}); save_catalog(cat)
+        c.update({'set': st['id'], 'short': p['label'], 'group': st['group']})
+        cuc = p.get('cuc') or st.get('cuc')
+        if cuc:
+            if c.get('cuc', cuc) != cuc: print(f"LƯU Ý: trang đang xếp {p['code']} ở cực {c['cuc']} (sửa trong mục Quản lý), danh sách ghi {cuc}: lấy theo danh sách. Giữ như trang thì sửa \"cuc\" trong {os.path.basename(MANIFEST)} rồi chạy lại")
+            c['cuc'] = cuc
+        elif st.get('loai'): print(f"LƯU Ý: {p['code']} chưa xếp cực, trang để ở dòng 'Chưa xếp cực' (thêm --cuc khi chạy lệnh them)")
+        save_catalog(cat)
     # bộ: tên, nhóm, thứ tự các lớp thành viên theo danh sách
     cat = catalog(); sets = [s for s in cat.get('sets', []) if s['id'] != st['id']]
     sets.append({'id': st['id'], 'name': st['name'], 'group': st['group'], 'unit': st['unit'], 'sub': st.get('sub') or f"{len(m['parts'])} {st['unit'].lower()} · CAD {st.get('thang', '')}".rstrip(' ·'),
-                 'members': [lop_id(st, p['code']) for p in m['parts']]})
+                 'members': [lop_id(st, p['code']) for p in m['parts']], **({'loai': st['loai']} if st.get('loai') else {})})
     cat['sets'] = sets; save_catalog(cat)
     print(f"Xong bộ {st['id']}: {len(m['parts'])} lớp")
+
+
+CUC = ['tt', 'b', 'd', 'n', 'ntn', 'tn', 't', 'tb', 'sh']   # Trung tâm, Bắc, Đông, Nam, Nam – Tây Nam, Tây Nam, Tây, Tây Bắc, Sông Hồng (tên hiện trên trang: CUC trong src/app.js)
 
 
 if __name__ == '__main__':
@@ -533,6 +542,7 @@ if __name__ == '__main__':
     q.add_argument('--khung', metavar='x0,y0,x1,y1', help='chỉ xét nét ranh trong khung này (bản vẽ có bản sao đặt lệch chỗ)')
     q.add_argument('--tru-ranh', action='append', metavar='TÊN_LỚP', help='trừ vùng bên trong lớp ranh này (phần thuộc đồ án khác, bản vẽ chỉ tô xám)')
     q.add_argument('--xref', action='append', metavar='TỆP', help='bản vẽ tham chiếu đi kèm (cùng thư mục): gộp vào, đặt dưới bản chính')
+    q.add_argument('--cuc', choices=CUC, help='cực của phân khu, xã này (mặc định: giữ như lần trước, hoặc theo cực của bộ)')
     q.add_argument('--ngay', help='ngày của tệp bản vẽ, vd. 26/12/2026, hiện ở mô tả lớp (mặc định dùng tháng của bộ)')
     q.set_defaults(f=cmd_them)
     q = sp.add_parser('bo'); q.add_argument('code'); q.set_defaults(f=cmd_bo)
@@ -541,6 +551,6 @@ if __name__ == '__main__':
     q = sp.add_parser('dung'); q.add_argument('--chi', action='append', metavar='MÃ', help='chỉ dựng lại các bản vẽ này')
     q.add_argument('--khong-anh', action='store_true', help='không dựng ảnh tổng quan (máy không có Chromium); lớp nhỏ vẫn hiện đủ, zoom xa tải gói tọa độ'); q.set_defaults(f=cmd_dung)
     q = sp.add_parser('bo-tao'); q.add_argument('ma'); q.add_argument('ten'); q.add_argument('--nhom', required=True); q.add_argument('--don-vi', default='Xã')
-    q.add_argument('--tien-to', required=True); q.add_argument('--z', type=int, default=6); q.add_argument('--legend', default='data/legend/qhtt_trinh.jpg'); q.add_argument('--thang', default='')
+    q.add_argument('--tien-to', required=True); q.add_argument('--z', type=int, default=6); q.add_argument('--legend', default='data/legend/qhtt_trinh.jpg'); q.add_argument('--thang', default=''); q.add_argument('--loai', choices=['qhc', 'qhpk'], help='gộp vào thẻ QHC xã / QHPK và xếp theo 9 cực'); q.add_argument('--cuc', choices=CUC, help='cả bộ thuộc một cực')
     q.set_defaults(f=cmd_bo_tao)
     a = ap.parse_args(); chon_bo(a.bo); a.f(a)

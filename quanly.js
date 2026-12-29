@@ -165,7 +165,7 @@ function catCheck(cat) {
   for (const s of cat.sets || []) for (const m of s.members) if (!ids.has(m)) throw new QErr('cat', 'Bộ ' + s.name + ' có lớp không tồn tại: ' + m);
 }
 const setCount = s => { if (s.sub) s.sub = s.sub.replace(/^\d+(?= )/, String(s.members.length)); };
-function setLeave(cat, id) { for (const s of cat.sets || []) { const i = s.members.indexOf(id); if (i >= 0) { s.members.splice(i, 1); setCount(s); } } cat.sets = (cat.sets || []).filter(s => s.members.length); if (!cat.sets.length) delete cat.sets; }
+function setLeave(cat, id, to) { for (const s of cat.sets || []) { const i = s.members.indexOf(id); if (i >= 0) { s.members.splice(i, 1); setCount(s); } } cat.sets = (cat.sets || []).filter(s => s.members.length || s.id === to); if (!cat.sets.length) delete cat.sets; }   // to: bộ sắp chuyển vào (bộ vừa tạo còn trống, đừng bỏ)
 function setJoin(cat, c, sid) {
   const s = (cat.sets || []).find(x => x.id === sid); if (!s) { delete c.set; return; }
   if (!s.members.includes(c.id)) { s.members.push(c.id); setCount(s); }
@@ -174,7 +174,7 @@ function setJoin(cat, c, sid) {
 // áp một chỉnh sửa vào bản ghi lớp: giá trị null = bỏ trường
 function patchLayer(cat, c, p) {
   for (const k in p) { if (k === 'set') continue; if (p[k] == null) delete c[k]; else c[k] = p[k]; }
-  if ('set' in p && (p.set || '') !== (c.set || '')) { setLeave(cat, c.id); delete c.set; if (p.set) setJoin(cat, c, p.set); }
+  if ('set' in p && (p.set || '') !== (c.set || '')) { setLeave(cat, c.id, p.set); delete c.set; if (p.set) setJoin(cat, c, p.set); }
   else if (c.set) { const s = (cat.sets || []).find(x => x.id === c.set); if (s) c.group = s.group; }
 }
 /* Các thay đổi đang chờ đăng là một danh sách thao tác; danh sách lớp sau khi sửa = danh sách trên kho + lần lượt từng thao tác.
@@ -477,8 +477,10 @@ async function layerForm(mode, c, cat, extra) {
     <label for="qlS">Dòng mô tả dưới tên</label><input type="text" id="qlS" value="${E(c.sub || '')}" maxlength="140" placeholder="vd: QH phân khu tỷ lệ 1/2000 · CAD 12/2026">
     <div class="ql-2"><div><label for="qlSet">Thuộc bộ lớp</label><select id="qlSet"><option value="">Lớp riêng (không thuộc bộ)</option>${sets.map(s => `<option value="${E(s.id)}" ${c.set === s.id ? 'selected' : ''}>${E(s.name)}</option>`).join('')}<option value="__new">Tạo bộ mới…</option></select></div>
       <div id="qlGw"><label for="qlG">Nhóm trong bảng lớp</label><select id="qlG">${groups.map(g => `<option ${c.group === g ? 'selected' : ''}>${E(g)}</option>`).join('')}<option value="__new">Nhóm mới…</option></select></div></div>
-    <div id="qlNs" hidden><div class="ql-2"><div><label for="qlNsN">Tên bộ mới</label><input type="text" id="qlNsN" maxlength="60" placeholder="vd: QHCT đang xin ý kiến"></div><div><label for="qlNsU">Mỗi lớp trong bộ gọi là</label><input type="text" id="qlNsU" maxlength="20" value="Khu"></div></div></div>
+    <div id="qlNs" hidden><div class="ql-2"><div><label for="qlNsN">Tên bộ mới</label><input type="text" id="qlNsN" maxlength="60" placeholder="vd: QHCT đang xin ý kiến"></div><div><label for="qlNsU">Mỗi lớp trong bộ gọi là</label><input type="text" id="qlNsU" maxlength="20" value="Khu"></div></div>
+      <label for="qlNsL">Xếp vào nhóm “Quy hoạch theo cực”</label><select id="qlNsL"><option value="">Không, bộ đứng riêng</option><option value="qhc">Có, là QHC xã</option><option value="qhpk">Có, là phân khu</option></select></div>
     <div id="qlGnw" hidden><label for="qlGn">Tên nhóm mới</label><input type="text" id="qlGn" maxlength="50"></div>
+    <div id="qlCw"><label for="qlC">Thuộc cực</label><select id="qlC"><option value="">Chưa xếp cực</option>${A.CUC.map(([k, n]) => `<option value="${k}" ${c.cuc === k ? 'selected' : ''}>${E(n)}</option>`).join('')}</select></div>
     <div id="qlShw"><label for="qlSh">Tên ngắn (hiện trong bộ / dưới lớp mẹ)</label><input type="text" id="qlSh" value="${E(c.short || '')}" maxlength="40"></div>
     <label class="ql-ck"><input type="checkbox" id="qlV" ${c.visible === false ? '' : 'checked'}> Bật sẵn khi người xem mở trang</label>
     ${mode === 'add' && extra.heavy ? `<p class="qlhint">Lớp này khá nặng (${E(extra.heavy)}): bật sẵn sẽ làm mọi người mở trang chậm hơn, nên để tắt sẵn.</p>` : ''}
@@ -497,10 +499,15 @@ async function layerForm(mode, c, cat, extra) {
     <p class="ptinfo err" id="qlE" hidden></p>
     <div class="row2 stick">${mode === 'edit' ? `<button class="lft" data-k="del" style="color:#b42318">Gỡ lớp…</button>${cad ? `<button data-k="rep">Thay bản vẽ…</button>` : ''}` : ''}<button data-r="x">Hủy</button><button class="pri" data-k="ok">${mode === 'add' ? 'Thêm vào danh sách chờ' : 'Lưu'}</button></div></div>`;
   return A.dialog(html, { mount(box0, done) {
-    const box = box0.querySelector('#qlForm'), q = s => box.querySelector(s), sync = () => {
+    const box = box0.querySelector('#qlForm'), q = s => box.querySelector(s);
+    const byCuc = sid => sid === '__new' ? !!q('#qlNsL').value : sets.some(s => s.id === sid && s.loai);
+    const sync = e => {
       const sv = q('#qlSet').value, inSet = !!sv, par = q('#qlP') ? q('#qlP').value : '';
       q('#qlNs').hidden = sv !== '__new'; q('#qlGw').style.visibility = inSet && sv !== '__new' ? 'hidden' : ''; q('#qlGnw').hidden = q('#qlG').value !== '__new' || (inSet && sv !== '__new');
       if (q('#qlPw')) q('#qlPw').hidden = inSet; q('#qlShw').hidden = !(inSet || par);
+      // bộ QHC xã, QHPK (loai) xếp theo cực: vừa mở hoặc vừa đổi bộ thì chọn sẵn cực (cực cũ của lớp, hoặc cực chung của các lớp trong bộ)
+      q('#qlCw').hidden = !byCuc(sv);
+      if (!e || e.target.id === 'qlSet') { const m = [...new Set(cat.layers.filter(x => x.set === sv).map(x => x.cuc))]; q('#qlC').value = (sv === c.set && c.cuc) || (m.length === 1 && m[0]) || ''; }
     };
     box.addEventListener('change', sync); sync();
     const fail = m => { const e = q('#qlE'); e.textContent = m; e.hidden = false; e.scrollIntoView({ block: 'nearest' }); };
@@ -522,12 +529,13 @@ async function layerForm(mode, c, cat, extra) {
         const sn = q('#qlNsN').value.trim(), su = q('#qlNsU').value.trim() || 'Khu', g = q('#qlG').value === '__new' ? q('#qlGn').value.trim() : q('#qlG').value;
         if (!sn) return fail('Chưa có tên bộ mới.'); if (!g) return fail('Chưa có tên nhóm.');
         let sid = slug(sn); while ((cat.sets || []).some(s => s.id === sid) || cat.layers.some(x => x.id === sid)) sid += '_2';
-        nset = { id: sid, name: sn, group: g, unit: su, sub: '1 ' + su.toLowerCase() + ' · CAD' }; v.set = sid; v.parent = null;
+        nset = { id: sid, name: sn, group: g, unit: su, sub: '1 ' + su.toLowerCase() + ' · CAD' }; if (byCuc(sv)) nset.loai = q('#qlNsL').value; v.set = sid; v.parent = null;
       } else if (sv) { v.set = sv; v.parent = null; }
       else {
         v.set = null; const g = q('#qlG').value === '__new' ? q('#qlGn').value.trim() : q('#qlG').value; if (!g) return fail('Chưa có tên nhóm.'); v.group = g;
         if (q('#qlP')) v.parent = q('#qlP').value || null;
       }
+      v.cuc = byCuc(sv) && q('#qlC').value || null;
       const sh = q('#qlSh').value.trim();
       if (v.set || v.parent) { if (!sh) return fail('Lớp trong bộ (hoặc lớp con) cần tên ngắn.'); v.short = sh; } else v.short = null;
       if (q('#qlOff')) v.off = q('#qlOff').checked ? true : null;
@@ -548,8 +556,8 @@ async function setForm(s, cat) {
   return A.dialog(`<h3>Sửa bộ lớp “${E(s.name)}”</h3>
     <label for="qsN">Tên bộ</label><input type="text" id="qsN" value="${E(s.name)}" maxlength="60">
     <label for="qsS">Dòng mô tả</label><input type="text" id="qsS" value="${E(s.sub || '')}" maxlength="120">
-    <div class="ql-2"><div><label for="qsG">Nhóm trong bảng lớp</label><select id="qsG">${groups.map(g => `<option ${s.group === g ? 'selected' : ''}>${E(g)}</option>`).join('')}</select></div><div><label for="qsU">Mỗi lớp trong bộ gọi là</label><input type="text" id="qsU" value="${E(s.unit || '')}" maxlength="20"></div></div>
-    <p class="qlhint">Thêm lớp vào bộ: đăng lớp mới và chọn bộ này. Bớt lớp: bấm Sửa ở từng lớp rồi Gỡ, hoặc chuyển lớp đó thành lớp riêng.</p>
+    <div class="ql-2"><div${s.loai ? ' hidden' : ''}><label for="qsG">Nhóm trong bảng lớp</label><select id="qsG">${groups.map(g => `<option ${s.group === g ? 'selected' : ''}>${E(g)}</option>`).join('')}</select></div><div><label for="qsU">Mỗi lớp trong bộ gọi là</label><input type="text" id="qsU" value="${E(s.unit || '')}" maxlength="20"></div></div>
+    <p class="qlhint">${s.loai ? `Bộ này nằm trong nhóm “Quy hoạch theo cực”${s.loai === 'qhc' ? ', gộp chung vào thẻ “QHC xã”; tên bộ chỉ hiện ở mục Quản lý' : ''}. ` : ''}Thêm lớp vào bộ: đăng lớp mới và chọn bộ này. Bớt lớp: bấm Sửa ở từng lớp rồi Gỡ, hoặc chuyển lớp đó thành lớp riêng.</p>
     <div class="row2"><button data-r="x">Hủy</button><button class="pri" data-r="ok">Lưu</button></div>`,
     { value: () => ({ name: document.getElementById('qsN').value.trim() || s.name, sub: document.getElementById('qsS').value.trim(), group: document.getElementById('qsG').value || s.group, unit: document.getElementById('qsU').value.trim() || s.unit }) });
 }
@@ -616,7 +624,7 @@ async function doPub(rid) {
   if (lastUse.set && (cat.sets || []).some(s => s.id === lastUse.set)) c.set = lastUse.set;
   const res = await layerForm('add', c, cat, { src: r.rec.src || r.LY.name, hid, heavy: est > 8e6 ? 'khoảng ' + mb(est) : '' }); if (!res || res.act) return;
   const v = res.v, e = { id: v.id, kind: 'cad', dir: 'data/' + v.id, name: v.name };
-  for (const k of ['sub', 'legend', 'z', 'visible', 'opacity', 'lkey', 'group', 'parent', 'short', 'hatch', 'legname', 'hid', 'set']) if (v[k] != null) e[k] = v[k];
+  for (const k of ['sub', 'legend', 'z', 'visible', 'opacity', 'lkey', 'group', 'parent', 'short', 'hatch', 'legname', 'hid', 'set', 'cuc']) if (v[k] != null) e[k] = v[k];
   if (e.z == null) e.z = 7;
   const crs = crsOf(r.rec); if (crs) e.crs = crs;
   e.ql = qlMark(r.rec);

@@ -108,6 +108,8 @@
   "prefix": "xa",
   "z": 6,
   "legend": "data/legend/qhtt_trinh.jpg",
-  "thang": "12/2026"
+  "thang": "12/2026",
+  "loai": "qhc",
+  "cuc": "t"
  }
 }

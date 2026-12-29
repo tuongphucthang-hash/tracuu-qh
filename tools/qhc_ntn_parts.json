@@ -1,0 +1,90 @@
+{
+ "parts": [
+  {
+   "code": "hong_son",
+   "label": "Hồng Sơn",
+   "src": "hong_son.dwg",
+   "ranh": [
+    "QH_Ranh giới lập quy hoạch"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "22/10/2026"
+  },
+  {
+   "code": "huong_son",
+   "label": "Hương Sơn",
+   "src": "huong_son.dwg",
+   "ranh": [
+    "b3 ranh gioi lap qh"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "xref": [
+    "huong_son_xref.dwg"
+   ],
+   "ngay": "18/11/2026"
+  },
+  {
+   "code": "my_duc",
+   "label": "Mỹ Đức",
+   "src": "my_duc.dwg",
+   "ranh": [],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "xa": [
+    "Mỹ Đức"
+   ],
+   "ngay": "01/11/2026"
+  },
+  {
+   "code": "phuc_son",
+   "label": "Phúc Sơn",
+   "src": "phuc_son.dwg",
+   "ranh": [
+    "BV_Rg_lapquyhoach"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "13/11/2026"
+  },
+  {
+   "code": "phuong_duc",
+   "label": "Phượng Dực",
+   "src": "phuong_duc.dwg",
+   "ranh": [
+    "RG_Flamingo_project"
+   ],
+   "chon_ranh": "dan",
+   "cat": true,
+   "to_mau_chuan": false,
+   "theo_noi_dung": false,
+   "lop_tat": [],
+   "ngay": "16/11/2026"
+  }
+ ],
+ "set": {
+  "id": "qhc_ntn",
+  "name": "QHC xã phía Nam, Tây Nam",
+  "group": "Quy hoạch chung xã",
+  "unit": "Xã",
+  "prefix": "xa",
+  "z": 6,
+  "legend": "data/legend/qhtt_trinh.jpg",
+  "thang": "12/2026",
+  "loai": "qhc",
+  "cuc": "ntn"
+ }
+}
