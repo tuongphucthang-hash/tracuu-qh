@@ -477,7 +477,7 @@ map.createPane('hl'); map.getPane('hl').style.zIndex = 450;
    Máy không có tăng tốc đồ họa (máy văn phòng) mỗi khung hình chỉ ghép 1 hình thay vì hàng trăm ô của nhiều lớp chồng nhau.
    Dừng tay: các lớp vẽ bậc mới (vẫn ẩn), vẽ xong mới hiện lại và bỏ ảnh chụp, không bị chớp trống. */
 map.createPane('snap'); map.getPane('snap').style.zIndex = 360; map.getPane('snap').style.pointerEvents = 'none';
-const SNAP = { el: null, tl: null, z0: 0, tm: 0, panes: [], live: false, hold: null, drag: false };
+const SNAP = { el: null, tl: null, z0: 0, tm: 0, panes: [], live: false, hold: null, drag: false, pinch: false };
 // ảnh chụp gồm cả một vòng quanh khung nhìn (ô đã tải sẵn quanh khung): kéo/thu nhỏ một đoạn vẫn có hình
 // (vòng ngoài lấy từ nền rộng độ phân giải thấp đã dựng sẵn — không phải tải thêm ô; giữa khung là các ô nét)
 const DBG = window.__QH_DBG || {};   // chỉ dùng khi kiểm tra tự động: gpu = coi như máy có card đồ họa, nogpu = coi như không
@@ -500,13 +500,13 @@ function runSliced(it, ms, ok, done, stop) {
   const step = () => { if (!ok()) { stop && stop(); return; } const t = performance.now(); do { if (it.next().done) { done && done(); return; } } while (performance.now() - t < ms); setTimeout(step, 8); };
   setTimeout(step, 0);
 }
-function* snapDrawG(m, out) { // ghép các ô đang có (nền + quy hoạch) của khung nhìn, thêm vòng ngoài m px, vào một canvas
+function* snapDrawG(m, out, flat) { // ghép các ô đang có (nền + quy hoạch) của khung nhìn, thêm vòng ngoài m px, vào một canvas
   const sz = map.getSize(), cr0 = map.getContainer().getBoundingClientRect(), cv = cvTake(Math.round((sz.x + 2 * m) * DPR), Math.round((sz.y + 2 * m) * DPR));
   const cr = { left: cr0.left - m, top: cr0.top - m, right: cr0.right + m, bottom: cr0.bottom + m };
   out.cv = cv; cv.style.width = (sz.x + 2 * m) + 'px'; cv.style.height = (sz.y + 2 * m) + 'px';
   cv.style.position = 'absolute'; cv.style.left = cv.style.top = '0'; cv.style.transformOrigin = '0 0';
   const g = cv.getContext('2d'), gl = [];
-  map.eachLayer(l => { if (l instanceof L.GridLayer && l._container && (l.options.pane === 'tilePane' || l.options.pane === 'plan')) gl.push(l); });
+  map.eachLayer(l => { if (l instanceof L.GridLayer && l._container && ((l.options.pane === 'tilePane' && !flat) || l.options.pane === 'plan')) gl.push(l); });
   gl.sort((a, b) => ((a.options.pane === 'plan') - (b.options.pane === 'plan')) || ((a.options.zIndex || 0) - (b.options.zIndex || 0)));
   pruneFlush();
   const ops = [], cov = [Infinity, Infinity, -Infinity, -Infinity];   // đọc vị trí mọi ô một lượt (bản đồ có thể đang chuyển động lúc vẽ), rồi mới vẽ
@@ -530,6 +530,11 @@ function* snapDrawG(m, out) { // ghép các ô đang có (nền + quy hoạch) c
    Còn dùng được khi khung nhìn, các lớp, độ đậm không đổi và không có ô nào vừa vẽ thêm (TV: đếm ô vẽ xong). */
 let TV = 0;
 const snapGrids = f => { const a = []; map.eachLayer(l => { if (l instanceof L.GridLayer && f(l)) a.push(l); }); return a; };
+/* Điện thoại, máy tính bảng đang bật từ 3 lớp quy hoạch: chụm 2 ngón thì mỗi khung hình phải phóng và ghép hàng chục tấm ảnh chồng nhau
+   → lúc chụm, gộp các lớp quy hoạch thành MỘT ảnh (kèm vòng ngoài SNAP_MT px), lớp nền vẫn là các ô thật; nhả tay hiện lại các lớp.
+   Không làm ở chế độ nhẹ (máy đã từng thiếu bộ nhớ). Lúc kéo một ngón thì giữ như cũ: đo trên máy dựng, ghép ảnh giữa chừng còn khựng hơn. */
+const SNAP_MT = 192;
+const flatTouch = () => COARSE && !SAFE && snapGrids(l => l.options.pane === 'plan').length >= 3;
 function snapPreOk() { const c = PRE.snap; if (!c || c.tv !== TV || c.z !== map.getZoom() || c.sig !== bdSig()) return false; const p = map.getPixelBounds().min; return Math.abs(p.x - c.px) < 0.5 && Math.abs(p.y - c.py) < 0.5; }
 let snapPreT = 0;
 function snapPreDrop() { if (PRE.snap) cvGive(PRE.snap.cv); PRE.snap = null; }
@@ -554,28 +559,28 @@ function snapTake(how, lazy) {
   if (SNAP.el && SNAP.live) return; // đang phóng: dùng tiếp
   if (SNAP.el) snapDrop(true);     // ảnh nền tạm của lần trước: chụp lại từ các ô đang hiện (có cả ô mới đã vẽ)
   if (CMP || (M3.on && M3.map)) return;
-  const t0 = performance.now(), drag = how === 'drag';
+  const t0 = performance.now(), flat = how === 'pinch', drag = how === 'drag' || flat;
   try {
     const sz = map.getSize();
     let bk = null;
     SNAP._pre = false;
     if (how !== 'in' && preOk()) { bk = PRE.box; PRE.box = null; SNAP._pre = true; } // chưa dựng sẵn: ghép dần sau, trong lúc phóng (không để khựng lúc bắt đầu)
     // ảnh chụp dựng sẵn lúc rảnh (có vòng ngoài) dùng cho cả cuộn lẫn kéo; chưa có thì ghép dần trong lúc bản đồ đã chuyển động (không khựng lúc bắt đầu)
-    const ready = snapPreOk() && (!drag || PRE.snap.m >= SNAP_M), m = ready ? PRE.snap.m : drag ? SNAP_M : 0, at = { tl: map.containerPointToLatLng([-m, -m]), z0: map.getZoom(), c: map.getCenter() };
+    const ready = !flat && snapPreOk() && (!drag || PRE.snap.m >= SNAP_M), m = ready ? PRE.snap.m : flat ? SNAP_MT : drag ? SNAP_M : 0, at = { tl: map.containerPointToLatLng([-m, -m]), z0: map.getZoom(), c: map.getCenter() };
     if (!ready && lazy) {
-      snapPreDrop(); const o = {}, it = snapDrawG(m, o), tok = SNAP.wait = {}; it.next();
-      const on = drag ? () => !!(map.dragging && map.dragging.moving()) : () => !!map._qhWheel;
+      snapPreDrop(); const o = {}, it = snapDrawG(m, o, flat), tok = SNAP.wait = {}; it.next();
+      const on = flat ? () => !!map.touchZoom._zooming : drag ? () => !!(map.dragging && map.dragging.moving()) : () => !!map._qhWheel;
       runSliced(it, 5, () => SNAP.wait === tok && on(), () => { SNAP.wait = null; snapMount(o.cv, bk, m, sz, how, at, o.cover); }, () => { if (SNAP.wait === tok) SNAP.wait = null; cvGive(o.cv); bdDrop(bk); });
       STATS.snapMs = Math.round(performance.now() - t0); return;
     }
-    let cv, cover; if (ready) { cv = PRE.snap.cv; cover = PRE.snap.cover; PRE.snap = null; } else { snapPreDrop(); const o = {}; for (const _ of snapDrawG(m, o)) void _; cv = o.cv; cover = o.cover; }
+    let cv, cover; if (ready) { cv = PRE.snap.cv; cover = PRE.snap.cover; PRE.snap = null; } else { snapPreDrop(); const o = {}; for (const _ of snapDrawG(m, o, flat)) void _; cv = o.cv; cover = o.cover; }
     snapMount(cv, bk, m, sz, how, at, cover); STATS.snapMs = Math.round(performance.now() - t0);
   } catch (e) { console.warn(e); snapDrop(); }
 }
 function snapMount(cv, bk, m, sz, how, at, cover) { // đưa ảnh chụp lên bản đồ, ẩn các lớp ô
   try {
     const wr = document.createElement('div'); wr.style.cssText = 'position:absolute;left:0;top:0;transform-origin:0 0';
-    const drag = how === 'drag';
+    const drag = how === 'drag' || how === 'pinch';
     if (bk) {
       bk.style.left = (-1.5 * sz.x + m) + 'px'; bk.style.top = (-1.5 * sz.y + m) + 'px';
       /* Kéo: nền rộng (mờ) chỉ lót trong vòng m px quanh khung nhìn, và CHỈ ở chỗ ô nét không phủ tới (ô nét thường chờm ra ngoài khung tới 255 px).
@@ -586,6 +591,7 @@ function snapMount(cv, bk, m, sz, how, at, cover) { // đưa ảnh chụp lên b
     }
     // cuộn phóng: chỉ dùng phần trong khung của ảnh chụp (vòng ngoài để nền rộng lo, khỏi chồng hai lần lớp trong suốt)
     cv.style.clipPath = !drag && m ? `inset(${m}px)` : '';
+    SNAP.pinch = how === 'pinch';
     SNAP.back = bk; SNAP.thin = false; SNAP.drag = drag; if (bk) wr.appendChild(bk); wr.appendChild(cv); SNAP.cv = cv;
     SNAP.el = wr; SNAP.tl = at.tl; SNAP.z0 = at.z0;
     map.getPane('snap').style.zIndex = 360; map.getPane('snap').appendChild(wr); SNAP.live = true; snapPos();
@@ -680,10 +686,14 @@ function bdPrebuild(part) {
   p.then(box => { PRE.busy = false; if (gen !== WARM.gen || sig !== bdSig()) { bdDrop(box); return; } const p0 = map.getPixelBounds().min; PRE.box = box; PRE.gen = gen; PRE.sig = sig; PRE.part = !!part; PRE.z = map.getZoom(); PRE.px = p0.x; PRE.py = p0.y; }, () => { PRE.busy = false; });
 }
 map.on('zoom viewreset', snapPos);
-// zoom có hoạt cảnh (nút +/−, nhấp đúp, bàn phím): cũng phóng ảnh chụp thay cho các lớp ô (không áp cho chụm 2 ngón trên điện thoại)
+// zoom có hoạt cảnh (nút +/−, nhấp đúp, bàn phím): cũng phóng ảnh chụp thay cho các lớp ô
+// chụm 2 ngón: chỉ khi đang dùng ảnh gộp (xem flatTouch); noUpdate = đoạn trượt về mức zoom sau khi nhả tay
+map.on('zoomstart', () => { if (map.touchZoom && map.touchZoom._zooming && flatTouch()) snapTake('pinch', true); });
 map.on('zoomanim', e => {
-  if (map._qhWheel || e.noUpdate) return;
-  snapTake(e.zoom > map.getZoom() ? 'in' : 'out'); if (!SNAP.el) return; SNAP.anim = true;
+  if (map._qhWheel) return;
+  if (e.noUpdate) { if (!(SNAP.pinch && SNAP.el && SNAP.live)) return; }
+  else snapTake(e.zoom > map.getZoom() ? 'in' : 'out');
+  if (!SNAP.el) return; SNAP.anim = true;
   SNAP.el.getBoundingClientRect(); SNAP.el.classList.add('leaflet-zoom-animated');
   snapXf(map._latLngToNewLayerPoint(SNAP.tl, e.zoom, e.center), map.getZoomScale(e.zoom, SNAP.z0));
 });
