@@ -2739,7 +2739,7 @@ async function dsShow(c, id) {   // c: mã cực, '' = bảng cả 9 cực; id: 
   const C = c && D.cuc[c], X = '<button class="x" data-r="x" aria-label="Đóng">×</button>';
   const head = `<div class="ds-h"><h3>${C ? 'Dân số cực ' + esc(cucName(c)) : 'Dân số 9 cực'}</h3>${X}</div><p>Đơn vị: người. ${esc(D.ghi || '')}</p>`;
   let body = '';
-  if (!C) body = CUC.map(([k, n]) => D.cuc[k] ? `<button class="ds-u" data-c="${k}"><b>${esc(n)} ›</b>${dsRows(D.cuc[k])}</button>` : '').join('');
+  if (!C) body = CUC.map(([k, n]) => D.cuc[k] ? `<button class="ds-u" data-c="${k}"><b>${esc(n)} ›</b>${dsRows(D.cuc[k]) || '<p>Tờ trình chưa nêu tổng số.</p>'}</button>` : '').join('');
   else {
     body = dsUnit(Object.assign({}, C, { ten: 'Cả cực' }));
     for (const [loai, t] of [['xa', 'Xã'], ['pk', 'Phân khu'], ['kn', 'Khu chức năng']]) {
