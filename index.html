@@ -1236,7 +1236,23 @@ span.pl{visibility:hidden}
 .cuc .pick{padding-bottom:4px}
 .cuc h5{margin:0;padding:4px 12px 6px;font-size:var(--fs2);font-weight:600;color:var(--mute)}
 .cuc .lk{margin-left:4px}
-.cuc.off .lk{display:none}
+.cuc.off .lk[data-a=szoom]{display:none}
+.dsall{border-top:1px solid #e6edf0;padding:2px 8px}
+#layers.filtering .dsall{display:none}
+/* dân số: hộp bảng số, và khối số trong ô tra cứu tại điểm */
+.ds-h{position:sticky;top:-18px;z-index:1;display:flex;align-items:center;gap:8px;margin:-18px -12px 0 0;padding:12px 4px 4px 0;background:var(--paper)}
+.ds-h h3{flex:1;margin:0}
+.ds-u{display:block;width:100%;border:0;border-top:1px solid var(--line);background:none;padding:10px 0;font:inherit;color:inherit;text-align:left}
+button.ds-u{cursor:pointer}
+.ds-u.on{background:#f6eef2;box-shadow:0 0 0 8px #f6eef2}
+.ds-u p{margin:4px 0 0;font-size:12px}
+.modal h4.ds-sec{margin:12px 0 0;font-size:12px;color:var(--accent)}
+.dsl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:4px 0 0;font-size:13px}
+.dsl dt{color:var(--mute)}
+.dsl dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.dsl dd span{display:block;color:var(--mute);font-size:12px}
+#info .ds:not(:empty){margin:0 0 8px;padding:6px 8px;border-radius:8px;background:var(--paper2)}
+#info .ds>small{font-size:12px;font-weight:600}
 #layers>.grp.fold>.cucs{display:none}
 /* phần tùy chỉnh */
 .lay:not(.tune) .adj,.lay.off .adj{display:none}
@@ -2255,7 +2271,7 @@ span.pl{visibility:hidden}
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
 </script>
-<script>window.QH_ENV='host';window.QH_BUILD={"h": "f09ff4ba90db", "t": 1798601738};</script>
+<script>window.QH_ENV='host';window.QH_BUILD={"h": "522d0df513b1", "t": 1798622579};</script>
 <script>
 {
 'use strict';
@@ -2360,6 +2376,7 @@ function catalogVersions(cat) {
     if (c.lkey && c.legend) VER.push([c.legend, hashStr(c.lkey)]);
     if (c.legk && c.leg) VER.push([c.leg, hashStr(c.legk)]);
   }
+  if (cat.danso) VER.push([cat.danso.f, hashStr(cat.danso.key)]);
   VER.sort((a, b) => b[0].length - a[0].length);
 }
 function verUrl(u) { if (!NET) return u; for (const [p, v] of VER) if (u.startsWith(p)) return u + (u.includes('?') ? '&' : '?') + 'v=' + v; return u; }
@@ -2440,6 +2457,7 @@ async function catalogKeys(cat) {   // mở khóa các lớp cùng lúc (trình 
     if (c.lkey && c.legend) { const p = c.legend.replace(/\.jpg$/, '.bin'); jobs.push(one(c.lkey, p, k => KMAP.set(p, k))); }
     if (c.legk && c.leg) jobs.push(one(c.legk, c.leg, k => KMAP.set(c.leg, k)));   // chú giải có khóa riêng
   }
+  if (cat.danso) jobs.push(one(cat.danso.key, cat.danso.f, k => KMAP.set(cat.danso.f, k)));
   await Promise.all(jobs);
   KDIR.sort((a, b) => b[0].length - a[0].length);
 }
@@ -4974,8 +4992,48 @@ function cucRows() {
     const P = cucSets().map(S => [S, cucMem(S, c)]), open = !!SOPEN.get('C:' + c); if (!P.some(x => x[1].length)) return '';
     return `<li class="cuc${open ? ' open' : ''}" data-c="${c}"><div class="hd"><label class="tg" title="Bật/tắt cả cực"><input type="checkbox" data-a="cvis" aria-label="Bật tắt cả cực ${esc(n)}"><span></span></label>
       <button class="cn" data-a="copen" aria-expanded="${open}" title="Chọn từng xã, phân khu">${esc(n)}<i></i></button>${P.map(([S, M]) => M.length ? pill(S) : '<span class="pl"></span>').join('')}</div>
-      <div class="pick">${P.map(([S, M]) => M.length ? `<h5>${esc(S.name)}</h5>${kidGrid(S, M)}` : '').join('')}<button class="lk" data-a="szoom">Phóng tới</button></div></li>`;
-  }).join('')}</ul>`;
+      <div class="pick">${P.map(([S, M]) => M.length ? `<h5>${esc(S.name)}</h5>${kidGrid(S, M)}` : '').join('')}<button class="lk" data-a="szoom">Phóng tới</button>${DS_CFG && c ? '<button class="lk" data-a="ds">Dân số</button>' : ''}</div></li>`;
+  }).join('')}${DS_CFG ? '<li class="dsall"><button class="lk" data-a="dsall">Dân số 9 cực ›</button></li>' : ''}</ul>`;
+}
+/* ---------- Dân số theo cực: data/danso.bin (khóa riêng như lớp mới, ghi bằng `qh.py danso`), số theo tờ trình và thuyết minh ----------
+   {ngay, ghi, cuc: {mã cực: {ht: [tổng, đô thị, nông thôn, năm], qh: [[năm, tổng, đô thị, nông thôn]], ghi, nguon,
+                              ds: [{id: mã lớp (hoặc null), ten, loai: 'xa' | 'pk' | 'kn', ht, qh, ghi}]}}} */
+let DS_CFG = null, DS_P = null;
+const dsLoad = () => DS_P || (DS_P = fetchBytes(DS_CFG.f).then(u => decBytes(u, DS_CFG.f)).then(b => JSON.parse(new TextDecoder().decode(b))).catch(e => { DS_P = null; throw e; }));
+function dsRows(u) {   // hiện trạng rồi từng mốc quy hoạch; số nào văn bản không nêu thì bỏ
+  const row = (label, t, dt, nt) => {
+    const s = [dt != null && `<span>đô thị ${nf(dt, 0)}</span>`, nt != null && `<span>nông thôn ${nf(nt, 0)}</span>`].filter(Boolean).join('');
+    return t == null && !s ? '' : `<dt>${esc(label)}</dt><dd>${t == null ? '' : `<b>${nf(t, 0)}</b>`}${s}</dd>`;
+  };
+  const h = u.ht || [], r = row('Hiện trạng' + (h[3] ? ' ' + h[3] : ''), h[0], h[1], h[2]) + (u.qh || []).map(q => row(q[0] ? 'Đến ' + q[0] : 'Quy hoạch', q[1], q[2], q[3])).join('');
+  return r && `<dl class="dsl">${r}</dl>`;
+}
+const dsUnit = (u, on) => `<div class="ds-u${on ? ' on' : ''}"><b>${esc(u.ten)}</b>${dsRows(u) || '<p>Văn bản chưa nêu số.</p>'}${u.ghi ? `<p>${esc(u.ghi)}</p>` : ''}</div>`;
+async function dsShow(c, id) {   // c: mã cực, '' = bảng cả 9 cực; id: xã/phân khu cần đưa lên trước mắt
+  let D; try { D = await dsLoad(); } catch (e) { console.error(e); toast('Không tải được số dân. Kiểm tra mạng rồi bấm lại.', 5000); return; }
+  const C = c && D.cuc[c], X = '<button class="x" data-r="x" aria-label="Đóng">×</button>';
+  const head = `<div class="ds-h"><h3>${C ? 'Dân số cực ' + esc(cucName(c)) : 'Dân số 9 cực'}</h3>${X}</div><p>Đơn vị: người. ${esc(D.ghi || '')}</p>`;
+  let body = '';
+  if (!C) body = CUC.map(([k, n]) => D.cuc[k] ? `<button class="ds-u" data-c="${k}"><b>${esc(n)} ›</b>${dsRows(D.cuc[k])}</button>` : '').join('');
+  else {
+    body = dsUnit(Object.assign({}, C, { ten: 'Cả cực' }));
+    for (const [loai, t] of [['xa', 'Xã'], ['pk', 'Phân khu'], ['kn', 'Khu chức năng']]) {
+      const U = (C.ds || []).filter(u => u.loai === loai); if (U.length) body += `<h4 class="ds-sec">${t}</h4>` + U.map(u => dsUnit(u, !!id && u.id === id)).join('');
+    }
+    body += `${C.nguon ? `<p>Nguồn: ${esc(C.nguon)}</p>` : ''}<button class="lk" data-c="">‹ Dân số 9 cực</button>`;
+  }
+  dialog(head + body, { mount: (box, close) => {
+    box.scrollTop = 0;
+    box.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { close(null); dsShow(b.dataset.c); });
+    const on = box.querySelector('.ds-u.on'); if (on) requestAnimationFrame(() => on.scrollIntoView({ block: 'center' }));
+  } });
+}
+function dsFill() {   // ô tra cứu tại điểm: số dân của xã, phân khu vừa bấm
+  const els = $('#info').querySelectorAll('.ds[data-ds]'); if (!els.length) return;
+  dsLoad().then(D => { for (const el of els) {
+    const C = D.cuc[el.dataset.c], u = C && (C.ds || []).find(x => x.id === el.dataset.ds), r = u && dsRows(u);
+    if (r) el.innerHTML = `<small>Dân số (người)</small>${r}<button class="lk" data-dsc="${esc(el.dataset.c)}" data-dsid="${esc(u.id)}">Xem cả cực ›</button>`;
+  } }).catch(e => console.error(e));
 }
 // nút bật cả xã / cả phân khu, của một cực hoặc của cả thành phố; số đang bật điền ở cucSync
 const pill = S => `<button class="pl" data-a="pl" data-l="${S.id}" title="Bật/tắt cả ${esc(S.unit.toLowerCase())}"></button>`;
@@ -5102,6 +5160,7 @@ $('#layers').addEventListener('click', e => {
     return;
   }
   const btn = e.target.closest('button'); if (!btn) return;
+  if (btn.dataset.a === 'dsall') { dsShow(''); return; }
   const card = btn.closest('.lay, .cuc'); const LY = layers.find(l => l.id === card.dataset.id); const a = btn.dataset.a;
   if (a === 'tune') {   // mở phần tùy chỉnh của lớp này, đóng của lớp khác
     const k = card.dataset.set ? 'S:' + card.dataset.set : card.dataset.id; TUNE = TUNE === k ? null : k;
@@ -5123,6 +5182,7 @@ $('#layers').addEventListener('click', e => {
     if (a === 'copen') { const o = !card.classList.contains('open'); SOPEN.set('C:' + c, o); card.classList.toggle('open', o); btn.setAttribute('aria-expanded', o); if (o) card.scrollIntoView({ block: 'nearest' }); }
     if (a === 'pl') { const S = SETS.get(btn.dataset.l), M = cucMem(S, c); setShow(S, !M.every(layOn), false, M); }
     if (a === 'szoom') setZoom(null, cucSets().flatMap(S => cucMem(S, c)));
+    if (a === 'ds') dsShow(c);
     return;
   }
   if (a === 'zoom') zoomTo(LY);
@@ -5499,7 +5559,7 @@ function identifyNow(ll) {
         return `<div class="hit" data-k="${k}"><span class="sw" style="background:${hex(vd.pColor[id])}"></span><div class="t"><b>${esc(title)}</b><span>${esc(sub)}</span>${attr && attr[1] ? `<div class="desc">${esc(attr[1])}</div>` : ''}</div><div class="ar">${fmtArea(vd.pArea[id])}<small>${vd.pArea[id] >= 10000 ? nf(vd.pArea[id], 0) + ' m²' : 'diện tích ô'}</small></div></div>`;
       });
       // chỉ hiện lớp có vùng (hatch) tại điểm bấm; lớp trong bộ: tên bộ nhỏ phía trên, tên phân khu/xã to
-      if (rows.length) { const S = setOf(LY); blocks.push(`<div class="blk"><h4>${S ? `<small>${esc(S.name + (S.loai ? ' · ' + (cucOf(LY) ? 'cực ' : '') + cucName(cucOf(LY)) : ''))}</small>${esc(LY.short || LY.name)}` : esc(LY.name)}</h4>${rows.join('')}${ids.length > 12 ? `<div class="none">… và ${ids.length - 12} vùng chồng khác</div>` : ''}</div>`); }
+      if (rows.length) { const S = setOf(LY); blocks.push(`<div class="blk"><h4>${S ? `<small>${esc(S.name + (S.loai ? ' · ' + (cucOf(LY) ? 'cực ' : '') + cucName(cucOf(LY)) : ''))}</small>${esc(LY.short || LY.name)}` : esc(LY.name)}</h4>${DS_CFG && LY.cuc ? `<div class="ds" data-ds="${esc(LY.id)}" data-c="${esc(LY.cuc)}"></div>` : ''}${rows.join('')}${ids.length > 12 ? `<div class="none">… và ${ids.length - 12} vùng chồng khác</div>` : ''}</div>`); }
     } else {
       const inside = LY.xyz ? (() => { const X = LY.xyz, n = 2 ** X.z1, la = ll.lat * Math.PI / 180; const tx = Math.floor((ll.lng + 180) / 360 * n), ty = Math.floor((1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2 * n); return X.sets && X.sets[X.z1] && X.sets[X.z1].has(tx + '_' + ty); })() : LY.pyr ? LY.pyr.sets[0].has(Math.floor((E - LY.pyr.x0) / LY.pyr.tm) + '_' + Math.floor((N - LY.pyr.y0) / LY.pyr.tm)) : LY.ovs.some(o => E >= o.bbox[0] && E <= o.bbox[2] && N >= o.bbox[1] && N <= o.bbox[3]);
       if (inside) blocks.push(`<div class="blk"><h4>${esc(LY.name)}</h4><div class="none">${inside ? 'Lớp ảnh bản đồ — đọc màu tại điểm theo chú giải.' : 'Điểm nằm ngoài phạm vi lớp ảnh.'}</div>${inside && LY.legend ? `<div class="links" style="padding:6px 0 0"><button class="chip" data-leg="${esc(LY.id)}">Xem chú giải</button></div>` : ''}</div>`);
@@ -5512,6 +5572,7 @@ function identifyNow(ll) {
     ${blocks.join('') || `<div class="blk"><div class="none">${layers.some(l => l.visible) ? 'Không có vùng quy hoạch (hatch) tại điểm này.' : 'Chưa bật lớp quy hoạch nào.'}</div></div>`}
     <div class="links"><button class="chip" id="cpy">Chép tọa độ</button><a class="chip" href="${g}" target="_blank" rel="noopener">Google Maps</a><a class="chip" href="${ge}" target="_blank" rel="noopener">Google Earth</a></div>`;
   $('#info').classList.add('on');
+  dsFill();
   clearHL();
   hlGroup.addLayer(L.circleMarker(ll, { radius: 6, color: '#fff', weight: 2, fillColor: '#d6127e', fillOpacity: 1, pane: 'hl' }));
   if (lastPick.hits.length) selectHit(0);
@@ -5526,6 +5587,7 @@ function selectHit(k) {
 $('#info').addEventListener('click', e => {
   if (e.target.id === 'infoX') { $('#info').classList.remove('on'); clearHL(); return; }
   const hit = e.target.closest('.hit'); if (hit) selectHit(+hit.dataset.k);
+  const ds = e.target.closest('[data-dsc]'); if (ds) dsShow(ds.dataset.dsc, ds.dataset.dsid);
   const lg = e.target.closest('[data-leg]'); if (lg) { const LY = layers.find(l => l.id === lg.dataset.leg); if (LY) showLegend(LY); }
 });
 map.on('click', e => { if (MEAS) return; identify(e.latlng); if (window.innerWidth <= 760) { $('#panel').classList.remove('open'); lfClose(); } });
@@ -7266,6 +7328,7 @@ async function boot() {
   setsLoad(cat.sets);
   if (QUAY) { QUAY.mem = {}; for (const S of cat.sets || []) for (const m of S.members) QUAY.mem[m] = S.id; }
   if (ENC) await catalogKeys(cat);
+  DS_CFG = cat.danso && KMAP.has(cat.danso.f) ? cat.danso : null;
   catalogVersions(cat);
   if (cat.bases && cat.bases.length) addBases(cat.bases);
   const isOn = c => { const st = store.get('lay:' + c.id); return st && st.visible != null ? st.visible : c.visible !== false; };

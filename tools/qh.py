@@ -9,6 +9,7 @@
   python3 tools/qh.py legend --id ten ANH.jpg     gắn chú giải
   python3 tools/qh.py edit --id ten [--name …]    sửa tên, mô tả, thứ tự, độ đậm, bật/tắt mặc định
   python3 tools/qh.py remove --id ten             gỡ lớp (xóa dữ liệu của lớp khỏi kho)
+  python3 tools/qh.py danso SO_DAN.json           thay số dân theo cực (định dạng: tools/src/app.js, mục Dân số)
   python3 tools/qh.py base add|remove …           nền bản đồ dạng ô XYZ (đường dẫn máy chủ ảnh)
   python3 tools/qh.py check [--view lat,lng,z] [--show id,…] [--shot anh.png]
                                                   mở trang bằng trình duyệt không giao diện để kiểm tra
@@ -152,6 +153,16 @@ def cmd_remove(a):
     print('Đã gỡ lớp', a.id)
 
 
+def cmd_danso(a):
+    d = json.load(open(a.src, encoding='utf-8'))
+    codes = {'tt', 'b', 'd', 'n', 'ntn', 'tn', 't', 'tb', 'sh'}
+    if not d.get('ngay') or not d.get('cuc') or set(d['cuc']) - codes: C.die('tệp cần có "ngay" và "cuc" (mã: ' + ' '.join(sorted(codes)) + ')')
+    rel = 'data/danso.bin'; k = C.new_key(rel)
+    C.write_enc(rel, json.dumps(d, ensure_ascii=False, separators=(',', ':')).encode(), k)
+    cat = C.catalog(); cat['danso'] = {'f': rel, 'key': C.wrap(k), 'ngay': d['ngay']}; C.save_catalog(cat)
+    print('Đã ghi', rel)
+
+
 def cmd_base(a):
     cat = C.catalog(); bs = cat.setdefault('bases', [])
     if a.action == 'add':
@@ -262,6 +273,7 @@ def main():
     q = sp.add_parser('edit'); layer_opts(q); q.add_argument('--hatch', choices=['cad', 'mix', 'fill'], help='kiểu hatch mặc định: cad = như CAD, mix = tô nhạt + nét, fill = tô kín'); q.add_argument('--off', action='store_true', help='tạm không nạp lớp'); q.add_argument('--on', action='store_true'); q.add_argument('--new-id')
     q = sp.add_parser('legcad', help='dựng lại chú giải của lớp CAD từ bảng chú giải vẽ trong bản vẽ'); q.add_argument('--id', required=True)
     q = sp.add_parser('remove'); q.add_argument('--id', required=True); q.add_argument('--keep-data', action='store_true')
+    q = sp.add_parser('danso', help='thay số dân theo cực (data/danso.bin)'); q.add_argument('src')
     q = sp.add_parser('base'); q.add_argument('action', choices=['add', 'remove']); q.add_argument('--id', required=True)
     q.add_argument('--name'); q.add_argument('--url'); q.add_argument('--max', type=int, default=20); q.add_argument('--attr'); q.add_argument('--subdomains'); q.add_argument('--dark', action='store_true', help='nền tối (ảnh vệ tinh): nét màu 7 của CAD vẽ trắng')
     q = sp.add_parser('check'); q.add_argument('--view', help='lat,lng,zoom'); q.add_argument('--show', help='các lớp cần bật, cách nhau dấu phẩy')
