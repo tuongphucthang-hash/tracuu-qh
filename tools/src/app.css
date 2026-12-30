@@ -552,7 +552,23 @@ span.pl{visibility:hidden}
 .cuc .pick{padding-bottom:4px}
 .cuc h5{margin:0;padding:4px 12px 6px;font-size:var(--fs2);font-weight:600;color:var(--mute)}
 .cuc .lk{margin-left:4px}
-.cuc.off .lk{display:none}
+.cuc.off .lk[data-a=szoom]{display:none}
+.dsall{border-top:1px solid #e6edf0;padding:2px 8px}
+#layers.filtering .dsall{display:none}
+/* dân số: hộp bảng số, và khối số trong ô tra cứu tại điểm */
+.ds-h{position:sticky;top:-18px;z-index:1;display:flex;align-items:center;gap:8px;margin:-18px -12px 0 0;padding:12px 4px 4px 0;background:var(--paper)}
+.ds-h h3{flex:1;margin:0}
+.ds-u{display:block;width:100%;border:0;border-top:1px solid var(--line);background:none;padding:10px 0;font:inherit;color:inherit;text-align:left}
+button.ds-u{cursor:pointer}
+.ds-u.on{background:#f6eef2;box-shadow:0 0 0 8px #f6eef2}
+.ds-u p{margin:4px 0 0;font-size:12px}
+.modal h4.ds-sec{margin:12px 0 0;font-size:12px;color:var(--accent)}
+.dsl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:4px 0 0;font-size:13px}
+.dsl dt{color:var(--mute)}
+.dsl dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.dsl dd span{display:block;color:var(--mute);font-size:12px}
+#info .ds:not(:empty){margin:0 0 8px;padding:6px 8px;border-radius:8px;background:var(--paper2)}
+#info .ds>small{font-size:12px;font-weight:600}
 #layers>.grp.fold>.cucs{display:none}
 /* phần tùy chỉnh */
 .lay:not(.tune) .adj,.lay.off .adj{display:none}
