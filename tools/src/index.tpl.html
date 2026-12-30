@@ -29,6 +29,7 @@
     <button class="clr" id="qclr" aria-label="Xóa tìm kiếm">✕</button>
     <div id="qres" role="listbox"></div>
   </div>
+  <button id="tFlt" type="button" class="fbtn" title="Lọc theo loại đất" aria-label="Lọc theo loại đất"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 5h17l-6.5 7.5V19l-4 2v-8.5z"/></svg></button>
 </div>
 
 <aside id="panel" aria-label="Lớp bản đồ">
@@ -48,6 +49,7 @@
       <p>Dán bảng tọa độ: mỗi dòng một điểm gồm số hiệu (nếu có), X, Y theo VN-2000 hoặc vĩ độ, kinh độ; trang tự nhận cột X, Y và tính diện tích theo tọa độ phẳng như trong CAD.</p>
       <p>Bấm vào bản đồ để tra cứu loại đất, lớp CAD và diện tích ô tại điểm đó. Tọa độ VN-2000 tính theo kinh tuyến trục 105°00', múi 3°.</p>
       <p>Tên loại đất hiển thị được đọc từ tên lớp CAD; luôn kèm tên lớp gốc để đối chiếu.</p>
+      <p>Nút hình phễu: tìm loại đất (rừng, di tích, an ninh…) hoặc tên lớp, rồi chọn chỉ hiện mục đó hoặc làm mờ phần khác.</p>
       <p>Trang dùng các thư viện mã nguồn mở: Leaflet (bản đồ), MapLibre (xem 3D), LibreDWG (đọc tệp DWG).</p>
     </details>
   </div>
@@ -92,6 +94,7 @@
 <div id="mbar"><span id="mtxt">Bấm lên bản đồ để đặt điểm</span><b id="mval"></b><button id="mdone">Xong</button><button id="mcancel">Hủy</button></div>
 
 <div id="cross" aria-hidden="true"><svg viewBox="0 0 22 22" width="22" height="22"><path d="M11 1v8M11 13v8M1 11h8M13 11h8" stroke="#13242e" stroke-width="3"/><path d="M11 1v8M11 13v8M1 11h8M13 11h8" stroke="#fff" stroke-width="1.2"/></svg></div>
+<div id="ftag" hidden><button type="button" class="ft-open" title="Mở bảng lọc"></button><button type="button" class="ft-x" title="Bỏ lọc" aria-label="Bỏ lọc">×</button></div>
 <div id="info" aria-live="polite"></div>
 <div id="status"><span>Vĩ độ, kinh độ <b id="sLL">—</b></span><span class="hide-m">VN-2000 <b id="sVN">—</b></span><span class="hide-m">Mức zoom <b id="sZ">—</b></span><span class="sp"></span><span class="hide-m" id="sCad" hidden></span><span class="hide-m" id="sNote"></span></div>
 
