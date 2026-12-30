@@ -246,6 +246,87 @@ function groupOf(n) {
   const m = /^(\d+_[A-Za-z]+)/.exec(n); return m ? m[1] : (/^(HT|QHDH|QHDD)_/i.test(n) ? n.split('_')[0] : 'Khác');
 }
 
+// trạng thái bộ lọc loại đất (khai báo sớm: các hàm vẽ, bảng lớp đọc tới ngay từ lúc mở trang)
+const LF = { sel: new Set(), lbl: new Map(), mode: store.get('lfm', 'only'), dim: store.get('lfd', 0.15), v: 0, el: null, q: '', all: false, raf: 0, hits: [] };
+const cadShort = n => String(n).replace(/^Phân khu [^·]+? · /, '');   // bỏ tiền tố của bản ghép nhiều phân khu
+/* ---------- Loại đất để lọc bản đồ ---------- */
+/* [mã, tên hiển thị, mẫu nhận trên tên lớp CAD (đã bỏ dấu, _ - . thành dấu cách), chữ gõ tìm thêm]. Xét theo thứ tự, khớp đầu tiên thắng.
+   Rút từ tên lớp của 64 bản vẽ (12/2026): HT/QHDD/QHDH_DAT_…, HT_/QHNT_ DXD…, IPU_…, H_… và tên tiếng Việt có dấu. */
+const LTYPES = [
+  ['rph', 'Rừng phòng hộ', /rung ?phong ?ho|(^| )rph( |$)/],
+  ['rdd', 'Rừng đặc dụng', /rung ?dac ?dung|(^| )rdd( |$)/],
+  ['rsx', 'Rừng sản xuất', /rung ?san ?xuat|(^| )rs[nx]( |$)/],
+  ['rung', 'Rừng (khác)', /(^| )rung( |$)/],
+  ['ts', 'Nuôi trồng thủy sản', /thuy ?san|ntts|(^| )nts( |$)|nuoi ?trong/, 'mat nuoc'],
+  ['muoi', 'Làm muối', /lam ?muoi|(^| )muoi( |$)/],
+  ['lua', 'Đất trồng lúa', /trong ?lua|(^| )(lua|luc|luk)( |$)/, 'nong nghiep'],
+  ['song', 'Sông, suối, kênh rạch', /song ?suoi|song ?ngoi|song ?nguoi|songuoi|kenh ?rach|kenh ?muong/, 'mat nuoc thuy loi'],
+  ['ho', 'Hồ, ao, đầm', /ho ?nuoc|hoao|ho ?ao/, 'mat nuoc'],
+  ['mn', 'Mặt nước khác', /mat ?nuoc/],
+  ['nt', 'Nghĩa trang', /nghia ?(trang|dia)|(^| )ntd( |$)/],
+  ['ttcx', 'Trung tâm xã, cụm xã', /(^| )tt ?cum ?xa|trung ?tam ?xa/, 'trung tam'],
+  ['dt', 'Di tích, tôn giáo', /di ?tich|ton ?giao|danh ?thang|dinh ?den/, 'dinh chua den mieu'],
+  ['qpan', 'Quốc phòng, an ninh (gộp chung)', /quoc ?phong ?(va )?an ?ninh|qpan|(^| )an qp( |$)/, 'qp'],
+  ['an', 'An ninh', /an ?ninh/, 'cong an'],
+  ['qp', 'Quốc phòng', /quoc ?phong|quan ?su|(^| )qp( |$)/, 'qp quan su'],
+  ['th', 'Tổ hợp đào tạo, y tế, văn hóa', /to ?hop|phuc ?hop/],
+  ['truong', 'Trường học', /truong ?(hoc|mn|mam|mau|th|tieu|lien)|mam ?non|mau ?giao|tieu ?hoc|thcs|thpt|giao ?duc|^ipu th( |$)|cong ?cong ?(th|mn)( |$)/, 'giao duc'],
+  ['dtao', 'Đào tạo, nghiên cứu', /dao ?tao/, 'dai hoc giao duc'],
+  ['yte', 'Y tế', /y ?te|benh ?vien|cssk/, 'benh vien'],
+  ['vhtt', 'Văn hóa, thể thao', /van ?hoa ?the ?thao/],
+  ['vh', 'Văn hóa', /van ?hoa|(^| )n?vh( |$)/],
+  ['cxst', 'Cây xanh sinh thái', /sinh ?thai/, 'cay xanh cx'],
+  ['cxcd', 'Cây xanh chuyên dụng, cách ly', /(cay ?xanh|cx) ?(chuyen|cuyen|cd|cach ?ly|cly)/],
+  ['cxhc', 'Cây xanh sử dụng hạn chế', /han ?che|sdhc/, 'cay xanh cx'],
+  ['cxtt', 'Cây xanh, thể dục thể thao', /(cay ?xanh|(^| )cx).*(tdtt|the ?(duc ?the ?)?thao)|cxtdtt/],
+  ['cxcc', 'Cây xanh công cộng', /(cay ?xanh|(^| )cx) ?(cc|cong ?cong|do ?thi|dt( |$))|cayxanh cc|cthtxh cay ?xanh|cong ?vien/, 'cong vien'],
+  ['cx', 'Cây xanh khác', /cay ?xanh|(^| )cx( |$)|cxcq|canh ?quan/, 'cong vien'],
+  ['tdtt', 'Thể dục thể thao', /the ?duc|the ?thao|tdtt|san ?golf/, 'san gon golf'],
+  ['tod', 'Đầu mối, TOD', /(^| )tod( |$)|dau ?moi/],
+  ['dl', 'Du lịch', /du ?lich/, 'nghi duong'],
+  ['ccn', 'Cụm công nghiệp, làng nghề', /cum ?cong ?nghiep|lang ?nghe|ttcn|tieu ?thu ?cong/, 'ccn cn'],
+  ['kcn', 'Khu công nghiệp', /khu ?cong ?nghiep/, 'kcn cn'],
+  ['cnc', 'Công nghệ cao, công nghệ số', /(^| )cnc( |$)|cong ?nghe ?(cao|so)/],
+  ['cn', 'Công nghiệp khác', /cong ?nghiep/, 'cn san xuat'],
+  ['vlxd', 'Khoáng sản, vật liệu xây dựng', /khoang ?san|vat ?lieu|vlxd|sxvl/],
+  ['kho', 'Logistics, kho tàng, bến bãi', /logistic|kho ?tang|ben ?bai/],
+  ['sxnn', 'Hạ tầng phục vụ sản xuất', /phuc ?vu ?(sx|san ?xuat)/],
+  ['csd', 'Chưa sử dụng', /chua ?su ?dung/],
+  ['nn', 'Đất nông nghiệp', /nong ?nghiep|trong ?trot|trang ?trai|cay ?(hang|lau) ?nam|(^| )(nnk|hnk|cln)( |$)/],
+  ['rac', 'Xử lý chất thải', /chat ?thai|xlctr|(^| )dra( |$)/, 'rac'],
+  ['bdx', 'Bãi đỗ xe', /do ?xe|bai ?xe|(^| )bdx( |$)/],
+  ['gt', 'Giao thông', /giao ?thong|duong ?gt|airport|san ?bay|depot/, 'duong gt san bay'],
+  ['htkt', 'Hạ tầng kỹ thuật khác', /ha ?tang|htkt|ht ?khac/, 'htkt'],
+  ['coquan', 'Cơ quan, trụ sở', /co ?quan|tru ?so|chinh ?tri/],
+  ['dv', 'Dịch vụ, thương mại', /dvtm|tmdv|thuong ?mai|dich ?vu(?! ?cong ?cong)/, 'cho'],
+  ['cc', 'Công cộng', /dvcc|cong ?cong|(^| )d?cc( |$)|datcc|cctp|ccdvo/, 'dich vu cong cong'],
+  ['phoco', 'Khu phố cổ, phố cũ', /pho ?c[ou]( |$)/],
+  ['hh', 'Hỗn hợp', /hon ?hop|ho ?hop|(^| )hh/],
+  ['dvo', 'Đất đơn vị ở', /don ?vi ?o|donvio/, 'dat o'],
+  ['nhom', 'Nhóm nhà ở', /nho?m? ?nha ?o|nhom ?nha|nhon ?hao|(^| )no nha|nha ?o/, 'dat o'],
+  ['lang', 'Đất ở làng xóm, nông thôn', /lang ?xom|dan ?cu ?n(t|ong)|nong ?thon|thon ?xom|(^| )lx( |$)|(^| )dato(?! ?thap ?tang)|dat ?nt o( |$)|ntm dat o( |$)|(^| )olx( |$)|dancunt|datonongthon/, 'dat o dan cu'],
+  ['o', 'Đất ở khác', /(^| )o( |$)|o ?lien ?ke|thap ?tang|dan ?cu/, 'dat o'],
+  ['dexuat', 'Đề xuất phát triển, cải tạo', /de ?xuat/],
+  ['dutru', 'Dự trữ phát triển', /du ?tru/],
+  ['duan', 'Dự án', /du ?an/],
+  ['cat', 'Bãi cát', /bai ?cat/],
+  ['khac', 'Chức năng khác', /chuc ?nang ?khac|chucnangkhac|xay ?dung ?khac|xaydungcacchuc|(^| )cnk( |$)/]
+];
+
+/* mã loại đất của một lớp CAD theo tên lớp ('' = không nhận ra: khung, ranh, ký hiệu…; vẫn tìm được theo tên lớp) */
+function landType(name) {
+  let s = norm(cadShort(name));
+  if (s.startsWith('trien ·')) return '';
+  s = s.replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\d /, '');
+  if (/^kh |ky ?hieu|kyhieu|khung|phan ?vung|ranh|muiten|mui ten|ten ?o ?dat/.test(s)) return '';
+  s = s.replace(/du lich sinh thai/, 'du lich').replace(/dan ?cu rung$/, 'dan cu');
+  if (!/(^| )dat|mat ?nuoc|song ?suoi|^ho ao|nghia ?(trang|dia)|bai ?(do )?xe|^h |^ipu |^(thpt|thcs)( |$)|^(ht|qh|qhdd|qhdh|qhnt) |chuc ?nang ?khac|chucnangkhac|^nvh|mam ?non|^qh tdtt|di ?tich|van ?hoa|cong ?vien|du ?lich|^du an|^kv canh quan|airport|san ?bay|depot|^y te$/.test(s)) return '';
+  const find = x => { for (const t of LTYPES) if (t[2].test(x)) return t[0]; return ''; };
+  // đuôi "_CX" của bộ tên _QG/_CT/_DVO/_CX là cấp quản lý, không phải cây xanh
+  const m = /^(.*) cx$/.exec(s), t = m && find(m[1]);
+  return t || find(s);
+}
+
 /* ====================== Chỉ mục không gian (R-tree Hilbert) ====================== */
 function hilbert(x, y) {
   let a = x ^ y, b = 0xFFFF ^ a, c = 0xFFFF ^ (x | y), d = x & (y ^ 0xFFFF);
@@ -312,7 +393,7 @@ class VData {
   constructor(h, buf, pb0, lb0) {
     this.h = h; Object.assign(this, CadConv.unpack(h, buf)); this.buf = buf;
     this.ox = h.origin[0]; this.oy = h.origin[1];
-    this.layers = h.layers.map(([n, c], i) => ({ n, c, i, nP: 0, nL: 0, nT: 0, sw: c, land: landName(n) }));
+    this.layers = h.layers.map(([n, c], i) => { const t = landType(n); return { n, c, i, nP: 0, nL: 0, nT: 0, sw: c, land: landName(n), lk: t && 't:' + t, nk: 'n:' + norm(cadShort(n)) }; });
     this.hidden = new Uint8Array(this.layers.length);
     for (const i of h.hl || []) if (i < this.hidden.length) this.hidden[i] = 1; // lớp CAD tắt sẵn (khung tên, bảng chú giải cạnh bản đồ)
     this.pats = h.pats || []; this.lts = h.lts || []; this.texts = h.texts || [];
@@ -983,6 +1064,8 @@ function mergeTile(e) {
   if (e.coords.z !== MG.gl._tileZoom && (e.target.options.maxNativeZoom || e.target.options.minNativeZoom)) mergeAll();   // lớp ảnh đang được phóng / thu
   else { mergeMark(e.coords.x + ':' + e.coords.y + ':' + e.coords.z); mergeRun(); }
 }
+// lớp vẽ lại mà ở ô nào thành trống thì ở đó không còn gì báo "tải xong": đánh dấu để gộp lại (ô còn vẽ thì tự báo khi xong)
+function mergeBlank(l) { if (!MG.gl || !l._map) return; for (const [k, t] of Object.entries(MG.gl._tiles)) if (t.coords.z === MG.gl._tileZoom && !l._tiles[k]) { mergeMark(k); const p = MG.pend.get(k); if (p && !p.done) p.at = performance.now() + 8000; } mergeRun(); }
 // thêm / bớt lớp, đổi độ đậm, thứ tự: gộp lại mọi ô đang xem (giữ hình cũ tới khi đủ)
 function mergeAll() { if (!MG.gl) return; for (const [k, t] of Object.entries(MG.gl._tiles)) if (t.coords.z === MG.gl._tileZoom) mergeMark(k); mergeRun(); }
 function mergeSoon() { if (COARSE && !MG.soon) MG.soon = requestAnimationFrame(mergeCheck); }
@@ -1009,6 +1092,8 @@ function tileEmpty(LY, co) {
       if (o && co.z >= o.z0 && co.z <= o.z1) return !(o.sets[co.z] && o.sets[co.z].has(co.x + '_' + co.y));
       const B = txOf(LY, co).bbox, vd = LY.vd, p = 0.25 * (B[2] - B[0]); // chừa lề cho nét dày, chữ tràn
       const x0 = B[0] - p, y0 = B[1] - p, x1 = B[2] + p, y1 = B[3] + p;
+      const F = lfOpt(LY);
+      if (F && !F.a) return !vd.idxP.search(x0, y0, x1, y1).some(i => F.k[vd.pLayer[i]]) && !vd.idxL.search(x0, y0, x1, y1).some(i => F.k[vd.lLayer[i]]) && !(vd.idxT && vd.idxT.search(x0, y0, x1, y1).some(i => F.k[vd.texts[i][8]]));
       return !vd.idxP.search(x0, y0, x1, y1).length && !vd.idxL.search(x0, y0, x1, y1).length && !(vd.idxT && vd.idxT.search(x0, y0, x1, y1).length);
     }
     if (LY.xyz && LY.xyz.sets && co.z >= LY.xyz.z0 && co.z <= LY.xyz.z1) return !(LY.xyz.sets[co.z] && LY.xyz.sets[co.z].has(co.x + '_' + co.y));
@@ -1253,7 +1338,7 @@ function ckNeed(LY, x0, y0, x1, y1, main) {
 }
 // ảnh tổng quan dựng sẵn đúng kiểu hiển thị mặc định; đổi cách hiển thị thì vẽ trực tiếp
 function ovrCheck(LY) {
-  const o = LY.tile && LY.tile.ovr && LY.tile.ovr.opt; if (!o) return (LY._ovr = false);
+  const o = LY.tile && LY.tile.ovr && LY.tile.ovr.opt; if (!o || lfOpt(LY)) return (LY._ovr = false);   // đang lọc loại đất: vẽ trực tiếp
   // lớp triện (ký hiệu ô đất) ở zoom ảnh tổng quan (≤ 14) chỉ là chấm nhỏ: bật/tắt triện vẫn dùng ảnh tổng quan cho nhanh
   const h = LY.vd.hidden, tr = LY._trI || (LY._trI = new Set(LY.vd.layers.filter(l => l.n.startsWith('Triện · ')).map(l => l.i)));
   const same = o.hidden.length === h.length && o.hidden.every((v, i) => !!v === !!h[i] || tr.has(i));
@@ -1667,7 +1752,7 @@ function vwSync(LY) { for (const W of VW.w) if (!W.dead) W.w.postMessage({ t: 'h
 function vwDrop(LY) { for (const W of VW.w) if (!W.dead) { W.ready.delete(LY.id); if (W.sent) W.sent.delete(LY.id); W.w.postMessage({ t: 'drop', id: LY.id }); } }
 
 /* ---------- Vẽ lớp vector ---------- */
-function vecOpt(LY) { return { fillA: LY.fillA, mode: LY.hatchMode || 'cad', text: !!LY.showText, bg: BG }; }
+function vecOpt(LY) { return { fillA: LY.fillA, mode: LY.hatchMode || 'cad', text: !!LY.showText, bg: BG, flt: lfOpt(LY) }; }
 function renderVector(LY, ctx, co) { drawVector(ctx, LY.vd, tileXform(LY.crs, LY.vd.ox, LY.vd.oy, co), vecOpt(LY)); }
 // Hàm vẽ thuần (không đụng tới DOM/Leaflet) để chạy được cả trong luồng phụ (Web Worker)
 function drawVector(ctx, vd, T, o) {
@@ -1687,6 +1772,8 @@ function drawVector(ctx, vd, T, o) {
   const CK = vd.ckOk, PCK = vd.pCk, LCK = vd.lCk, PRK = vd.pRank, LRK = vd.lRank;
   const ids = vd.idxP.search(x0 - pad, y0 - pad, x1 + pad, y1 + pad); if (PRK) ids.sort((p, q) => PRK[p] - PRK[q]); else ids.sort((p, q) => p - q);
   const wos = [];
+  // lọc loại đất: flt.k[lớp CAD] = 1 là được chọn; phần khác bỏ hẳn (flt.a = 0) hoặc vẽ mờ (độ rõ flt.a)
+  const sel = o.flt && o.flt.k, dimA = sel ? o.flt.a : 1; let painted = false;
   const pathPoly = id => {
     ctx.beginPath();
     for (let r = PR[id]; r < PR[id + 1]; r++) {
@@ -1705,12 +1792,16 @@ function drawVector(ctx, vd, T, o) {
   const drawPoly = (id, keep) => {
     if (hid[vd.pLayer[id]]) return;
     if (CK && !CK[PCK[id]]) return;
+    const off = sel && !keep && !sel[vd.pLayer[id]];   // keep: hình bên trong ký hiệu có che nền của mục đang chọn, đi theo ký hiệu
+    // ngoài loại đang chọn: ô che nền bỏ hẳn (khỏi khoét lỗ vào loại đang xem); chỉ hiện mà ô này chưa vẽ gì thì không có gì để che
+    if (off && (vd.pPat[id] === -2 || (!dimA && !painted))) return;
     const w = (PB[4 * id + 2] - PB[4 * id]) * s, h = (PB[4 * id + 3] - PB[4 * id + 1]) * s;
     if (w < 0.6 && h < 0.6) return;
     pathPoly(id);
     const col = c7(vd.pColor[id], PS && PS[id]), pa = col >>> 24, rgb = col & 0xffffff, pi = vd.pPat[id];
     // hatch vẽ sau che phần hatch vẽ trước nằm dưới nó (không trộn màu, không lộ hatch hiện trạng bên dưới)
     if (!keep) { ctx.globalCompositeOperation = 'destination-out'; ctx.fillStyle = '#000'; ctx.fill('evenodd'); ctx.globalCompositeOperation = 'source-over'; }
+    if (off) { if (!dimA) return; ctx.globalAlpha = dimA; } else painted = true;   // vùng ngoài loại chọn vẽ sau vẫn che như bản đồ đầy đủ
     if (pi === -2) { ctx.fillStyle = '#fff'; ctx.fill('evenodd'); return true; } // che nền: tô trắng như bản in
     if (pi < 0 || pa) { ctx.fillStyle = rgba(rgb, pa ? Math.min(0.9, pa / 255 + 0.1) : (mode === 'fill' ? fillA : 0.85)); ctx.fill('evenodd'); }
     else if (mode === 'fill') { ctx.fillStyle = rgba(rgb, fillA); ctx.fill('evenodd'); }
@@ -1721,6 +1812,7 @@ function drawVector(ctx, vd, T, o) {
       if (al > 0.02) { ctx.fillStyle = rgba(rgb, Math.min(0.95, al)); ctx.fill('evenodd'); }
       if (w > 3 || h > 3) drawPattern(ctx, T, vd, defs, id, rgb, mode);
     }
+    if (off) ctx.globalAlpha = 1;
   };
   for (const id of ids) if (drawPoly(id) === true && vd.woL) wos.push(id);
   /* đường */
@@ -1752,16 +1844,17 @@ function drawVector(ctx, vd, T, o) {
   };
   for (const id of lids) {
     if (!lineOk(id)) continue;
-    const [k, col, lw, dash] = lineStyle(id);
+    const off = sel && !sel[vd.lLayer[id]]; if (off && !dimA) continue;
+    let [k, col, lw, dash] = lineStyle(id); if (off) k += '|m';
     if (k !== key) {
       if (open) ctx.stroke();
-      ctx.beginPath(); open = true; key = k;
+      ctx.beginPath(); open = true; key = k; ctx.globalAlpha = off ? dimA : 1;
       ctx.strokeStyle = rgba(col, z >= 13 ? 1 : 0.85); ctx.lineWidth = lw; ctx.setLineDash(dash || []); ctx.lineCap = dash ? 'butt' : 'round';
     }
     pathLine(id);
   }
   if (open) ctx.stroke();
-  ctx.setLineDash([]); ctx.lineCap = 'round';
+  ctx.setLineDash([]); ctx.lineCap = 'round'; ctx.globalAlpha = 1;
   /* che nền (wipeout): che mọi thứ bên dưới, rồi vẽ lại phần của chính ký hiệu (nét, hatch sau wipeout trong cùng khối) lên trên.
      Ký hiệu luôn nằm trên như bản in (thứ tự vẽ DRAWORDER của bản vẽ chưa đọc được). */
   const woBox = [];
@@ -1794,8 +1887,8 @@ function drawVector(ctx, vd, T, o) {
     ink7 = dark;
   }
   /* chữ */
-  if (o.text) drawTexts(ctx, T, vd, z, dark, woBox);
-  else if (woBox.length) drawTexts(ctx, T, vd, z, dark, woBox, true); // chữ trong ký hiệu (QG, CV, CT, P, G…) là một phần ký hiệu: luôn vẽ kể cả khi tắt Chữ
+  if (o.text) drawTexts(ctx, T, vd, z, dark, woBox, false, o.flt);
+  else if (woBox.length) drawTexts(ctx, T, vd, z, dark, woBox, true, o.flt); // chữ trong ký hiệu (QG, CV, CT, P, G…) là một phần ký hiệu: luôn vẽ kể cả khi tắt Chữ
 }
 /* Mật độ phủ của mẫu hatch khi nét quá dày để vẽ từng nét (giống CAD lúc thu nhỏ: nhìn như tô màu) */
 const PAT_MIN = 3, PAT_LW = 0.9;
@@ -1970,7 +2063,7 @@ function vongPick(vd, s) {
   vd._vong = { k: key, set };
   return set;
 }
-function drawTexts(ctx, T, vd, z, dark, wb, only) {
+function drawTexts(ctx, T, vd, z, dark, wb, only, flt) {
   const { a, b, c, d, e, f, s } = T; const [x0, y0, x1, y1] = T.bbox;
   const ids = vd.idxT.search(x0, y0, x1, y1);
   /* nhãn tên giữ cỡ chữ cố định trên màn hình nên ở zoom xa rộng hơn kích thước thật: lấy thêm nhãn có gốc nằm ngoài ô một khoảng,
@@ -1983,8 +2076,9 @@ function drawTexts(ctx, T, vd, z, dark, wb, only) {
   for (const id of ids) {
     const t = vd.texts[id]; if (vd.hidden[t[8]]) continue;
     const iw = inWo(t[0], t[1]); if (only && !iw) continue;
+    const mo = flt && !iw && !flt.k[t[8]]; if (mo && !flt.a) continue;   // chữ trong ký hiệu đi theo ký hiệu
     const tc = dark && t[5] === 0x282828 && !iw ? 0xf2f2f2 : t[5]; // chữ trong ký hiệu có che nền: màu bản in
-    const fixed = t[2] < 0; if (fixed && z < 14) { if (t[7] & 4) dotOnly(ctx, a * t[0] + c * t[1] + e, b * t[0] + d * t[1] + f, tc); continue; }
+    const fixed = t[2] < 0; if (fixed && z < 14) { if (t[7] & 4) { if (mo) ctx.globalAlpha = flt.a; dotOnly(ctx, a * t[0] + c * t[1] + e, b * t[0] + d * t[1] + f, tc); ctx.globalAlpha = 1; } continue; }
     let fpx = fixed ? -t[2] : t[2] * s * 1.4;
     /* nhãn tên (cờ 8: 12–17 px, cờ 16: 13–24 px): giữ cỡ dễ đọc khi phóng to/thu nhỏ; thu quá nhỏ thì ẩn cho đỡ rối */
     if (t[7] & 64) { if (!pick) pick = lblPick(vd, s); if (!pick.has(id)) continue; fpx = Math.min(14, Math.max(11, fpx)); }
@@ -1993,7 +2087,7 @@ function drawTexts(ctx, T, vd, z, dark, wb, only) {
     const sx = a * t[0] + c * t[1] + e, sy = b * t[0] + d * t[1] + f;
     const rot = t[3]; const dx = a * Math.cos(rot) + c * Math.sin(rot), dy = b * Math.cos(rot) + d * Math.sin(rot);
     const ang = fixed ? 0 : Math.atan2(dy, dx);
-    ctx.save(); ctx.translate(sx, sy); ctx.rotate(ang);
+    ctx.save(); ctx.translate(sx, sy); ctx.rotate(ang); if (mo) ctx.globalAlpha = flt.a;
     ctx.font = (t[7] & 64 ? '600 ' : t[7] & 2 ? '700 ' : '') + fpx.toFixed(1) + 'px ' + (t[7] & 1 ? SERIF : SANS);
     const al = t[4]; const ha = al % 3, va = Math.floor(al / 3);
     ctx.textAlign = ha === 0 ? 'left' : ha === 1 ? 'center' : 'right';
@@ -2205,7 +2299,7 @@ function attachLayer(LY, at) {
     vwAdd(LY);
     // mỗi lần đổi cách hiển thị (lớp CAD bật/tắt, kiểu hatch, chữ): đổi phiên bản để bỏ ô cũ trong bộ nhớ đệm, báo luồng phụ
     const rd = LY.gl.redraw.bind(LY.gl);
-    LY.gl.redraw = () => { tcDrop(LY.id); LY.ver = (LY.ver || 0) + 1; LY._blank = null; ovrCheck(LY); vwSync(LY); return rd(); };
+        LY.gl.redraw = () => { tcDrop(LY.id); LY.ver = (LY.ver || 0) + 1; LY._blank = null; ovrCheck(LY); vwSync(LY); lfSoon(); const r = rd(); mergeBlank(LY.gl); return r; };
     ovrCheck(LY);
   }
   if (LY.visible) LY.gl.addTo(map);
@@ -2342,7 +2436,7 @@ function opbarSync() {
   cucSync();
   document.querySelectorAll('#layers > .grp > h4 small[data-n]').forEach(m => { const g = m.closest('.grp'), t = grpNote(g.querySelectorAll(LAY_ON).length, +m.dataset.n); if (m.textContent !== t) m.textContent = t; m.classList.toggle('on', / bật$/.test(t)); });
   const nOn = $('#layers').querySelectorAll(LAY_ON).length; $('#layn').textContent = nOn ? nOn + ' đang bật' : ''; $('#layOff').hidden = nOn < 2;
-  oppSync(); if (!L) return;
+  oppSync(); lfSoon(); if (!L) return;
   const v = visUnits(), b = $('#opLay'), nm = unitName(L);
   $('#opLayT').textContent = shortName(nm);
   b.title = 'Đang chỉnh: ' + nm + ' — bấm để chỉnh độ đậm từng lớp';
@@ -2957,7 +3051,7 @@ async function legRender() {
   body.innerHTML = html;
 }
 function showLegend(LY) {
-  LP.LY = LY; const el = legEl(); el.classList.add('on'); document.body.classList.add('legon'); $('#tLeg').classList.add('on');
+  lfClose(); LP.LY = LY; const el = legEl(); el.classList.add('on'); document.body.classList.add('legon'); $('#tLeg').classList.add('on');
   if (window.innerWidth <= 760) { $('#panel').classList.remove('open'); const inf = $('#info'); if (inf) inf.classList.remove('on'); }
   legRender().then(() => { if (LY.legImg) legImgSrc(LY, true); });
 }
@@ -2969,6 +3063,147 @@ $('#tLeg').addEventListener('click', () => {
   const L = has(A) ? A : (visLayers().find(has) || layers.find(has));
   if (L) showLegend(L); else toast('Các lớp đang bật chưa có chú giải.', 4000);
 });
+
+/* ====================== Lọc bản đồ theo loại đất ====================== */
+/* Chọn loại đất (hoặc tên lớp CAD bất kỳ): chỉ hiện chúng, hoặc làm mờ phần còn lại, trên mọi lớp bản vẽ đang bật.
+   Lớp không có vùng loại đất nào (ranh giới…) và không chứa mục được chọn thì để nguyên. Không ghi nhớ mục chọn: mở lại trang là bản đồ đầy đủ. */
+function lfOpt(LY) {
+  if (!LF.sel.size || LY.kind !== 'vector' || !LY.vd) return null;
+  if (LY._lfv !== LF.v) {
+    const ls = LY.vd.layers, k = new Uint8Array(ls.length); let use = false;
+    for (const l of ls) { if (LF.sel.has(l.lk) || LF.sel.has(l.nk)) { k[l.i] = 1; use = true; } else if (l.lk && l.nP) use = true; }
+    LY._lfv = LF.v; LY._lf = use ? { k, a: LF.mode === 'dim' ? LF.dim : 0 } : null;
+  }
+  return LY._lf;
+}
+function lfApply() {
+  LF.v++;
+  for (const LY of layers) if (LY.kind === 'vector') { const old = LY._lf; if (!LF.sel.size) LY._lf = null; if (lfOpt(LY) || old) LY.gl.redraw(); }
+  lfTag(); lfRender();
+}
+function lfSoon() { if (!LF.raf && LF.el && LF.el.classList.contains('on')) LF.raf = requestAnimationFrame(() => { LF.raf = 0; lfRender(); }); }
+// loại đất và tên lớp CAD có trong các lớp bản vẽ đang bật (bỏ lớp CAD đang tắt)
+function lfScan() {
+  const types = new Map(), names = new Map(); let maps = 0, raster = false;
+  for (const LY of visLayers()) {
+    if (LY.kind !== 'vector' || !LY.vd) { raster = true; continue; }
+    let typed = false;
+    for (const l of LY.vd.layers) {
+      if (LY.vd.hidden[l.i] || !(l.nP || l.nL || l.nT)) continue;
+      const t = cadShort(l.n);
+      let N = names.get(l.nk); if (!N) names.set(l.nk, N = { k: l.nk, t, n: -1, sw: l.sw });
+      if (l.nP > N.n) { N.n = l.nP; N.sw = l.sw; }
+      if (!l.lk || !(l.nP || l.nL)) continue;
+      let T = types.get(l.lk); if (!T) types.set(l.lk, T = { n: -1, sw: l.sw, names: [] });
+      if (l.nP > T.n) { T.n = l.nP; T.sw = l.sw; }
+      T.names.push(t); if (l.nP) typed = true;
+    }
+    if (typed) maps++;
+  }
+  return { types, names, maps, raster };
+}
+// gõ không dấu: khớp đầu từ của tên; tên lớp CAD hay viết liền (anninh, ditich) nên gõ nhiều từ thì so cả dạng viết liền
+function lfMatch(q, label, raws) {
+  const qs = q.split(' '), hit = s => { const ws = s.split(/[^a-z0-9]+/); return qs.every(x => ws.some(w => w.startsWith(x))); };
+  if (hit(label)) return true;
+  const c = qs.length > 1 ? q.replace(/[^a-z0-9]/g, '') : '';
+  return raws.some(r => { const n = norm(r); return hit(n) || (c && n.replace(/[^a-z0-9]/g, '').includes(c)); });
+}
+function lfEl() {
+  if (LF.el) return LF.el;
+  const el = document.createElement('div'); el.id = 'ftp'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Lọc theo loại đất');
+  el.innerHTML = `<div class="lp-h"><button class="lp-grip" aria-label="Phóng to, thu nhỏ bảng lọc"></button>
+    <div class="lp-top"><b class="lp-ttl">Lọc theo loại đất</b><div class="lp-tools"><button data-f="close" aria-label="Đóng">×</button></div></div>
+    <input type="search" class="lp-q" placeholder="Gõ: rừng, di tích, an ninh, trường học…" aria-label="Tìm loại đất hoặc tên lớp" autocomplete="off" style="margin-top:8px">
+    <div class="ft-mode"><button class="chip" data-m="only">Chỉ hiện</button><button class="chip" data-m="dim">Làm mờ phần khác</button></div>
+    <label class="ft-dim">Độ rõ phần khác <input type="range" min="5" max="60" step="5"><b></b></label>
+    <div class="ft-sum"><span></span><button class="chip" data-f="hits">Chọn cả kết quả</button><button class="chip" data-f="clear">Bỏ lọc</button></div></div><div class="lp-b"></div>`;
+  document.body.appendChild(el); LF.el = el;
+  const q = el.querySelector('.lp-q'), rg = el.querySelector('input[type=range]');
+  q.addEventListener('input', () => { LF.q = q.value; lfRender(); el.querySelector('.lp-b').scrollTop = 0; });
+  q.addEventListener('focus', () => { if (window.innerWidth <= 760) el.classList.add('tall'); });
+  q.addEventListener('keydown', e => { if (e.key === 'Enter') q.blur(); if (e.key === 'Escape' && q.value) { q.value = LF.q = ''; lfRender(); e.stopPropagation(); } });
+  rg.addEventListener('input', () => { el.querySelector('.ft-dim b').textContent = rg.value + '%'; });
+  rg.addEventListener('change', () => { LF.dim = rg.value / 100; store.set('lfd', LF.dim); lfApply(); });
+  el.addEventListener('change', e => {
+    const c = e.target.closest('input[data-k]'); if (!c) return;
+    if (c.checked) { LF.sel.add(c.dataset.k); LF.lbl.set(c.dataset.k, c.dataset.t); } else LF.sel.delete(c.dataset.k);
+    el.classList.remove('tall');   // điện thoại: thu bảng lại để thấy bản đồ vừa lọc
+    lfApply();
+  });
+  el.addEventListener('click', e => {
+    if (e.target.closest('.lp-grip')) { el.classList.toggle('tall'); return; }
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.m) { LF.mode = b.dataset.m; store.set('lfm', LF.mode); if (LF.sel.size) lfApply(); else lfRender(); return; }
+    if (b.dataset.f === 'close') lfClose();
+    else if (b.dataset.f === 'clear') { LF.sel.clear(); lfApply(); }
+    else if (b.dataset.f === 'hits') { for (const [k, t] of LF.hits) { LF.sel.add(k); LF.lbl.set(k, t); } lfApply(); }
+    else if (b.dataset.f === 'all') { LF.all = !LF.all; lfRender(); }
+  });
+  L.DomEvent.disableClickPropagation(el); L.DomEvent.disableScrollPropagation(el);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && el.classList.contains('on') && !$('#dlg').classList.contains('on')) lfClose(); });
+  return el;
+}
+function lfRender() {
+  const el = LF.el; if (!el || !el.classList.contains('on')) return;
+  const S = lfScan(), q = norm(LF.q), body = el.querySelector('.lp-b'), top = body.scrollTop;
+  const row = (k, sw, t, sub) => `<label class="fr"><input type="checkbox" data-k="${esc(k)}" data-t="${esc(t)}" ${LF.sel.has(k) ? 'checked' : ''}><span class="sw" style="${sw == null ? '' : 'background:' + hex(sw)}"></span><span class="t">${esc(t)}${sub ? `<i>${esc(sub)}</i>` : ''}</span></label>`;
+  let types = '', hits = [];
+  // gõ từ khóa: ưu tiên khớp tên loại đất; không loại nào khớp mới xét tới tên lớp CAD bên trong (khỏi "rừng" kéo theo đất ở "Dancu_rung")
+  const have = LTYPES.filter(([id]) => S.types.has('t:' + id) || LF.sel.has('t:' + id));
+  let show = q ? have.filter(([, label, , alias]) => lfMatch(q, norm(label + ' ' + (alias || '')), [])) : have;
+  if (q && !show.length) show = have.filter(([id]) => lfMatch(q, '', (S.types.get('t:' + id) || { names: [] }).names));
+  for (const [id, label] of show) {
+    const k = 't:' + id, T = S.types.get(k);
+    hits.push([k, label]);
+    types += row(k, T && T.sw, label, !T ? 'Không có trong lớp đang bật' : q ? [...new Set(T.names)].slice(0, 2).join(', ') : '');
+  }
+  // tên lớp CAD: gõ thì tìm trong mọi tên; chưa gõ thì chỉ hiện tên đã chọn, bấm "Xem tất cả" mới liệt kê
+  let names = [...S.names.values()];
+  for (const k of LF.sel) if (k.startsWith('n:') && !S.names.has(k)) names.push({ k, t: LF.lbl.get(k), sw: null, gone: true });
+  const total = names.length;
+  if (q) names = names.filter(N => lfMatch(q, norm(N.t), [])); else if (!LF.all) names = names.filter(N => LF.sel.has(N.k));
+  names.sort((p, r) => p.t.localeCompare(r.t, 'vi'));
+  if (q && !hits.length) hits = names.map(N => [N.k, N.t]);
+  let list = names.slice(0, 200).map(N => row(N.k, N.sw, N.t, N.gone ? 'Không có trong lớp đang bật' : '')).join('');
+  if (names.length > 200) list += `<div class="lp-none">… còn ${names.length - 200} tên, gõ thêm để thu hẹp.</div>`;
+  let html = '';
+  if (!total && !S.types.size) html += '<div class="lp-none">Bật một lớp quy hoạch dạng bản vẽ để lọc.</div>';
+  if (S.raster) html += '<div class="ft-note">Lớp ảnh quét (như QHTT trình) không lọc được.</div>';
+  if (S.maps > 1 && LF.sel.size) html += `<div class="ft-note">Đang lọc cả ${S.maps} bản đồ đang bật.</div>`;
+  if (types) html += `<div class="lp-g"><span>Loại đất</span></div>${types}`;
+  if (list) html += `<div class="lp-g"><span>Tên lớp trong bản vẽ</span></div>${list}`;
+  if (q && !types && !list && total) html += '<div class="lp-none">Không có loại đất hay tên lớp nào khớp trong các lớp đang bật.</div>';
+  if (!q && total) html += `<div class="ft-more"><button class="chip" data-f="all">${LF.all ? 'Thu gọn tên lớp' : `Xem tất cả ${total} tên lớp trong bản vẽ`}</button></div>`;
+  const fa = body.contains(document.activeElement) && document.activeElement.dataset, fk = fa && (fa.k || fa.f);
+  body.innerHTML = html; body.scrollTop = top;
+  if (fk) { const n = [...body.querySelectorAll('[data-k],[data-f]')].find(x => (x.dataset.k || x.dataset.f) === fk); if (n) n.focus({ preventScroll: true }); }
+  LF.hits = hits;
+  el.querySelectorAll('[data-m]').forEach(b => { b.classList.toggle('on', b.dataset.m === LF.mode); b.setAttribute('aria-pressed', b.dataset.m === LF.mode); });
+  el.querySelector('.ft-dim').hidden = LF.mode !== 'dim';
+  el.querySelector('.ft-dim input').value = Math.round(LF.dim * 100); el.querySelector('.ft-dim b').textContent = Math.round(LF.dim * 100) + '%';
+  const more = !(!q || hits.length < 2 || hits.every(([k]) => LF.sel.has(k)));
+  el.querySelector('.ft-sum').hidden = !more && !LF.sel.size;
+  el.querySelector('.ft-sum span').textContent = LF.sel.size ? `Đang chọn ${LF.sel.size}` : '';
+  el.querySelector('[data-f=hits]').hidden = !more;
+  el.querySelector('[data-f=clear]').hidden = !LF.sel.size;
+}
+// dải nhắc trên bản đồ khi đang lọc
+const lfText = max => { const names = [...LF.sel].map(k => LF.lbl.get(k)); return (LF.mode === 'dim' ? 'Làm nổi: ' : 'Chỉ hiện: ') + names.slice(0, max).join(', ') + (names.length > max ? ` +${names.length - max}` : ''); };
+function lfTag() {
+  const n = LF.sel.size, t = $('#ftag');
+  $('#tFlt').classList.toggle('has', !!n); t.hidden = !n; if (n) t.querySelector('.ft-open').textContent = lfText(2);
+}
+function lfOpen() {
+  closeLegend(); const el = lfEl(), mob = window.innerWidth <= 760; el.classList.add('on'); document.body.classList.add('ftpon'); $('#tFlt').classList.add('on');
+  if (mob) { $('#panel').classList.remove('open'); panelSync(); }
+  if (window.innerWidth < 1180) { $('#info').classList.remove('on'); clearHL(); }   // màn hẹp: thẻ tra cứu sẽ đè lên bảng lọc
+  lfRender(); if (!COARSE) el.querySelector('.lp-q').focus();
+}
+function lfClose() { if (LF.el) LF.el.classList.remove('on', 'tall'); document.body.classList.remove('ftpon'); $('#tFlt').classList.remove('on'); }
+$('#tFlt').addEventListener('click', () => { if (LF.el && LF.el.classList.contains('on')) lfClose(); else lfOpen(); });
+$('#ftag .ft-open').onclick = lfOpen;
+$('#ftag .ft-x').onclick = () => { LF.sel.clear(); lfApply(); };
 
 /* ====================== Tra cứu tại điểm ====================== */
 let hlGroup = L.layerGroup([], { pane: 'hl' }).addTo(map);
@@ -3034,7 +3269,7 @@ $('#info').addEventListener('click', e => {
   const hit = e.target.closest('.hit'); if (hit) selectHit(+hit.dataset.k);
   const lg = e.target.closest('[data-leg]'); if (lg) { const LY = layers.find(l => l.id === lg.dataset.leg); if (LY) showLegend(LY); }
 });
-map.on('click', e => { if (MEAS) return; identify(e.latlng); if (window.innerWidth <= 760) $('#panel').classList.remove('open'); });
+map.on('click', e => { if (MEAS) return; identify(e.latlng); if (window.innerWidth <= 760) { $('#panel').classList.remove('open'); lfClose(); } });
 
 /* ---------- Thanh trạng thái ---------- */
 function showCoord(ll) {
@@ -3870,7 +4105,7 @@ async function shotLayer(S, g, LY, prog) {
 // mét trên một điểm ảnh ở mức zoom z, vĩ độ lat
 const shotMpp = (z, lat) => 40075016.686 * Math.cos(lat * Math.PI / 180) / (256 * 2 ** z);
 // thước tỉ lệ, mũi tên hướng Bắc, nguồn và thời điểm chụp
-function shotDeco(S, g, names, attr) {
+function shotDeco(S, g, names, attr, note) {
   const W = S.W, H = S.H, u = Math.max(1, Math.min(4, Math.sqrt(W * H) / 1400)), fs = Math.round(12.5 * u), pad = Math.round(10 * u), FONT = w => `${w} ${fs}px "Be Vietnam Pro","Segoe UI",Arial,sans-serif`;
   const mpp = shotMpp(S.z, S.lat);
   let m = W * 0.16 * mpp; const p10 = 10 ** Math.floor(Math.log10(m)), nice = [5, 2, 1].map(v => v * p10).find(v => v <= m) || p10; m = nice;
@@ -3886,7 +4121,7 @@ function shotDeco(S, g, names, attr) {
   g.fillStyle = '#13242e'; g.beginPath(); g.moveTo(ax, ay + ar * 0.25); g.lineTo(ax + ar * 0.55, ay + ar * 1.75); g.lineTo(ax, ay + ar * 1.4); g.lineTo(ax - ar * 0.55, ay + ar * 1.75); g.closePath(); g.fill();
   g.font = FONT('700'); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('B', ax, ay + ar * 2.05 - ar * 0.05);
   const d = new Date(), dd = n => String(n).padStart(2, '0');
-  const lines = [names ? 'Lớp: ' + names : '', [attr, 'Tra cứu quy hoạch Hà Nội', `${dd(d.getDate())}/${dd(d.getMonth() + 1)}/${d.getFullYear()} ${dd(d.getHours())}:${dd(d.getMinutes())}`].filter(Boolean).join(' · ')].filter(Boolean);
+  const lines = [note || '', names ? 'Lớp: ' + names : '', [attr, 'Tra cứu quy hoạch Hà Nội', `${dd(d.getDate())}/${dd(d.getMonth() + 1)}/${d.getFullYear()} ${dd(d.getHours())}:${dd(d.getMinutes())}`].filter(Boolean).join(' · ')].filter(Boolean);
   g.font = FONT('400'); g.textAlign = 'right'; g.textBaseline = 'bottom';
   const maxW = W - bw - 4 * pad, cut = s => { if (g.measureText(s).width <= maxW) return s; while (s.length > 4 && g.measureText(s + '…').width > maxW) s = s.slice(0, -1); return s + '…'; };
   const L2 = lines.map(cut), tw = Math.max(...L2.map(s => g.measureText(s).width)), lh = Math.round(fs * 1.35);
@@ -3925,7 +4160,7 @@ async function shotMake(opt) {
   }
   st = 1;
   for (const LY of vis) { await shotLayer(S, g, LY, prog); st++; }
-  if (opt.deco) shotDeco(S, g, vis.map(l => l.name + (l.gl.options.opacity != null && l.gl.options.opacity < 0.99 ? ` (${Math.round(l.gl.options.opacity * 100)}%)` : '')).join(', '), baseOk && b && b.attr ? 'Nền ' + b.attr : '');
+  if (opt.deco) shotDeco(S, g, vis.map(l => l.name + (l.gl.options.opacity != null && l.gl.options.opacity < 0.99 ? ` (${Math.round(l.gl.options.opacity * 100)}%)` : '')).join(', '), baseOk && b && b.attr ? 'Nền ' + b.attr : '', vis.some(lfOpt) ? lfText(6) : '');
   busy('Đang nén ảnh…', 1);
   const type = opt.f === 'png' ? 'image/png' : 'image/jpeg';
   const blob = await new Promise(res => cv.toBlob(res, type, 0.92));
@@ -4812,7 +5047,7 @@ async function boot() {
 // nút Lớp bản đồ (đầu cột công cụ bên phải): bấm để mở/đóng bảng lớp; nút tô màu khi bảng đang mở
 function panelShown() { return window.innerWidth <= 760 ? $('#panel').classList.contains('open') : !document.body.classList.contains('nopanel'); }
 function panelSync() { $('#btnPanel').setAttribute('aria-expanded', panelShown() ? 'true' : 'false'); }
-$('#btnPanel').onclick = () => { oppShow(false); if (window.innerWidth <= 760) $('#panel').classList.toggle('open'); else document.body.classList.toggle('nopanel'); panelSync(); };
+$('#btnPanel').onclick = () => { oppShow(false); if (window.innerWidth <= 760) { lfClose(); $('#panel').classList.toggle('open'); } else document.body.classList.toggle('nopanel'); panelSync(); };
 $('#panelClose').onclick = () => { oppShow(false); if (window.innerWidth <= 760) $('#panel').classList.remove('open'); else document.body.classList.add('nopanel'); panelSync(); };
 window.addEventListener('resize', panelSync); panelSync();
 (() => {   // điện thoại: vuốt đầu bảng lớp xuống để đóng
