@@ -45,25 +45,33 @@ const DPR = Math.min(2, window.devicePixelRatio || 1);
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const COARSE = matchMedia('(pointer:coarse)').matches;   // màn hình cảm ứng (như MOBILE, khai báo sớm để dùng lúc dựng nền)
 /* Chế độ nhẹ: trang vừa bị trình duyệt tắt giữa chừng (thiếu bộ nhớ) → 3 ngày tới chạy 1 luồng vẽ, bộ nhớ đệm nhỏ, để không bị tắt lặp lại.
-   Nhận biết theo TỪNG TAB (sessionStorage còn nguyên khi trình duyệt tự mở lại tab bị tắt): mở nhiều cửa sổ, tắt máy đột ngột, đóng trình duyệt
-   không bị tính nhầm. Điện thoại: thêm dấu "đang mở" cập nhật 20 giây một lần, phòng khi tab bị tắt rồi mở lại bằng tab khác.
+   Dấu "đang mở" (open) để theo TỪNG TAB (sessionStorage), xóa khi ẩn hoặc rời trang. Điện thoại: vuốt tắt ứng dụng, đóng trang mở trong Zalo…
+   thì trang KHÔNG nhận được tín hiệu nào, dấu còn nguyên y như bị tắt vì thiếu bộ nhớ. Phân biệt bằng nhịp 1 giây (beat): thiếu bộ nhớ thì
+   trình duyệt tự tải lại ngay, nhịp cuối mới cách vài giây; người xem tự tắt rồi mở lại thì lâu hơn.
+   CRASHED (điện thoại, khi đang bật nhiều lớp): 0 = mở bình thường; 1 = còn dấu "đang mở", hoặc mới bị tắt một lần: bật lại đủ lớp nhưng lần lượt,
+   không báo gì; 2 = bị tắt thật từ 2 lần trong 10 phút (hoặc 3 lần mở liền không xong): chỉ bật vài lớp, báo một dòng kèm nút Bật lại.
    Máy tính phải bị 2 lần mới chuyển chế độ nhẹ. */
-let CRASHED = false;   // điện thoại: lần mở này là vì trang vừa bị tắt giữa chừng
+let CRASHED = 0, bootMark = () => {};
 const SAFE = (() => {
   try {
     const now = Date.now(), ss = sessionStorage, ls = localStorage, mob = IOS || COARSE;
     ls.removeItem('tcqh:open'); ls.removeItem('tcqh:safe');   // dấu kiểu cũ
-    const crashed = ss.getItem('tcqh:open') === '1' || (mob && now - (+ls.getItem('tcqh:hb') || 0) < 90e3);
+    if (ls.getItem('tcqh:hb') != null) { ls.removeItem('tcqh:hb'); if (mob) ls.removeItem('tcqh:crash'); }   // cách nhận biết cũ (trước 01/2027) hay nhầm: bỏ các lần đã ghi
+    const open = ss.getItem('tcqh:open') === '1' && !ss.getItem('tcqh:cad');   // bị tắt vì đọc bản vẽ quá nặng: không phải lỗi của bản đồ, không chuyển chế độ nhẹ
+    const died = open && (!mob || now - (+ss.getItem('tcqh:beat') || 0) < 8e3), boots = mob ? +ls.getItem('tcqh:boot') || 0 : 0;
     let C = []; try { C = JSON.parse(ls.getItem('tcqh:crash') || '[]').filter(t => now - t < 3 * 864e5); } catch (e) { C = []; }
-    if (crashed && !ss.getItem('tcqh:cad')) C.push(now);   // bị tắt vì đọc bản vẽ quá nặng: không phải lỗi của bản đồ, không chuyển chế độ nhẹ
+    if (died) C.push(now);
     ls.setItem('tcqh:crash', JSON.stringify(C.slice(-5)));
-    CRASHED = mob && crashed && !ss.getItem('tcqh:cad');
-    const mark = v => { try { ss.setItem('tcqh:open', v ? '1' : '0'); if (mob) ls.setItem('tcqh:hb', v ? String(Date.now()) : '0'); } catch (e) { /* bỏ qua */ } };
+    if (mob) CRASHED = (died && C.filter(t => now - t < 6e5).length >= 2) || boots >= 3 ? 2 : open || boots ? 1 : 0;
+    // số lần mở liền nhau mà trang chưa kịp chạy ổn (v: đang mở với nhiều lớp; false: đã ổn, hoặc người xem rời trang bình thường)
+    bootMark = v => { if (mob) try { if (v) ls.setItem('tcqh:boot', String(boots + 1)); else ls.removeItem('tcqh:boot'); } catch (e) { /* bỏ qua */ } };
+    const beat = () => { try { ss.setItem('tcqh:beat', String(Date.now())); } catch (e) { /* bỏ qua */ } };
+    const mark = v => { try { ss.setItem('tcqh:open', v ? '1' : '0'); } catch (e) { /* bỏ qua */ } if (v) beat(); else bootMark(false); };
     mark(!document.hidden);
     document.addEventListener('visibilitychange', () => mark(!document.hidden));
     window.addEventListener('pagehide', () => mark(false));
     window.addEventListener('pageshow', () => mark(!document.hidden));
-    if (mob) setInterval(() => { if (!document.hidden) mark(true); }, 20e3);
+    if (mob) setInterval(() => { if (!document.hidden) beat(); }, 1000);
     return C.length >= (mob ? 1 : 2);
   } catch (e) { return false; }
 })();
@@ -2177,7 +2185,7 @@ function getPack(url, type) {
   PK.set(url, r); return r;
 }
 /* Giải mã ô ảnh bằng createImageBitmap: chạy ngoài luồng chính, vẽ ra canvas không phải giải mã lại */
-const BM = new Map(); let BMpx = 0; const BMmax = (navigator.deviceMemory && navigator.deviceMemory <= 4) ? 10e6 : 22e6;
+const BM = new Map(); let BMpx = 0; const BMmax = IOS || SAFE ? 8e6 : (navigator.deviceMemory && navigator.deviceMemory <= 4) ? 10e6 : 22e6;   // iPhone không báo RAM: trước đây rơi vào mức của máy tính (88 MB)
 const HAS_IB = typeof createImageBitmap === 'function';
 function getBmp(key, blob) {
   let r = BM.get(key);
@@ -2332,25 +2340,35 @@ function stubLayer(c, st) {
   return { id: c.id, name: st && st.name && st.cn === cname ? st.name : cname, cname, sub: c.sub || '', kind: 'stub', builtIn: true, visible: false, opacity: c.opacity != null ? c.opacity : 0.85,
     z: c.z, gl: null, cfg: c, group: c.group, parent: c.parent, short: c.short, set: c.set, cuc: c.cuc, legend: c.legend || '', legName: c.legname || '' };
 }
-// lớp đang bật, kể cả lớp vừa bấm bật còn đang tải
-const layOn = L => L.kind === 'stub' ? !!(L._p && L.want) : !!L.visible;
+// lớp đang bật, kể cả lớp vừa bấm bật còn đang tải, lớp đang chờ tới lượt bật lại (wait)
+const layOn = L => L.kind === 'stub' ? !!(L.wait || (L._p && L.want)) : !!L.visible;
 // người xem tắt: lớp chờ (đang tải, hoặc tạm chưa bật lại sau khi trang bị tắt) cũng ghi là tắt, không thì lần mở sau nó tự bật
 function stubOff(L) {   // true: vừa đổi ghi nhớ (để Hoàn tác trả lại)
   if (L.kind !== 'stub') return false;
-  L.want = false; const st = store.get('lay:' + L.id);
+  L.want = L.wait = false; const st = store.get('lay:' + L.id);
   if (st ? st.visible === false : L.cfg.visible === false) return false;
   store.set('lay:' + L.id, { ...st, visible: false }); return true;
 }
-function loadStub(S) {
-  S.want = true; if (S._p) return S._p;
-  LOADING++; busy('Đang tải lớp ' + S.name + '…');
+function loadStub(S, quiet) {   // quiet: bật lại lúc mở trang, không hiện dòng đang tải, không đổi lớp đang chỉnh
+  S.wait = false; S.want = true; if (S._p) return S._p;
+  LOADING++; if (!quiet) busy('Đang tải lớp ' + S.name + '…');
   return S._p = bootCad(S.cfg).then(LY => {
     Object.assign(LY, { group: S.group, parent: S.parent, short: S.short, set: S.set, cuc: S.cuc, visible: S.want, cfg: S.cfg }); setApplyTo(LY);   // bấm tắt trong lúc đang tải: tải xong vẫn tắt
     setStyle(LY);
-    attachLayer(LY, layers.indexOf(S)); saveLayerState(LY); if (LY.visible) setAct(LY); else unloadSoon(LY); if (CMP) cmpUpdate(); cmpFill();
+    attachLayer(LY, layers.indexOf(S)); saveLayerState(LY); if (!LY.visible) unloadSoon(LY); else if (quiet) opbarSoon(); else setAct(LY); if (CMP) cmpUpdate(); cmpFill();
     return LY;
   }, e => { console.error(e); toast('Không mở được lớp ' + S.name + ': ' + e.message, 8000); S._p = null; S.want = false; renderLayerList(); })
     .finally(() => { if (!--LOADING) busy(false); });
+}
+// bật lại các lớp này lần lượt: lớp trước vẽ xong (hoặc quá 4 giây) mới tải lớp sau, để không dồn bộ nhớ. Trang đang ẩn, đang so sánh thì chờ
+async function loadSoft(ids) {
+  const at = id => layers.find(l => l.id === id);
+  for (const id of ids) { const L = at(id); if (L && L.kind === 'stub' && !L._p) L.wait = true; }
+  renderLayerList(); opbarSoon();
+  for (const id of ids) {
+    for (let n = 0; document.hidden || CMP || (n < 40 && (LOADING || window.__QH.pending())); n++) await sleep(100);
+    const L = at(id); if (L && L.kind === 'stub' && L.wait) await loadStub(L, true);
+  }
 }
 // tmp: tắt/bật tạm (lúc so sánh), không ghi nhớ trên máy
 function setVisible(LY, v, tmp) { if (LY.kind === 'stub') { if (v) loadStub(LY); else if (tmp) LY.want = false; else stubOff(LY); return; } if (v && LY.warn) toast(LY.warn, 8000); LY.visible = v; if (v) LY.gl.addTo(map); else { map.removeLayer(LY.gl); unloadSoon(LY); } if (!tmp) saveLayerState(LY); if (CMP) cmpUpdate(); if (v) setAct(LY); else opbarSoon(); }
@@ -5017,7 +5035,7 @@ function quayWait(n) {
   const tick = () => {
     if (n !== QUAY_N || !QUAY) return;
     quayOp();
-    const busyNow = window.__QH.pending() > 0 || layers.some(L => L.kind === 'stub' && L._p) || document.querySelector('.leaflet-tile-container .leaflet-tile:not(.leaflet-tile-loaded)');
+    const busyNow = window.__QH.pending() > 0 || layers.some(L => L.kind === 'stub' && (L._p || L.wait)) || document.querySelector('.leaflet-tile-container .leaflet-tile:not(.leaflet-tile-loaded)');
     ok = busyNow ? 0 : ok + 1;
     if (ok >= 3) { $('#quayok').textContent = 'QUAY SẴN SÀNG ' + n; return; }
     QUAY_T = setTimeout(tick, 250);
@@ -5058,10 +5076,11 @@ async function boot() {
   catalogVersions(cat);
   if (cat.bases && cat.bases.length) addBases(cat.bases);
   const isOn = c => { const st = store.get('lay:' + c.id); return st && st.visible != null ? st.visible : c.visible !== false; };
-  // trang vừa bị điện thoại tắt giữa chừng (thiếu bộ nhớ) mà đang bật nhiều lớp: chỉ mở QHTT mới và vài lớp đầu, còn lại chờ bấm "Bật lại"
-  // (vẫn ghi nhớ là đang bật: lần mở bình thường sau đó bật đủ như cũ)
-  const onCad = CRASHED ? (cat.layers || []).filter(c => c.kind === 'cad' && !c.off && isOn(c)) : [];
-  const held = new Set(onCad.length > 8 ? onCad.filter(c => c.id !== 'moi').slice(5).map(c => c.id) : []);
+  // điện thoại mở lại sau khi trang bị tắt mà đang bật nhiều lớp: mở QHTT mới và vài lớp đầu trước, còn lại bật sau (xem CRASHED ở đầu tệp)
+  // (vẫn ghi nhớ là đang bật)
+  const onCad = (cat.layers || []).filter(c => c.kind === 'cad' && !c.off && isOn(c)), many = onCad.length > 8;
+  const held = new Set(CRASHED && many ? onCad.filter(c => c.id !== 'moi').slice(5).map(c => c.id) : []);
+  bootMark(many && CRASHED < 2);
   for (const c of cat.layers || []) if (c.kind === 'cad' && !c.off && !held.has(c.id)) { prefetchOvr(c); previewOvr(c); }
   const lazy = c => c.kind === 'cad' && (held.has(c.id) || !isOn(c));
   const jobs = (cat.layers || []).filter(c => !c.off).map(c => lazy(c) ? Promise.resolve(stubLayer(c, store.get('lay:' + c.id))) : (c.kind === 'cad' ? bootCad : c.kind === 'xyz' ? bootXyz : bootRaster)(c).catch(e => { console.error(e); toast('Không mở được lớp ' + (c.name || c.id) + ': ' + e.message + '. Bật lại lớp để thử lại.', 8000); return c.kind === 'cad' ? stubLayer(c, store.get('lay:' + c.id)) : null; }));   // lớp tải hỏng vẫn còn trong bảng để bật lại
@@ -5070,7 +5089,6 @@ async function boot() {
   LIST_HOLD = true;
   for (let i = 0; i < jobs.length; i++) { const LY = await jobs[i]; if (LY) { const c = cfg[ids[i]]; Object.assign(LY, { group: c.group, parent: c.parent, short: c.short, set: c.set, cuc: c.cuc }); setApplyTo(LY); setStyle(LY); if (LY.kind === 'stub') { layers.push(LY); renderLayerList(); } else { if (c.kind === 'cad') LY.cfg = c; attachLayer(LY); } } dropPreview(ids[i], LY); }
   LIST_HOLD = false; renderLayerList();
-  if (held.size) toastAct(`Trang vừa bị tắt giữa chừng nên tạm chưa bật lại ${held.size} lớp.`, 'Bật lại', () => { for (const id of held) { const L = layers.find(l => l.id === id); if (L && !layOn(L)) setVisible(L, true); } renderLayerList(); }, 20000);
   /* Lớp đã thêm trước đây */
   try {
     const recs = (await IDB.all()) || [];
@@ -5087,6 +5105,9 @@ async function boot() {
   cmpFill();
   window.__QH.ready = true;
   try { const f = sessionStorage.getItem('tcqh:cad'); if (f) { sessionStorage.removeItem('tcqh:cad'); dialog(`<h3>Chưa thêm được “${esc(f)}”</h3><p>Bản vẽ quá nặng nên trình duyệt đã tắt trang giữa chừng. Hãy thêm trên máy tính, hoặc chuyển bản vẽ sang KMZ rồi thêm trên điện thoại.</p><div class="row2"><button class="pri" data-r="x">Đóng</button></div>`); } } catch (e) { /* bỏ qua */ }
+  let soft = null; if (held.size && CRASHED < 2) soft = loadSoft(held);
+  else if (held.size) toastAct(`Máy thiếu bộ nhớ nên còn ${held.size} lớp chưa bật.`, 'Bật lại', () => loadSoft(held), 30000);
+  Promise.resolve(soft).then(() => sleep(15e3)).then(() => bootMark(false));   // mở xong, chạy được 15 giây: ổn
   if (QUAY) quayApply(true);
   if (qlWanted()) setTimeout(qlOpen, 50);
   setTimeout(() => { for (const L of layers) if (L.visible && L.legUrl) legData(L, true); }, 4000);

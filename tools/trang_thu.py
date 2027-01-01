@@ -3,6 +3,7 @@
 #   python3 tools/trang_thu.py RA.html          rồi mở tệp qua http(s); thêm ?kt vào địa chỉ thì trang tự chạy bài kiểm tra (kiem_tra_bang_lop.js)
 #   ?moi&bam=<bộ chọn>|<bộ chọn>… : mở như máy mới rồi bấm lần lượt các nút (để dựng cảnh chụp ảnh)
 #   ?kt&cu : trước khi mở, ghi sẵn trạng thái kiểu cũ vào máy (máy người xem đã dùng trang từ trước)
+#   ?dt=thuong|vuot|cu|sap1|sap2|mo3|tat : giả lập điện thoại mở lại trang khi đang bật nhiều lớp (kiem_tra_mo_lai.js)
 import sys, os, json, base64, gzip, secrets, subprocess, tempfile, shutil
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, 'lib'))
 import common, page
@@ -50,9 +51,13 @@ def build(out):
     finally: common.REPO = old; shutil.rmtree(d)
     cat.pop('page', None); txt = {'data/layers.json': json.dumps(cat, ensure_ascii=False), 'data/key.json': json.dumps(kj)}
     nap = '''<script>(()=>{const F=%s,T=%s,K=%s,q=new URLSearchParams(location.search);
-      if(q.has('moi')||q.has('kt'))for(const k of Object.keys(localStorage))if(k.startsWith('tcqh:'))localStorage.removeItem(k);
+      if(q.has('moi')||q.has('kt')||q.has('dt'))for(const k of Object.keys(localStorage))if(k.startsWith('tcqh:'))localStorage.removeItem(k);
       localStorage.setItem('tcqh:key:'+%s,JSON.stringify(K));if(q.has('b'))localStorage.setItem('tcqh:base',JSON.stringify(q.get('b')));
       if(q.has('cu')){const s=(k,v)=>localStorage.setItem('tcqh:'+k,JSON.stringify(v));s('gfold',['Quy hoạch theo cực','Ranh giới, phân vùng']);s('order',{g:['Quy hoạch tổng thể','Quy hoạch theo cực','Nhóm đã bỏ'],u:['moi','S:qhc.xa','S:qhpk_xyk','lop_da_go','cuc9']});s('set:qhc.xa',{trien:false,last:['xa_ba_vi']});s('act','lop_da_go');for(const i of ['xa_ba_vi','pk_c1','cuc9'])s('lay:'+i,{visible:true,opacity:.6});}
+      const dt=q.get('dt');if(dt){const l=(k,v)=>localStorage.setItem('tcqh:'+k,v),c=(k,v)=>sessionStorage.setItem('tcqh:'+k,v),N=Date.now();sessionStorage.removeItem('tcqh:open');sessionStorage.removeItem('tcqh:beat');
+        for(const m of JSON.parse(T['data/layers.json']).layers)if(m.id.startsWith('xa_'))l('lay:'+m.id,'{"visible":true}');
+        if(dt==='thuong')c('open','0');if(dt==='vuot'){c('open','1');c('beat',N-4e4)}if(dt==='cu')l('hb',N-4e4);if(/sap|tat/.test(dt)){c('open','1');c('beat',N-2e3)}if(dt==='sap2')l('crash',JSON.stringify([N-6e4]));if(dt==='mo3')l('boot','3');
+        const mm=window.matchMedia.bind(window);window.matchMedia=x=>/pointer: ?coarse/.test(x)?{matches:true,addEventListener(){},addListener(){}}:mm(x)}
       const f0=window.fetch;window.fetch=(u,o)=>{const p=String(u&&u.url||u).split('?')[0].replace(/^.*?(?=data\\/)/,'');if(T[p])return Promise.resolve(new Response(T[p]));
         if(F[p]){const b=atob(F[p]),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return Promise.resolve(new Response(a))}
         return p.startsWith('data/')?Promise.resolve(new Response('',{status:404})):f0?f0(u,o):Promise.reject(new TypeError('offline'))};
@@ -61,6 +66,7 @@ def build(out):
     bam = '''<script>(()=>{const b=new URLSearchParams(location.search).get('bam');if(!b)return;const t=setInterval(()=>{if(!(window.__QH&&__QH.ready))return;clearInterval(t);
       const L=b.split('|');const go=()=>{const s=L.shift();if(!s){document.title='SẴN SÀNG';return}const e=document.querySelector(s);if(e)e.click();setTimeout(go,120)};go()},100)})()</script>'''
     bai = '<script>if(/[?&]kt(&|=|$)/.test(location.search)){\n' + open(HERE + '/kiem_tra_bang_lop.js', encoding='utf-8').read() + '\n}</script>'
+    bai += '<script>if(/[?&]dt=/.test(location.search)){\n' + open(HERE + '/kiem_tra_mo_lai.js', encoding='utf-8').read() + '\n}</script>'
     a = '<meta charset="utf-8">'; assert a in html; html = html.replace(a, a + '\n<meta name="robots" content="noindex">\n' + nap, 1)
     i = html.rindex('</body>'); html = html[:i] + bam + bai + html[i:]
     html = html.replace('<title>Tra cứu quy hoạch</title>', '<title>Trang thử giao diện (hình giả)</title>')
