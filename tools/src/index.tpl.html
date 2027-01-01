@@ -32,19 +32,23 @@
   <button id="tFlt" type="button" class="fbtn" title="Lọc theo loại đất" aria-label="Lọc theo loại đất"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 5h17l-6.5 7.5V19l-4 2v-8.5z"/></svg></button>
 </div>
 
-<aside id="panel" aria-label="Lớp bản đồ">
-  <header><h2>Lớp bản đồ <small id="layn"></small></h2><button class="lk" id="layOff" title="Tắt tất cả lớp đang bật" hidden>Tắt hết</button><button id="panelClose" aria-label="Đóng"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></header>
+<aside id="panel" data-tab="pick" aria-label="Lớp bản đồ">
+  <header><h2>Lớp bản đồ</h2><button class="lk" id="layOff" title="Tắt tất cả lớp đang bật" hidden>Tắt hết</button><button id="panelClose" aria-label="Đóng"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></header>
+  <div id="ltabs" role="tablist"><button role="tab" data-tab="pick" aria-selected="true">Chọn lớp</button><button role="tab" data-tab="on" aria-selected="false">Đang bật <b id="layn"></b></button></div>
   <div class="scroll">
     <section>
-      <input type="search" id="layq" placeholder="Tìm lớp, xã, phân khu…" aria-label="Tìm lớp theo tên" autocomplete="off"><p class="hint" id="layqn" hidden>Không có lớp nào khớp.</p>
-      <p class="hint" id="sortHint">Kéo <b><svg width="14" height="20" viewBox="0 0 14 20" aria-hidden="true"><g fill="currentColor"><circle cx="4" cy="4" r="1.6"/><circle cx="10" cy="4" r="1.6"/><circle cx="4" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="4" cy="16" r="1.6"/><circle cx="10" cy="16" r="1.6"/></g></svg></b> để đổi thứ tự, lớp trên đè lên lớp dưới</p>
-      <div id="layers"></div>
+      <div class="tp"><input type="search" id="layq" placeholder="Tìm xã, phân khu, tên lớp…" aria-label="Tìm lớp theo tên" autocomplete="off"><p class="hint" id="layqn" hidden>Không có lớp nào khớp.</p></div>
+      <p class="hint to" id="sortHint">Kéo <b><svg width="14" height="20" viewBox="0 0 14 20" aria-hidden="true"><g fill="currentColor"><circle cx="4" cy="4" r="1.6"/><circle cx="10" cy="4" r="1.6"/><circle cx="4" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="4" cy="16" r="1.6"/><circle cx="10" cy="16" r="1.6"/></g></svg></b> để đổi thứ tự, lớp trên đè lên lớp dưới</p>
+      <div id="layers"><div id="lpick" class="tp"></div><div id="lon" class="to"></div></div>
+      <div class="tp">
       <button class="add" id="btnAdd"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Thêm lớp KMZ, KML, DXF, DWG</button>
       <input type="file" id="file" multiple accept=".kmz,.kml,.dxf,.dwg" hidden>
       <button class="add add2" id="btnPaste"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 12.5 5.5 4l6 1.5L13 12z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><g fill="currentColor"><circle cx="3" cy="12.5" r="1.5"/><circle cx="5.5" cy="4" r="1.5"/><circle cx="11.5" cy="5.5" r="1.5"/><circle cx="13" cy="12" r="1.5"/></g></svg>Dán bảng tọa độ để vẽ ranh</button>
       <button class="add add2" id="btnAdm" hidden><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="5.5" cy="4" r="1.9" fill="#fff" stroke="currentColor" stroke-width="1.5"/><circle cx="10.5" cy="8" r="1.9" fill="#fff" stroke="currentColor" stroke-width="1.5"/><circle cx="6.5" cy="12" r="1.9" fill="#fff" stroke="currentColor" stroke-width="1.5"/></svg>Quản lý lớp gốc</button>
+      </div>
     </section>
-    <details class="note"><summary>Ghi chú sử dụng</summary>
+    <details class="note tp"><summary>Ghi chú sử dụng</summary>
+      <p>Thẻ “Chọn lớp”: mỗi lớp chỉ có một chỗ bật tắt, xếp theo loại quy hoạch rồi theo cực. Thẻ “Đang bật”: chỉnh độ đậm, chữ, chú giải, đổi lớp nằm trên, tắt từng lớp.</p>
       <p>Có thể kéo thả file KMZ, KML, DXF, DWG vào bản đồ. Lớp thêm được lưu lại trong trình duyệt này cho lần mở sau.</p>
       <p>Dán bảng tọa độ: mỗi dòng một điểm gồm số hiệu (nếu có), X, Y theo VN-2000 hoặc vĩ độ, kinh độ; trang tự nhận cột X, Y và tính diện tích theo tọa độ phẳng như trong CAD.</p>
       <p>Bấm vào bản đồ để tra cứu loại đất, lớp CAD và diện tích ô tại điểm đó. Tọa độ VN-2000 tính theo kinh tuyến trục 105°00', múi 3°.</p>

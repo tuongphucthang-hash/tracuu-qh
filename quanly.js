@@ -478,7 +478,7 @@ async function layerForm(mode, c, cat, extra) {
     <div class="ql-2"><div><label for="qlSet">Thuộc bộ lớp</label><select id="qlSet"><option value="">Lớp riêng (không thuộc bộ)</option>${sets.map(s => `<option value="${E(s.id)}" ${c.set === s.id ? 'selected' : ''}>${E(s.name)}</option>`).join('')}<option value="__new">Tạo bộ mới…</option></select></div>
       <div id="qlGw"><label for="qlG">Nhóm trong bảng lớp</label><select id="qlG">${groups.map(g => `<option ${c.group === g ? 'selected' : ''}>${E(g)}</option>`).join('')}<option value="__new">Nhóm mới…</option></select></div></div>
     <div id="qlNs" hidden><div class="ql-2"><div><label for="qlNsN">Tên bộ mới</label><input type="text" id="qlNsN" maxlength="60" placeholder="vd: QHCT đang xin ý kiến"></div><div><label for="qlNsU">Mỗi lớp trong bộ gọi là</label><input type="text" id="qlNsU" maxlength="20" value="Khu"></div></div>
-      <label for="qlNsL">Xếp vào nhóm “Quy hoạch theo cực”</label><select id="qlNsL"><option value="">Không, bộ đứng riêng</option><option value="qhc">Có, là QHC xã</option><option value="qhpk">Có, là phân khu</option></select></div>
+      <label for="qlNsL">Chia theo cực trong bảng lớp</label><select id="qlNsL"><option value="">Không, bộ đứng riêng</option><option value="qhc">Có, là QHC xã</option><option value="qhpk">Có, là phân khu</option></select></div>
     <div id="qlGnw" hidden><label for="qlGn">Tên nhóm mới</label><input type="text" id="qlGn" maxlength="50"></div>
     <div id="qlCw"><label for="qlC">Thuộc cực</label><select id="qlC"><option value="">Chưa xếp cực</option>${A.CUC.map(([k, n]) => `<option value="${k}" ${c.cuc === k ? 'selected' : ''}>${E(n)}</option>`).join('')}</select></div>
     <div id="qlShw"><label for="qlSh">Tên ngắn (hiện trong bộ / dưới lớp mẹ)</label><input type="text" id="qlSh" value="${E(c.short || '')}" maxlength="40"></div>
@@ -557,7 +557,7 @@ async function setForm(s, cat) {
     <label for="qsN">Tên bộ</label><input type="text" id="qsN" value="${E(s.name)}" maxlength="60">
     <label for="qsS">Dòng mô tả</label><input type="text" id="qsS" value="${E(s.sub || '')}" maxlength="120">
     <div class="ql-2"><div${s.loai ? ' hidden' : ''}><label for="qsG">Nhóm trong bảng lớp</label><select id="qsG">${groups.map(g => `<option ${s.group === g ? 'selected' : ''}>${E(g)}</option>`).join('')}</select></div><div><label for="qsU">Mỗi lớp trong bộ gọi là</label><input type="text" id="qsU" value="${E(s.unit || '')}" maxlength="20"></div></div>
-    <p class="qlhint">${s.loai ? `Bộ này nằm trong nhóm “Quy hoạch theo cực”${s.loai === 'qhc' ? ', gộp chung vào thẻ “QHC xã”; tên bộ chỉ hiện ở mục Quản lý' : ''}. ` : ''}Thêm lớp vào bộ: đăng lớp mới và chọn bộ này. Bớt lớp: bấm Sửa ở từng lớp rồi Gỡ, hoặc chuyển lớp đó thành lớp riêng.</p>
+    <p class="qlhint">${s.loai ? `Bộ này chia theo cực trong bảng lớp${s.loai === 'qhc' ? ', gộp chung vào “QHC xã”; tên bộ chỉ hiện ở mục Quản lý' : ''}. ` : ''}Thêm lớp vào bộ: đăng lớp mới và chọn bộ này. Bớt lớp: bấm Sửa ở từng lớp rồi Gỡ, hoặc chuyển lớp đó thành lớp riêng.</p>
     <div class="row2"><button data-r="x">Hủy</button><button class="pri" data-r="ok">Lưu</button></div>`,
     { value: () => ({ name: document.getElementById('qsN').value.trim() || s.name, sub: document.getElementById('qsS').value.trim(), group: document.getElementById('qsG').value || s.group, unit: document.getElementById('qsU').value.trim() || s.unit }) });
 }

@@ -14,6 +14,7 @@ python3 tools/kiem_tra_may_tinh.py           # sửa phần cuộn / kéo, ảnh
 python3 tools/do_toc_do.py                   # đo độ trễ cuộn / kéo với lớp nặng trên máy tính; chạy trước và sau khi sửa để so
 python3 tools/kiem_tra_lien_ket_cad.py       # sửa phần Liên kết AutoCAD (trang hoặc tệp cầu nối) thì chạy: phải ra "KẾT QUẢ: ỔN"
 python3 tools/kiem_tra_quan_ly.py            # sửa mục Quản lý lớp gốc (src/quanly.js, cửa vào trong app.js, đoạn tải sẵn ở lib/page.py) thì chạy: phải ra "KẾT QUẢ: ỔN"; không cần mật khẩu
+python3 tools/trang_thu.py RA.html           # sửa bảng lớp, giao diện: dựng trang thử một tệp (đúng mã, đúng danh sách lớp, hình giả, không cần mật khẩu); mở với ?kt để tự chạy kiem_tra_bang_lop.js, phải ra "KẾT QUẢ: ỔN" (chạy cả ?kt&cu)
 python3 tools/qh.py -h           # đầy đủ
 ```
 
@@ -21,7 +22,7 @@ Liên kết khung nhìn với AutoCAD đang mở: trang (mục "Liên kết khun
 
 Mục Quản lý lớp gốc (`src/quanly.js` → `../quanly.js`, mở bằng `…/tracuu-qh/#quanly`): chủ trang tự đăng / thay bản vẽ / sửa / tạm ẩn / gỡ lớp gốc ngay trên trang bằng mã truy cập GitHub của mình; mỗi lần "Đăng lên trang" là một commit có ghi chú bắt đầu bằng `[Quản lý]`, sửa thẳng `data/layers.json` và thêm tệp `data/<mã>.bin` (lớp kiểu "một tệp", không chia gói). **Vì vậy kho có thể đổi mà không qua công cụ: luôn `git fetch` và lấy bản mới nhất trước khi sửa.** Chi tiết, định dạng, phần chưa thử với GitHub thật: xem `QUANLY.md`.
 
-Bảng lớp xếp QHC xã và QHPK theo 9 cực: bộ lớp có trường `loai` (`qhc` hoặc `qhpk`) trong `../data/layers.json` được gộp theo loại vào nhóm "Quy hoạch theo cực", mỗi lớp đứng ở dòng của cực ghi trong trường `cuc` (`tt b d n ntn tn t tb sh`, tên cực: hằng `CUC` trong `src/app.js`); thiếu `cuc` thì lớp nằm ở dòng "Chưa xếp cực". Dựng bằng `ghep_qhpk.py`: `them … --cuc <mã>` cho từng phân khu, bộ QHC xã ghi sẵn cực trong `<bộ>_parts.json`. Mục Quản lý có ô "Thuộc cực" khi sửa lớp.
+Bảng lớp (01/2027) có hai thẻ. "Chọn lớp": cây cố định theo loại quy hoạch từ cấp lớn xuống nhỏ (thứ tự nhóm: hằng `G_ORD` trong `src/app.js`; nhóm lạ đứng sau QHC xã), mỗi lớp chỉ có một chỗ bật tắt. "Đang bật": các lớp đang hiện, kéo đổi thứ tự vẽ, chỉnh độ đậm, hatch, chữ, lớp CAD, tắt từng lớp. Bộ lớp có trường `loai` (`qhc` hoặc `qhpk`) trong `../data/layers.json` được gộp theo loại (QHC xã, QHPK) rồi chia tiếp theo cực ghi trong trường `cuc` của lớp (`tt b d n ntn tn t tb sh`, tên cực: hằng `CUC`); thiếu `cuc` thì lớp nằm ở dòng "Chưa xếp cực". Dựng bằng `ghep_qhpk.py`: `them … --cuc <mã>` cho từng phân khu, bộ QHC xã ghi sẵn cực trong `<bộ>_parts.json`. Mục Quản lý có ô "Thuộc cực" khi sửa lớp.
 
 Trong hộp Liên kết AutoCAD còn có cách không cần cài: nút "Chép lệnh zoom" (dán vào dòng lệnh AutoCAD: `'_.ZOOM _C *X,Y cao`) và ô tìm kiếm của trang nhận dòng kết quả lệnh ID của AutoCAD ("X = … Y = … Z = …").
 

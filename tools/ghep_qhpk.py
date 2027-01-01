@@ -9,7 +9,7 @@
 #   python3 tools/ghep_qhpk.py [--bo …] dung [--chi MÃ]      # dựng lớp cho từng bản vẽ (mặc định tất cả; --chi để dựng riêng bản vừa thêm/sửa)
 #   python3 tools/ghep_qhpk.py [--bo …] bo <MÃ>              # bỏ một bản vẽ khỏi bộ (gỡ luôn lớp của nó)
 #   python3 tools/ghep_qhpk.py [--bo …] ds                   # xem danh sách
-#   python3 tools/ghep_qhpk.py [--bo …] bo-tao <MÃ_BỘ> "<tên bộ>" --nhom "<nhóm trên trang>" --don-vi "Xã" --tien-to xa [--loai qhc|qhpk] [--cuc …]   # tạo bộ mới; --loai: xếp vào nhóm "Quy hoạch theo cực"
+#   python3 tools/ghep_qhpk.py [--bo …] bo-tao <MÃ_BỘ> "<tên bộ>" --nhom "<nhóm trên trang>" --don-vi "Xã" --tien-to xa [--loai qhc|qhpk] [--cuc …]   # tạo bộ mới; --loai: chia theo cực trong bảng lớp
 #
 # Bộ mặc định `qhpk` (QHPK đang xin ý kiến): danh sách tools/qhpk_parts.json, bản cắt QH_WORK/qhpk/<MÃ>.json.gz.
 # Bộ khác `<bo>`: tools/<bo>_parts.json, QH_WORK/<bo>/. Bản cắt KHÔNG đưa vào kho GitHub (kho công khai, bản vẽ chưa mã hóa);
