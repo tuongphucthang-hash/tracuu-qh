@@ -525,9 +525,9 @@ body.quay .leaflet-control-container{display:none!important}
 .rw>span{flex:1}
 .rw.on,.cuc.on>.hd,.cuc.on .pick,.rw.on+.subl{background:#f0f7fa}
 .rw.on,.cuc.on .cn{font-weight:600}
-.ck{flex:none;align-self:stretch;width:50px;padding:0 0 0 16px;border:0;background:none;cursor:pointer;display:flex;align-items:center}
+.cbx{flex:none;align-self:stretch;width:50px;padding:0 0 0 16px;border:0;background:none;cursor:pointer;display:flex;align-items:center}
 .cuc .cn{flex:1;align-self:stretch;display:flex;align-items:center;gap:10px;padding:0 12px 0 0;border:0;background:none;font-size:var(--fs);font-weight:500;line-height:1.3;text-align:left;cursor:pointer}
-.cn>span{flex:1}
+.cuc .cn>span{flex:1}
 .bx{flex:none;position:relative;width:22px;height:22px;box-sizing:border-box;border:2px solid #9fb0b8;border-radius:6px;background:#fff}
 [aria-checked=true]>.bx,[aria-checked=mixed]>.bx{border-color:var(--accent2);background:var(--accent2)}
 [aria-checked=true]>.bx::after{content:"";position:absolute;left:5.500px;top:1px;width:5px;height:10px;border:solid #fff;border-width:0 2.200px 2.200px 0;transform:rotate(42deg)}
@@ -653,7 +653,7 @@ button.ds-u{cursor:pointer}
   .lk:hover,.ib:not([aria-expanded=true]):hover{background:#dfe9ed;color:var(--accent2)}
   #panelClose:hover{background:#cbd8de}
   #layers .gf:hover .gt,.lay .nm:hover,.rw:hover,.cuc .cn:hover{color:var(--accent2)}
-  .rw:hover>.bx,.ck:hover>.bx{border-color:var(--accent2)}
+  .rw:hover>.bx,.cbx:hover>.bx{border-color:var(--accent2)}
   .add:hover{background:#cbe0e9}
 }
 
@@ -669,7 +669,7 @@ button.ds-u{cursor:pointer}
   .gi{width:36px;height:36px;border-radius:11px}
   .subl .kid{min-height:44px;font-size:15px}
   #ltabs{margin:0 12px 10px} #ltabs button{min-height:42px}
-  .bx{width:24px;height:24px} .ck{width:52px} .subl.kem{padding-left:52px}
+  .bx{width:24px;height:24px} .cbx{width:52px} .subl.kem{padding-left:52px}
   [aria-checked=true]>.bx::after{left:6.500px;top:2px} [aria-checked=mixed]>.bx::after{top:8.800px}
   .ib{width:42px;height:44px}
   .lk{min-height:44px;font-size:15px}

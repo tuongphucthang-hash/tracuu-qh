@@ -23,12 +23,12 @@
       await click(cell('moi')); ok('tắt một lớp', !on().length && $('#layOff').hidden && !!$('#lon .none'), on());
     }
     const B = row('qhpk_xyk', 'b'), all = $(P + '.rw[data-l="qhpk_xyk"]');
-    await click($('.ck', B)); ok('bật cả cực Phía Bắc của QHPK: 13 phân khu, không kèm xã', on().length === 13 && on().every(i => i.startsWith('pk_') && L(i).cuc === 'b') && st($('.ck', B)) === 'true' && st(all) === 'mixed', on());
+    await click($('.cbx', B)); ok('bật cả cực Phía Bắc của QHPK: 13 phân khu, không kèm xã', on().length === 13 && on().every(i => i.startsWith('pk_') && L(i).cuc === 'b') && st($('.cbx', B)) === 'true' && st(all) === 'mixed', on());
     ok('đếm ở cực và ở nhóm', $('.cn small', B).textContent === '13/13' && $('.gf small', B.closest('.grp')).textContent === '13/39', [$('.cn small', B).textContent, $('.gf small', B.closest('.grp')).textContent]);
     ok('thẻ Đang bật: cả bộ một dòng, ghi tên cực', cards().join() === 'S:qhpk_xyk' && /13\/39: Cả Phía Bắc/.test($('#lon .nm small').textContent), $('#lon .nm small') && $('#lon .nm small').textContent);
-    await click(cell('pk_e3')); ok('tắt riêng một phân khu: ô cực còn một phần', on().length === 12 && st($('.ck', B)) === 'mixed', on().length);
-    await click($('.ck', B)); ok('bấm ô còn một phần: bật đủ cả cực', on().length === 13);
-    await click($('.ck', B)); ok('bấm lần nữa: tắt cả cực', !on().length, on());
+    await click(cell('pk_e3')); ok('tắt riêng một phân khu: ô cực còn một phần', on().length === 12 && st($('.cbx', B)) === 'mixed', on().length);
+    await click($('.cbx', B)); ok('bấm ô còn một phần: bật đủ cả cực', on().length === 13);
+    await click($('.cbx', B)); ok('bấm lần nữa: tắt cả cực', !on().length, on());
     await click($('#toast .tact')); ok('Hoàn tác: bật lại đủ', on().length === 13, on().length);
     await click($(P + '.rw[data-l="qhc.xa"]')); ok('bật cả 36 xã', on().filter(i => i.startsWith('xa_')).length === 36 && st($(P + '.rw[data-l="qhc.xa"]')) === 'true', on().length);
     await click(cell('htxa_ba_vi')); ok('hiện trạng từng xã', on().includes('htxa_ba_vi') && $('.cn small', row('ht_tb')).textContent === '1/12');
@@ -75,6 +75,7 @@
     /* đường dẫn mở sẵn lớp */
     location.hash = '#quay&l=qhc_tb,pk_c1&ui=1'; await W(400); await idle(); await W(200); ok('#quay với mã bộ và mã lớp', on().length === 13 && on().filter(i => i.startsWith('xa_')).length === 12 && on().includes('pk_c1'), on());
     location.hash = '#quay&l=htxa_*&ui=1'; await W(400); await idle(); await W(200); ok('#quay với tiền tố*', on().length === 12 && $('.cn small', row('ht_tb')).textContent === '12/12', on()); location.hash = ''; await W(200);
+    { const t = document.createElement('div'); t.className = 'modal on'; t.innerHTML = '<div class="box"><label class="ck"><input type="checkbox"> Ghi nhớ trên máy này</label></div>'; document.body.appendChild(t); const h = t.querySelector('.ck').getBoundingClientRect(); ok('hộp nhập mật khẩu: dòng Ghi nhớ không bị bóp hẹp', !h.width || h.height < 40, [h.width, h.height]); t.remove(); }
     await click($('#layOff'));
     ok('trang không báo lỗi', !__LOI.length, __LOI.slice(0, 4));
   } catch (e) { R.push('HỎNG  bài kiểm tra dừng giữa chừng: ' + (e.stack || e) + ' ' + JSON.stringify(window.__LOI)); }

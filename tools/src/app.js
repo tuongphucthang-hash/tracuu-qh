@@ -2604,7 +2604,7 @@ function oneRow(LY) {
 // một bộ lớp: có chia cực (loai) thì dòng bật cả bộ rồi mỗi cực một dòng; không thì cả bộ là một dòng (bộ duy nhất của nhóm thì mở sẵn)
 function setRows(S, solo) {
   const u = S.unit.toLowerCase(), M = setMembers(S), line = (c, name, K) => `<div class="cuc" data-l="${esc(S.id)}"${c == null ? '' : ` data-c="${c}"`}${solo && c == null ? ' data-solo' : ''}>
-    <div class="hd"><button class="ck" role="checkbox" aria-checked="false" data-a="grp" aria-label="Bật tắt cả ${K.length} ${esc(u)}: ${esc(name)}">${BOX}</button><button class="cn" data-a="copen" title="Chọn từng ${esc(u)}"><span>${esc(name)}</span><small data-u="${esc(u)}"></small><i></i></button></div>
+    <div class="hd"><button class="cbx" role="checkbox" aria-checked="false" data-a="grp" aria-label="Bật tắt cả ${K.length} ${esc(u)}: ${esc(name)}">${BOX}</button><button class="cn" data-a="copen" title="Chọn từng ${esc(u)}"><span>${esc(name)}</span><small data-u="${esc(u)}"></small><i></i></button></div>
     <div class="pick">${kidGrid(S, K)}<button class="lk" data-a="czoom">Phóng tới</button></div></div>`;
   if (!S.loai) return line(null, S.name, M);
   return rowBtn(`data-a="grp" data-l="${esc(S.id)}"`, `Cả ${M.length} ${u}`, setNote(S)) + [...CUC, ['', cucName('')]].map(([c, n]) => { const K = cucMem(S, c); return K.length ? line(c, n, K) : ''; }).join('');
@@ -2629,7 +2629,7 @@ function pickSync() {
   const note = (m, n, all) => { m.textContent = n ? `${n}/${all}` : `${all} ${m.dataset.u}`; m.classList.toggle('on', n > 0); };
   for (const b of el.querySelectorAll('[data-k]')) { const v = on.has(b.dataset.k); b.classList.toggle('on', v); b.setAttribute(b.dataset.a === 'kid' ? 'aria-pressed' : 'aria-checked', v); }
   for (const r of el.querySelectorAll('[data-l]')) {
-    const M = grpMem(r), n = M.filter(l => on.has(l.id)).length, b = r.matches('.cuc') ? r.querySelector('.ck') : r;
+    const M = grpMem(r), n = M.filter(l => on.has(l.id)).length, b = r.matches('.cuc') ? r.querySelector('.cbx') : r;
     b.setAttribute('aria-checked', !n ? 'false' : n === M.length ? 'true' : 'mixed'); r.classList.toggle('on', n > 0);
     if (b !== r) note(r.querySelector('.cn small'), n, M.length);
   }
